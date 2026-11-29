@@ -41,8 +41,7 @@ fn stopped(paths: &str, tail: &str) -> String {
     format!("prune: the check changed files itself, so the run stopped: {paths}; {tail}\n")
 }
 
-const FOR_UNDO: &str =
-    "prune undid its own edits; `prune undo` puts back the files the check changed";
+const FOR_UNDO: &str = "prune undid its own edits; `prune undo` puts back the other changed files";
 
 #[test]
 fn a_check_that_edits_a_cut_file_stops_the_run_and_undo_puts_back_every_byte() {
