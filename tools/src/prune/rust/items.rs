@@ -166,7 +166,8 @@ fn item(name: &syn::Ident, kind: &'static str, whole: Range, attrs: &[syn::Attri
 /// Every item in `items` (recursing into inline modules other than
 /// `cfg(test)` ones) that prune knows how to cut.
 pub(super) fn collect(items: &[syn::Item], out: &mut Vec<Item>) {
-    let first = out.len();
+    // This module's own items: an impl block here never names a type of a nested module.
+    let mut own = Vec::new();
     for it in items {
         let whole = range(it.span());
         let found = match it {
@@ -206,18 +207,20 @@ pub(super) fn collect(items: &[syn::Item], out: &mut Vec<Item>) {
             }
             _ => continue,
         };
+        own.push(out.len());
         out.push(found);
     }
-    group_impls(items, &mut out[first..]);
+    group_impls(items, out, &own);
 }
 
-/// Adds to each type or trait in `owners` the impl blocks in `items` (its
-/// module) that name it.
-fn group_impls(items: &[syn::Item], owners: &mut [Item]) {
+/// Adds the impl blocks in `items` (one module) to each type or trait of
+/// that module (`out[k]` for each `k` in `own`) that they name.
+fn group_impls(items: &[syn::Item], out: &mut [Item], own: &[usize]) {
     for it in items {
         if let syn::Item::Impl(i) = it {
             let names = impl_names(i);
-            for o in owners.iter_mut() {
+            for &k in own {
+                let o = &mut out[k];
                 let owner = matches!(o.kind, "struct" | "enum" | "union")
                     && names[0].as_ref() == Some(&o.name)
                     || o.kind == "trait" && names[1].as_ref() == Some(&o.name);
