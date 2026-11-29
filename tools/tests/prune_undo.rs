@@ -41,8 +41,7 @@ fn stopped(paths: &str, tail: &str) -> String {
     format!("prune: the check changed files itself, so the run stopped: {paths}; {tail}\n")
 }
 
-const FOR_UNDO: &str =
-    "prune undid its own edits; `prune undo` puts back the files the check changed";
+const FOR_UNDO: &str = "prune undid its own edits; `prune undo` puts back the other changed files";
 
 #[test]
 fn a_check_that_edits_a_cut_file_stops_the_run_and_undo_puts_back_every_byte() {
@@ -462,4 +461,50 @@ fn baseline_error_is_preserved_when_journal_clear_refuses_a_symlink() {
         out.stderr
     );
     assert_eq!(fs::read_to_string(&sentinel).expect("sentinel"), "SENTINEL");
+}
+
+#[test]
+fn a_check_that_changes_files_whilst_the_builds_are_rechecked_is_undone_too() {
+    // Cutting `helper` breaks the all-features build, so the kept cuts are
+    // searched again; the check writes `new.txt` when `plain` alone is cut.
+    let lib = "#[cfg(feature = \"extra\")]\nfn old() {\n    helper()\n}\n\nfn helper() {}\n\nfn plain() {}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib),
+    ]);
+    let dir = d.path();
+    let alias = "alias.chk=!grep -q 'fn helper' src/lib.rs && ! grep -q 'fn plain' src/lib.rs && echo z > new.txt; echo 'test result: ok. 1 passed;'";
+    let out = prune(dir, &["--apply", "--", "git", "-c", alias, "chk"]);
+    assert_eq!(out.stderr, stopped("new.txt", FOR_UNDO));
+    assert_eq!(read(dir, "src/lib.rs"), lib);
+    assert_eq!(prune(dir, &["undo"]).code, 0);
+    clean(dir);
+}
+
+#[test]
+fn a_build_that_changes_files_whilst_the_cuts_are_rechecked_stops_the_run() {
+    // The build script writes `new.txt` once `plain` is cut; the check runs no build.
+    // Cargo reruns `build.rs` only when `src/lib.rs` is newer than its last run, so
+    // on a file system with 1-second times the cut must land in a later second than
+    // the finder's last build.
+    let build = "fn main() {\n    let lib = std::fs::read_to_string(\"src/lib.rs\").unwrap();\n    if !lib.contains(\"fn plain\") {\n        std::fs::write(\"new.txt\", \"z\").unwrap();\n    }\n}\n";
+    let lib = "fn plain() {}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("build.rs", build),
+        ("src/lib.rs", lib),
+    ]);
+    let dir = d.path();
+    let out = prune(dir, &["--apply", "--uncounted", "--", "git", "status"]);
+    assert_eq!(
+        out.stderr,
+        format!(
+            "prune: a build prune reran changed files itself, so the run stopped: new.txt; {FOR_UNDO}\n"
+        )
+    );
+    assert_eq!(read(dir, "src/lib.rs"), lib);
+    assert_eq!(prune(dir, &["undo"]).code, 0);
+    clean(dir);
 }

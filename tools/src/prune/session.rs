@@ -28,6 +28,8 @@ struct Session<'a> {
     stopped: Vec<String>,
     /// `HEAD`'s tree when the run began, which the clean tree matched.
     tree: String,
+    /// Whether the finder's all-features builds passed.
+    all_features: bool,
 }
 
 impl Session<'_> {
@@ -70,15 +72,42 @@ impl Session<'_> {
         self.runs += 1;
         let log = self.journal.log("check.log");
         let run = check::run(self.root, self.check, self.env, &log, self.limit);
-        self.untouched()?;
+        self.untouched("the check")?;
         let run = run?;
         Ok(run.ok && check::holds(&self.base, &run.counts))
     }
 
-    /// Stops the run when the check changed a file (one prune did not write,
-    /// or one prune wrote whose bytes now differ) or removed or overwrote
-    /// part of the journal.
-    fn untouched(&mut self) -> Result<(), String> {
+    /// Whether the finder's builds still pass with the `active` cuts.
+    fn builds(&mut self, active: &[usize]) -> Result<bool, String> {
+        let built = self
+            .set(active)?
+            .then(|| super::rust::compiles(self.root, self.env, self.all_features));
+        // Looks before it propagates a failed build, as `pass` does.
+        self.untouched("a build prune reran")?;
+        Ok(built.transpose()?.unwrap_or(false))
+    }
+
+    /// Searches the cuts the check allows; when those break one of the
+    /// finder's builds (a cut whose only users are dead code the check never
+    /// compiles), searches them again with the builds required as well.
+    /// Returns the kept cuts, those the check rejected and those rejected after.
+    fn try_cuts(&mut self) -> Result<[Vec<usize>; 3], String> {
+        let (kept, rejected) = search(self.cuts.len(), &mut |a| self.pass(a))?;
+        if kept.is_empty() || self.builds(&kept)? {
+            return Ok([kept, rejected, Vec::new()]);
+        }
+        let at = |v: &[usize]| -> Vec<usize> { v.iter().map(|&i| kept[i]).collect() };
+        let (again, broke) = search(kept.len(), &mut |a| {
+            let a = at(a);
+            Ok(self.builds(&a)? && self.pass(&a)?)
+        })?;
+        Ok([at(&again), rejected, at(&broke)])
+    }
+
+    /// Stops the run when `who` (the check or a build) changed a file (one
+    /// prune did not write, or one prune wrote whose bytes now differ) or
+    /// removed or overwrote part of the journal.
+    fn untouched(&mut self, who: &str) -> Result<(), String> {
         // `true`: a file prune wrote. The journal's own files are judged by `intact`.
         let inside = format!("{}/", journal::DIR);
         let mut changed: Vec<(String, bool)> = status(self.root, self.env)?
@@ -107,7 +136,7 @@ impl Session<'_> {
         let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
         names.extend(lost.then_some(journal::DIR));
         let why = format!(
-            "the check changed files itself, so the run stopped: {}",
+            "{who} changed files itself, so the run stopped: {}",
             names.join(", ")
         );
         Err(with_record_err(why, self.stop(lost, &changed)))
@@ -151,8 +180,7 @@ impl Session<'_> {
             Err(e) => format!("; putting the files back failed: {e}; run `prune undo`"),
             Ok(()) if self.stopped.is_empty() => "; prune's edits were undone".into(),
             Ok(()) => {
-                "; prune undid its own edits; `prune undo` puts back the files the check changed"
-                    .into()
+                "; prune undid its own edits; `prune undo` puts back the other changed files".into()
             }
         }
     }
@@ -359,7 +387,7 @@ fn finish_apply(
     s: &mut Session<'_>,
     out: &mut Out,
     kept: &[usize],
-    rejected: &[usize],
+    rejected: (&[usize], &[usize]),
 ) -> Result<(), String> {
     s.set(kept)?;
     report(out, s.cuts, kept, rejected, s.runs);
@@ -381,7 +409,7 @@ pub(super) fn apply(
     root: &Path,
     env: &HashMap<String, String>,
     o: &Opts,
-    (cuts, texts): (&[Cut], &BTreeMap<String, String>),
+    (cuts, found): (&[Cut], &super::rust::Found),
     mut out: Out,
 ) -> Result<Out, String> {
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
@@ -389,7 +417,7 @@ pub(super) fn apply(
         .to_string();
     let mut journal = Journal::create(root)?;
     let ready = baseline((root, env, &tree), o, &mut journal).and_then(|base| {
-        originals(root, cuts, texts)
+        originals(root, cuts, &found.texts)
             .map(|orig| (base, orig))
             .map_err(|e| (e, false))
     });
@@ -416,24 +444,34 @@ pub(super) fn apply(
         runs: 0,
         stopped: Vec::new(),
         tree,
+        all_features: found.all_features,
     };
-    let (kept, rejected) = match search(cuts.len(), &mut |a| s.pass(a)) {
+    let [kept, rejected, broke] = match s.try_cuts() {
         Ok(r) => r,
         Err(e) => return Err(format!("{e}{}", s.abandon())),
     };
-    finish_apply(&mut s, &mut out, &kept, &rejected)?;
+    finish_apply(&mut s, &mut out, &kept, (&rejected, &broke))?;
     Ok(out)
 }
 
-fn report(out: &mut Out, cuts: &[Cut], kept: &[usize], rejected: &[usize], runs: usize) {
+fn report(
+    out: &mut Out,
+    cuts: &[Cut],
+    kept: &[usize],
+    (rejected, broke): (&[usize], &[usize]),
+    runs: usize,
+) {
     let mut kept = kept.to_vec();
     kept.sort_unstable();
     for &i in &kept {
         out.say(format!("cut {}", cuts[i].label()));
     }
-    for &i in rejected {
+    let builds = broke
+        .iter()
+        .map(|i| (i, "the check or one of prune's builds"));
+    for (&i, who) in rejected.iter().map(|i| (i, "the check")).chain(builds) {
         out.say(format!(
-            "kept {} (the check failed without it)",
+            "kept {} ({who} failed without it)",
             cuts[i].label()
         ));
     }
@@ -517,6 +555,7 @@ mod tests {
             runs: 0,
             stopped: Vec::new(),
             tree: String::new(),
+            all_features: true,
         };
         assert_eq!((s.pass(&[0]), s.runs), (Ok(false), 0));
         assert_eq!(

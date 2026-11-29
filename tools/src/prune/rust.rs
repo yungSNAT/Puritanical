@@ -42,6 +42,8 @@ pub struct Found {
     pub notes: Vec<String>,
     /// The text of each file with cuts, as the finder parsed it.
     pub texts: BTreeMap<String, String>,
+    /// Whether the all-features builds passed.
+    pub all_features: bool,
 }
 
 /// `p` made canonical where it exists.
@@ -113,34 +115,55 @@ fn dead_spans(json: &str, packages: &mut BTreeMap<String, PathBuf>) -> BTreeSet<
     spans
 }
 
-/// Spans reported dead in the production and `cfg(test)` builds, with the
-/// default features and with all features. Returns the spans, each file's
-/// package folder and whether the all-features builds ran.
+/// The production and `cfg(test)` builds, with the default features and
+/// with all features: each one's `cargo` arguments and whether it uses all features.
+fn build_args() -> impl Iterator<Item = (Vec<&'static str>, bool)> {
+    [false, true].into_iter().flat_map(|features| {
+        [false, true].into_iter().map(move |test| {
+            let mut args = vec!["check", "--workspace", "--message-format=json", "--quiet"];
+            args.extend(test.then_some(["--profile", "test"]).into_iter().flatten());
+            args.extend(features.then_some("--all-features"));
+            (args, features)
+        })
+    })
+}
+
+/// Spans reported dead in every build of `build_args`. Returns the spans,
+/// each file's package folder and whether the all-features builds ran.
 fn builds(root: &Path, env: &HashMap<String, String>) -> Result<Builds, String> {
     let mut packages = BTreeMap::new();
     let mut all: Option<BTreeSet<Report>> = None;
     let mut all_features = true;
-    for features in [false, true] {
-        for test in [false, true] {
-            let mut args = vec!["check", "--workspace", "--message-format=json", "--quiet"];
-            args.extend(test.then_some(["--profile", "test"]).into_iter().flatten());
-            args.extend(features.then_some("--all-features"));
-            let (ok, json) = cargo(root, env, &args)?;
-            if !ok && !features {
-                return Err(format!(
-                    "`cargo {}` fails; prune needs a crate that builds",
-                    args.join(" ")
-                ));
-            }
-            all_features &= ok || !features;
-            if ok {
-                let spans = dead_spans(&json, &mut packages);
-                all =
-                    Some(all.map_or(spans.clone(), |a| a.intersection(&spans).cloned().collect()));
-            }
+    for (args, features) in build_args() {
+        let (ok, json) = cargo(root, env, &args)?;
+        if !ok && !features {
+            return Err(format!(
+                "`cargo {}` fails; prune needs a crate that builds",
+                args.join(" ")
+            ));
+        }
+        all_features &= ok || !features;
+        if ok {
+            let spans = dead_spans(&json, &mut packages);
+            all = Some(all.map_or(spans.clone(), |a| a.intersection(&spans).cloned().collect()));
         }
     }
     Ok((all.unwrap_or_default(), packages, all_features))
+}
+
+/// Whether the builds the finder ran still pass: all 4, or when the
+/// all-features builds failed before the run, the other 2.
+pub(super) fn compiles(
+    root: &Path,
+    env: &HashMap<String, String>,
+    all_features: bool,
+) -> Result<bool, String> {
+    for (args, features) in build_args() {
+        if (all_features || !features) && !cargo(root, env, &args)?.0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// `body` (the text after an open `(`) up to its closing `)`, or up to the
@@ -315,7 +338,10 @@ pub fn find(root: &Path, env: &HashMap<String, String>) -> Result<Found, String>
     let ws = workspace(root, env)?;
     let (reports, packages, all_features) = builds(root, env)?;
     let owners = owners(root, env)?;
-    let mut found = Found::default();
+    let mut found = Found {
+        all_features,
+        ..Found::default()
+    };
     if !all_features {
         found.notes.push("the --all-features build fails, so code behind features was not seen: every candidate is risky".into());
     }
