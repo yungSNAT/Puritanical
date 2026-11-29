@@ -463,3 +463,22 @@ fn baseline_error_is_preserved_when_journal_clear_refuses_a_symlink() {
     );
     assert_eq!(fs::read_to_string(&sentinel).expect("sentinel"), "SENTINEL");
 }
+
+#[test]
+fn a_check_that_changes_files_whilst_the_builds_are_rechecked_is_undone_too() {
+    // Cutting `helper` breaks the all-features build, so the kept cuts are
+    // searched again; the check writes `new.txt` when `plain` alone is cut.
+    let lib = "#[cfg(feature = \"extra\")]\nfn old() {\n    helper()\n}\n\nfn helper() {}\n\nfn plain() {}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib),
+    ]);
+    let dir = d.path();
+    let alias = "alias.chk=!grep -q 'fn helper' src/lib.rs && ! grep -q 'fn plain' src/lib.rs && echo z > new.txt; echo 'test result: ok. 1 passed;'";
+    let out = prune(dir, &["--apply", "--", "git", "-c", alias, "chk"]);
+    assert_eq!(out.stderr, stopped("new.txt", FOR_UNDO));
+    assert_eq!(read(dir, "src/lib.rs"), lib);
+    assert_eq!(prune(dir, &["undo"]).code, 0);
+    clean(dir);
+}
