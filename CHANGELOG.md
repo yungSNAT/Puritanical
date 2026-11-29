@@ -5,6 +5,12 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- `puritanical-tools prune` no longer cuts a live `impl` block with a dead type or trait of the same name in a nested inline module. A dead `struct Guard` in `mod old` took the outer `impl Drop for Guard` with it, and the crate still compiled, so a check that did not observe the impl kept the cut.
+
 ## [4.0.0] - Unreleased
 
 ### Changed: Chisle is now Puritanical
