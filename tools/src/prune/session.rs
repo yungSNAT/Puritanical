@@ -405,7 +405,7 @@ pub(super) fn apply(
     root: &Path,
     env: &HashMap<String, String>,
     o: &Opts,
-    (cuts, texts, all_features): (&[Cut], &BTreeMap<String, String>, bool),
+    (cuts, found): (&[Cut], &super::rust::Found),
     mut out: Out,
 ) -> Result<Out, String> {
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
@@ -413,7 +413,7 @@ pub(super) fn apply(
         .to_string();
     let mut journal = Journal::create(root)?;
     let ready = baseline((root, env, &tree), o, &mut journal).and_then(|base| {
-        originals(root, cuts, texts)
+        originals(root, cuts, &found.texts)
             .map(|orig| (base, orig))
             .map_err(|e| (e, false))
     });
@@ -440,7 +440,7 @@ pub(super) fn apply(
         runs: 0,
         stopped: Vec::new(),
         tree,
-        all_features,
+        all_features: found.all_features,
     };
     let [kept, rejected, broke] = match s.try_cuts() {
         Ok(r) => r,

@@ -257,8 +257,7 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
     for n in &found.notes {
         out.say(format!("note: {n}"));
     }
-    let (cuts, held): (Vec<Cut>, Vec<Cut>) = found
-        .cuts
+    let (cuts, held): (Vec<Cut>, Vec<Cut>) = std::mem::take(&mut found.cuts)
         .into_iter()
         .partition(|c| o.risky || c.risky.is_none());
     for c in &held {
@@ -284,7 +283,7 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
         return Ok(out);
     }
     clean(root, env, "after the finder's build")?;
-    session::apply(root, env, o, (&cuts, &found.texts, found.all_features), out)
+    session::apply(root, env, o, (&cuts, &found), out)
 }
 
 /// Makes risky each cut in a file Git does not track: Git holds no copy of
