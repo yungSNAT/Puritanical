@@ -4,6 +4,7 @@
 //! full byte range and the impl blocks cut with it.
 
 use crate::prune::edit::Range;
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 
 /// An item prune may cut: its name's span, its full range, and the ranges cut with it.
@@ -135,24 +136,25 @@ fn is_test_mod(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// The bare name an impl's self type has, or for a trait impl the trait's name.
+/// The bare name an impl's self type has, or for a trait impl the trait's name,
+/// without a raw `r#`: rustc reads `r#T` and `T` as one name.
 fn impl_names(i: &syn::ItemImpl) -> [Option<String>; 2] {
     let ty = match &*i.self_ty {
         syn::Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
-            Some(&p.path.segments[0].ident)
+            Some(p.path.segments[0].ident.unraw())
         }
         _ => None,
     }
     // `impl<T> Tr for T` names its own type parameter, not a type `T`.
-    .filter(|ty| i.generics.type_params().all(|p| p.ident != **ty))
-    .map(ToString::to_string);
+    .filter(|ty| i.generics.type_params().all(|p| p.ident.unraw() != *ty))
+    .map(|ty| ty.to_string());
     // A trait path of one segment only: `impl std::error::Error` is not an
     // impl of a local `trait Error`.
     let tr = i
         .trait_
         .as_ref()
         .filter(|(p, _)| p.segments.len() == 1)
-        .map(|(p, _)| p.segments[0].ident.to_string());
+        .map(|(p, _)| p.segments[0].ident.unraw().to_string());
     [ty, tr]
 }
 
@@ -224,9 +226,10 @@ fn group_impls(items: &[syn::Item], out: &mut [Item], own: &[usize]) {
             let names = impl_names(i);
             for &k in own {
                 let o = &mut out[k];
+                let name = Some(o.name.trim_start_matches("r#"));
                 let owner = matches!(o.kind, "struct" | "enum" | "union")
-                    && names[0].as_ref() == Some(&o.name)
-                    || o.kind == "trait" && names[1].as_ref() == Some(&o.name);
+                    && names[0].as_deref() == name
+                    || o.kind == "trait" && names[1].as_deref() == name;
                 if owner {
                     o.ranges.push(range(it.span()));
                 }
