@@ -264,6 +264,7 @@ mod tests {
         let src = "#[rustfmt::skip] fn f() {} #[repr(C)] struct S; impl S { m!(); const C: u8 = 0; fn g() {} } \
                    impl Tr for S {} impl Tr for &S {} trait Tr {} impl<T> Tr for Vec<T> {} impl a::Tr for u8 {} enum E {} union U { x: u8 } \
                    type A = u8; static X: u8 = 0; const K: u8 = 0; struct M; use a::b; mod decl; \
+                   struct T; impl<T> Tr for T {} struct Handler; impl<Handler: Fn()> Service for Handler {} \
                    mod inner { fn deep() {} struct S; struct M; impl M {} } #[cfg(test)] mod t { fn x() {} }";
         let mut out = Vec::new();
         collect(
@@ -281,13 +282,16 @@ mod tests {
                 ("struct", "S", 3, Some("behind attribute #[repr]")),
                 ("associated constant", "C", 1, None),
                 ("method", "g", 1, None),
-                ("trait", "Tr", 4, None),
+                ("trait", "Tr", 5, None),
                 ("enum", "E", 1, None),
                 ("union", "U", 1, None),
                 ("type alias", "A", 1, None),
                 ("static", "X", 1, None),
                 ("constant", "K", 1, None),
                 ("struct", "M", 1, None),
+                // A blanket impl names its type parameter, not a type.
+                ("struct", "T", 1, None),
+                ("struct", "Handler", 1, None),
                 ("function", "deep", 1, None),
                 // An impl block goes only with the type of its own module.
                 ("struct", "S", 1, None),
