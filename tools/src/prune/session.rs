@@ -79,10 +79,12 @@ impl Session<'_> {
 
     /// Whether the finder's builds still pass with the `active` cuts.
     fn builds(&mut self, active: &[usize]) -> Result<bool, String> {
-        let ok =
-            self.set(active)? && super::rust::compiles(self.root, self.env, self.all_features)?;
+        let built = self
+            .set(active)?
+            .then(|| super::rust::compiles(self.root, self.env, self.all_features));
+        // Looks before it propagates a failed build, as `pass` does.
         self.untouched("a build prune reran")?;
-        Ok(ok)
+        Ok(built.transpose()?.unwrap_or(false))
     }
 
     /// Searches the cuts the check allows; when those break one of the
@@ -178,8 +180,7 @@ impl Session<'_> {
             Err(e) => format!("; putting the files back failed: {e}; run `prune undo`"),
             Ok(()) if self.stopped.is_empty() => "; prune's edits were undone".into(),
             Ok(()) => {
-                "; prune undid its own edits; `prune undo` puts back the files the check changed"
-                    .into()
+                "; prune undid its own edits; `prune undo` puts back the other changed files".into()
             }
         }
     }
