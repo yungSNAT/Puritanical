@@ -267,7 +267,8 @@ mod tests {
         let src = "#[rustfmt::skip] fn f() {} #[repr(C)] struct S; impl S { m!(); const C: u8 = 0; fn g() {} } \
                    impl Tr for S {} impl Tr for &S {} trait Tr {} impl<T> Tr for Vec<T> {} impl a::Tr for u8 {} enum E {} union U { x: u8 } \
                    type A = u8; static X: u8 = 0; const K: u8 = 0; struct M; use a::b; mod decl; \
-                   struct T; impl<T> Tr for T {} struct Handler; impl<Handler: Fn()> Service for Handler {} \
+                   struct T; impl<T> Tr for T {} impl<r#T: Debug> Describe for T {} \
+                   struct Handler; impl<Handler: Fn()> Service for Handler {} struct r#Raw; impl Raw {} \
                    mod inner { fn deep() {} struct S; struct M; impl M {} } #[cfg(test)] mod t { fn x() {} }";
         let mut out = Vec::new();
         collect(
@@ -295,6 +296,8 @@ mod tests {
                 // A blanket impl names its type parameter, not a type.
                 ("struct", "T", 1, None),
                 ("struct", "Handler", 1, None),
+                // `r#Raw` and `Raw` are one name.
+                ("struct", "r#Raw", 2, None),
                 ("function", "deep", 1, None),
                 // An impl block goes only with the type of its own module.
                 ("struct", "S", 1, None),
