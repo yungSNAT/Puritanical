@@ -260,8 +260,8 @@ mod tests {
     fn collects_the_items_prune_can_cut_with_their_impl_blocks() {
         let src = "#[rustfmt::skip] fn f() {} #[repr(C)] struct S; impl S { m!(); const C: u8 = 0; fn g() {} } \
                    impl Tr for S {} impl Tr for &S {} trait Tr {} impl<T> Tr for Vec<T> {} impl a::Tr for u8 {} enum E {} union U { x: u8 } \
-                   type A = u8; static X: u8 = 0; const K: u8 = 0; use a::b; mod decl; \
-                   mod inner { fn deep() {} } #[cfg(test)] mod t { fn x() {} }";
+                   type A = u8; static X: u8 = 0; const K: u8 = 0; struct M; use a::b; mod decl; \
+                   mod inner { fn deep() {} struct S; struct M; impl M {} } #[cfg(test)] mod t { fn x() {} }";
         let mut out = Vec::new();
         collect(
             &syn::parse_str::<syn::File>(src).expect("parse").items,
@@ -284,7 +284,11 @@ mod tests {
                 ("type alias", "A", 1, None),
                 ("static", "X", 1, None),
                 ("constant", "K", 1, None),
+                ("struct", "M", 1, None),
                 ("function", "deep", 1, None),
+                // An impl block goes only with the type of its own module.
+                ("struct", "S", 1, None),
+                ("struct", "M", 2, None),
             ]
         );
     }

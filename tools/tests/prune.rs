@@ -460,3 +460,20 @@ fn a_baseline_that_changes_files_is_recorded_for_undo() {
     assert!(!dir.join("new.txt").exists());
     clean(dir);
 }
+
+#[test]
+fn an_impl_block_stays_with_the_live_type_of_its_own_module() {
+    let lib = "pub struct Guard;\n\nimpl Drop for Guard {\n    fn drop(&mut self) {\n        cleanup()\n    }\n}\n\nfn cleanup() {}\n\nmod old {\n    struct Guard;\n}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib),
+    ]);
+    let out = prune(d.path(), &[]);
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(
+        out.stdout,
+        "src/lib.rs:12 struct `Guard`\n\
+         1 candidate(s), 0 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
+    );
+}
