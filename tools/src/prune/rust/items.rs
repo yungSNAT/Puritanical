@@ -139,10 +139,13 @@ fn is_test_mod(attrs: &[syn::Attribute]) -> bool {
 fn impl_names(i: &syn::ItemImpl) -> [Option<String>; 2] {
     let ty = match &*i.self_ty {
         syn::Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
-            Some(p.path.segments[0].ident.to_string())
+            Some(&p.path.segments[0].ident)
         }
         _ => None,
-    };
+    }
+    // `impl<T> Tr for T` names its own type parameter, not a type `T`.
+    .filter(|ty| i.generics.type_params().all(|p| p.ident != **ty))
+    .map(ToString::to_string);
     // A trait path of one segment only: `impl std::error::Error` is not an
     // impl of a local `trait Error`.
     let tr = i
