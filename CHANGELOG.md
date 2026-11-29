@@ -5,6 +5,12 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- `puritanical-tools prune --apply` no longer keeps a cut that breaks a build the check does not compile. An item whose only user is dead code behind a feature, or outside `cfg(test)` in a binary, was cut whenever `cargo test` passed, and `cargo check --all-features` or the production build then failed. Prune now reruns its 4 builds on the kept cuts and, if one fails, searches them again.
+
 ## [4.0.0] - Unreleased
 
 ### Changed: Chisle is now Puritanical

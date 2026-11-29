@@ -284,7 +284,7 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
         return Ok(out);
     }
     clean(root, env, "after the finder's build")?;
-    session::apply(root, env, o, (&cuts, &found.texts), out)
+    session::apply(root, env, o, (&cuts, &found.texts, found.all_features), out)
 }
 
 /// Makes risky each cut in a file Git does not track: Git holds no copy of
