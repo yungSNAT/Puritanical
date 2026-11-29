@@ -482,3 +482,27 @@ fn a_check_that_changes_files_whilst_the_builds_are_rechecked_is_undone_too() {
     assert_eq!(prune(dir, &["undo"]).code, 0);
     clean(dir);
 }
+
+#[test]
+fn a_build_that_changes_files_whilst_the_cuts_are_rechecked_stops_the_run() {
+    // The build script writes `new.txt` once `plain` is cut; the check runs no build.
+    let build = "fn main() {\n    let lib = std::fs::read_to_string(\"src/lib.rs\").unwrap();\n    if !lib.contains(\"fn plain\") {\n        std::fs::write(\"new.txt\", \"z\").unwrap();\n    }\n}\n";
+    let lib = "fn plain() {}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("build.rs", build),
+        ("src/lib.rs", lib),
+    ]);
+    let dir = d.path();
+    let out = prune(dir, &["--apply", "--uncounted", "--", "git", "status"]);
+    assert_eq!(
+        out.stderr,
+        format!(
+            "prune: a build prune reran changed files itself, so the run stopped: new.txt; {FOR_UNDO}\n"
+        )
+    );
+    assert_eq!(read(dir, "src/lib.rs"), lib);
+    assert_eq!(prune(dir, &["undo"]).code, 0);
+    clean(dir);
+}
