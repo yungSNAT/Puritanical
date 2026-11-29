@@ -522,3 +522,36 @@ fn a_cut_that_breaks_a_build_the_check_skips_is_not_kept() {
         assert!(builds_pass(dir), "{file}");
     }
 }
+
+#[test]
+fn a_second_search_keeps_the_cuts_every_build_allows() {
+    // Cutting `helper` breaks the all-features build, so the second search
+    // keeps `plain` and rejects `helper`.
+    let lib = "#[cfg(feature = \"extra\")]\nfn old() {\n    helper()\n}\n\nfn helper() {}\n\nfn plain() {}\n";
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib),
+    ]);
+    let dir = d.path();
+    let out = prune(
+        dir,
+        &["--apply", "--uncounted", "--", "cargo", "test", "--quiet"],
+    );
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout.ends_with(
+            "cut src/lib.rs:8 function `plain`\n\
+             kept src/lib.rs:6 function `helper` (the check or one of prune's builds failed without it)\n\
+             1 of 2 cut after 2 check run(s); review with `git diff`; `prune undo` restores, `prune keep` accepts\n"
+        ),
+        "{}",
+        out.stdout
+    );
+    let now = read(dir, "src/lib.rs");
+    assert!(
+        now.contains("fn helper") && !now.contains("fn plain"),
+        "{now}"
+    );
+    assert!(builds_pass(dir));
+}

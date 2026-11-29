@@ -174,6 +174,16 @@ fn a_failing_all_features_build_makes_every_candidate_risky() {
          src/lib.rs:4 function `plain` (risky: features not checked; cut only with --risky)\n\
          1 candidate(s), 1 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
     );
+    // The kept cuts are rechecked with the 2 default-feature builds only.
+    let out = prune(
+        e.path(),
+        &["--apply", "--risky", "--uncounted", "--", "cargo", "check"],
+    );
+    assert!(
+        out.stdout.contains("\ncut src/lib.rs:4 function `plain`\n"),
+        "{}",
+        out.stdout
+    );
 }
 
 #[test]
