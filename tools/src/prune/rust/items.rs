@@ -4,6 +4,7 @@
 //! full byte range and the impl blocks cut with it.
 
 use crate::prune::edit::Range;
+use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 
 /// An item prune may cut: its name's span, its full range, and the ranges cut with it.
@@ -135,21 +136,25 @@ fn is_test_mod(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
-/// The bare name an impl's self type has, or for a trait impl the trait's name.
+/// The bare name an impl's self type has, or for a trait impl the trait's name,
+/// without a raw `r#`: rustc reads `r#T` and `T` as one name.
 fn impl_names(i: &syn::ItemImpl) -> [Option<String>; 2] {
     let ty = match &*i.self_ty {
         syn::Type::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
-            Some(p.path.segments[0].ident.to_string())
+            Some(p.path.segments[0].ident.unraw())
         }
         _ => None,
-    };
+    }
+    // `impl<T> Tr for T` names its own type parameter, not a type `T`.
+    .filter(|ty| i.generics.type_params().all(|p| p.ident.unraw() != *ty))
+    .map(|ty| ty.to_string());
     // A trait path of one segment only: `impl std::error::Error` is not an
     // impl of a local `trait Error`.
     let tr = i
         .trait_
         .as_ref()
         .filter(|(p, _)| p.segments.len() == 1)
-        .map(|(p, _)| p.segments[0].ident.to_string());
+        .map(|(p, _)| p.segments[0].ident.unraw().to_string());
     [ty, tr]
 }
 
@@ -166,7 +171,8 @@ fn item(name: &syn::Ident, kind: &'static str, whole: Range, attrs: &[syn::Attri
 /// Every item in `items` (recursing into inline modules other than
 /// `cfg(test)` ones) that prune knows how to cut.
 pub(super) fn collect(items: &[syn::Item], out: &mut Vec<Item>) {
-    let first = out.len();
+    // This module's own items: an impl block here never names a type of a nested module.
+    let mut own = Vec::new();
     for it in items {
         let whole = range(it.span());
         let found = match it {
@@ -206,21 +212,24 @@ pub(super) fn collect(items: &[syn::Item], out: &mut Vec<Item>) {
             }
             _ => continue,
         };
+        own.push(out.len());
         out.push(found);
     }
-    group_impls(items, &mut out[first..]);
+    group_impls(items, out, &own);
 }
 
-/// Adds to each type or trait in `owners` the impl blocks in `items` (its
-/// module) that name it.
-fn group_impls(items: &[syn::Item], owners: &mut [Item]) {
+/// Adds the impl blocks in `items` (one module) to each type or trait of
+/// that module (`out[k]` for each `k` in `own`) that they name.
+fn group_impls(items: &[syn::Item], out: &mut [Item], own: &[usize]) {
     for it in items {
         if let syn::Item::Impl(i) = it {
             let names = impl_names(i);
-            for o in owners.iter_mut() {
+            for &k in own {
+                let o = &mut out[k];
+                let name = Some(o.name.trim_start_matches("r#"));
                 let owner = matches!(o.kind, "struct" | "enum" | "union")
-                    && names[0].as_ref() == Some(&o.name)
-                    || o.kind == "trait" && names[1].as_ref() == Some(&o.name);
+                    && names[0].as_deref() == name
+                    || o.kind == "trait" && names[1].as_deref() == name;
                 if owner {
                     o.ranges.push(range(it.span()));
                 }
@@ -260,8 +269,10 @@ mod tests {
     fn collects_the_items_prune_can_cut_with_their_impl_blocks() {
         let src = "#[rustfmt::skip] fn f() {} #[repr(C)] struct S; impl S { m!(); const C: u8 = 0; fn g() {} } \
                    impl Tr for S {} impl Tr for &S {} trait Tr {} impl<T> Tr for Vec<T> {} impl a::Tr for u8 {} enum E {} union U { x: u8 } \
-                   type A = u8; static X: u8 = 0; const K: u8 = 0; use a::b; mod decl; \
-                   mod inner { fn deep() {} } #[cfg(test)] mod t { fn x() {} }";
+                   type A = u8; static X: u8 = 0; const K: u8 = 0; struct M; use a::b; mod decl; \
+                   struct T; impl<T> Tr for T {} impl<r#T: Debug> Describe for T {} \
+                   struct Handler; impl<Handler: Fn()> Service for Handler {} struct r#Raw; impl Raw {} \
+                   mod inner { fn deep() {} struct S; struct M; impl M {} } #[cfg(test)] mod t { fn x() {} }";
         let mut out = Vec::new();
         collect(
             &syn::parse_str::<syn::File>(src).expect("parse").items,
@@ -278,13 +289,22 @@ mod tests {
                 ("struct", "S", 3, Some("behind attribute #[repr]")),
                 ("associated constant", "C", 1, None),
                 ("method", "g", 1, None),
-                ("trait", "Tr", 4, None),
+                ("trait", "Tr", 5, None),
                 ("enum", "E", 1, None),
                 ("union", "U", 1, None),
                 ("type alias", "A", 1, None),
                 ("static", "X", 1, None),
                 ("constant", "K", 1, None),
+                ("struct", "M", 1, None),
+                // A blanket impl names its type parameter, not a type.
+                ("struct", "T", 1, None),
+                ("struct", "Handler", 1, None),
+                // `r#Raw` and `Raw` are one name.
+                ("struct", "r#Raw", 2, None),
                 ("function", "deep", 1, None),
+                // An impl block goes only with the type of its own module.
+                ("struct", "S", 1, None),
+                ("struct", "M", 2, None),
             ]
         );
     }

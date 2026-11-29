@@ -14,7 +14,7 @@ puritanical-tools prune --repo <repo> keep   # accept the cuts and drop the jour
 
 ## What it finds
 
-Rust only, in a Cargo workspace at the repository root: functions, constants, statics, structs, enums, unions, type aliases, traits, and methods and associated constants of inherent `impl` blocks that rustc reports as `dead_code`. A struct, enum, union or trait goes together with the `impl` blocks in the same module that name it.
+Rust only, in a Cargo workspace at the repository root: functions, constants, statics, structs, enums, unions, type aliases, traits, and methods and associated constants of inherent `impl` blocks that rustc reports as `dead_code`. A struct, enum, union or trait goes together with the `impl` blocks in the same module that name it by its bare name (`impl S`, `impl Tr for S<u8>`, but not `impl<S> Tr for S`, whose `S` is a type parameter). An `impl` of `&S`, `Box<S>`, `super::S` or `dyn Tr`, or one a macro writes, goes with no type, so cutting `S` or `Tr` alone fails to compile in a build the check compiles and is not kept.
 
 An item is a candidate only when rustc reports it dead in all 4 builds prune runs: `cargo check --workspace` and `cargo check --workspace --profile test`, each with the default features and with `--all-features`. Liveness is per crate, so a file that 2 crates compile (a library and a binary that both declare `mod util;`) gives a candidate only where every crate whose module tree reaches the file reports it dead. So:
 
