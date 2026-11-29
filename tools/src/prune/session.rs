@@ -72,14 +72,17 @@ impl Session<'_> {
         self.runs += 1;
         let log = self.journal.log("check.log");
         let run = check::run(self.root, self.check, self.env, &log, self.limit);
-        self.untouched()?;
+        self.untouched("the check")?;
         let run = run?;
         Ok(run.ok && check::holds(&self.base, &run.counts))
     }
 
     /// Whether the finder's builds still pass with the `active` cuts.
     fn builds(&mut self, active: &[usize]) -> Result<bool, String> {
-        Ok(self.set(active)? && super::rust::compiles(self.root, self.env, self.all_features)?)
+        let ok =
+            self.set(active)? && super::rust::compiles(self.root, self.env, self.all_features)?;
+        self.untouched("a build prune reran")?;
+        Ok(ok)
     }
 
     /// Searches the cuts the check allows; when those break one of the
@@ -99,10 +102,10 @@ impl Session<'_> {
         Ok([at(&again), rejected, at(&broke)])
     }
 
-    /// Stops the run when the check changed a file (one prune did not write,
-    /// or one prune wrote whose bytes now differ) or removed or overwrote
-    /// part of the journal.
-    fn untouched(&mut self) -> Result<(), String> {
+    /// Stops the run when `who` (the check or a build) changed a file (one
+    /// prune did not write, or one prune wrote whose bytes now differ) or
+    /// removed or overwrote part of the journal.
+    fn untouched(&mut self, who: &str) -> Result<(), String> {
         // `true`: a file prune wrote. The journal's own files are judged by `intact`.
         let inside = format!("{}/", journal::DIR);
         let mut changed: Vec<(String, bool)> = status(self.root, self.env)?
@@ -131,7 +134,7 @@ impl Session<'_> {
         let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
         names.extend(lost.then_some(journal::DIR));
         let why = format!(
-            "the check changed files itself, so the run stopped: {}",
+            "{who} changed files itself, so the run stopped: {}",
             names.join(", ")
         );
         Err(with_record_err(why, self.stop(lost, &changed)))
