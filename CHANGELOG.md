@@ -10,8 +10,9 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - `puritanical-tools prune` no longer cuts a live `impl` block with a dead type or trait of the same name in a nested inline module. A dead `struct Guard` in `mod old` took the outer `impl Drop for Guard` with it, and the crate still compiled, so a check that did not observe the impl kept the cut.
+- `puritanical-tools prune` no longer cuts a blanket `impl<T: Bound> Tr for T` with a dead `struct T` of the same module: the block names its type parameter, not the type.
 
-## [4.0.0] - Unreleased
+## [4.0.0] - 2026-11-28
 
 ### Changed: Chisle is now Puritanical
 
