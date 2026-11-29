@@ -485,6 +485,9 @@ fn a_check_that_changes_files_whilst_the_builds_are_rechecked_is_undone_too() {
 #[test]
 fn a_build_that_changes_files_whilst_the_cuts_are_rechecked_stops_the_run() {
     // The build script writes `new.txt` once `plain` is cut; the check runs no build.
+    // Cargo reruns `build.rs` only when `src/lib.rs` is newer than its last run, so
+    // on a file system with 1-second times the cut must land in a later second than
+    // the finder's last build.
     let build = "fn main() {\n    let lib = std::fs::read_to_string(\"src/lib.rs\").unwrap();\n    if !lib.contains(\"fn plain\") {\n        std::fs::write(\"new.txt\", \"z\").unwrap();\n    }\n}\n";
     let lib = "fn plain() {}\n";
     let d = repo(&[
