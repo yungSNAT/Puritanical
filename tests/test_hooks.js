@@ -6,7 +6,7 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  absolutePath, exists, makeDir, readJson, readText, remove, under, writeText,
+  absolutePath, exists, makeDir, readJson, readText, remove, tempRoot, under, writeText,
 } = require('./helpers/sandbox');
 const fs = require('fs');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
@@ -355,6 +355,24 @@ test('every manifest carries the same version', () => {
   for (const [f, v] of versions) {
     assert.equal(v, expected, `${f} is ${v}, expected ${expected}`);
   }
+});
+
+// ── The Bash pre-hook skips Windows before Node starts ───────────────────────
+// puritanical-run.js returns at once on Windows (the installer never wires it
+// there), so starting Node for it cost every Bash call up to seconds for nothing.
+
+test('the plugin Bash pre-hook starts Node only off Windows', { skip: process.platform === 'win32' && 'needs a POSIX bash' }, (t) => {
+  const { spawnSync } = require('node:child_process');
+  const root = tempRoot(t, 'puritanical-run-skip-');
+  const marker = under(root, 'ran');
+  makeDir(under(root, 'hooks'), { recursive: true });
+  writeText(under(root, 'hooks', 'puritanical-run.js'), `require('fs').writeFileSync(${JSON.stringify(marker)}, '');\n`);
+  const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash');
+  const run = os => spawnSync('bash', ['-c', entry.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, OS: os } });
+  assert.equal(run('Windows_NT').status, 0);
+  assert.equal(exists(marker), false, 'Node ran on Windows');
+  assert.equal(run('').status, 0);
+  assert.equal(exists(marker), true, 'Node did not run off Windows');
 });
 
 test('the changelog documents the shipped version', () => {
