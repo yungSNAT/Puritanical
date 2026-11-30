@@ -368,7 +368,7 @@ test('the plugin Bash pre-hook starts Node only off Windows', { skip: process.pl
   makeDir(under(root, 'hooks'), { recursive: true });
   writeText(under(root, 'hooks', 'puritanical-run.js'), `require('fs').writeFileSync(${JSON.stringify(marker)}, '');\n`);
   const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash');
-  const run = os => spawnSync('bash', ['-c', entry.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, OS: os } });
+  const run = os => spawnSync('/bin/bash', ['-c', entry.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, OS: os } });
   assert.equal(run('Windows_NT').status, 0);
   assert.equal(exists(marker), false, 'Node ran on Windows');
   assert.equal(run('').status, 0);
