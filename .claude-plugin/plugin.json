@@ -18,7 +18,7 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-activate.js\"; exit 0",
             "commandWindows": "if (Get-Command node -ErrorAction SilentlyContinue) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-activate.js\" }",
-            "timeout": 5,
+            "timeout": 30,
             "statusMessage": "Loading puritanical mode..."
           }
         ]
@@ -31,7 +31,7 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-mode-tracker.js\"; exit 0",
             "commandWindows": "if (Get-Command node -ErrorAction SilentlyContinue) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-mode-tracker.js\" }",
-            "timeout": 5,
+            "timeout": 30,
             "statusMessage": "Tracking puritanical mode..."
           }
         ]
@@ -44,7 +44,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-run.js\"; exit 0",
-            "timeout": 5
+            "timeout": 30
           }
         ]
       }
@@ -57,7 +57,7 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-compress-output.js\"; exit 0",
             "commandWindows": "if (Get-Command node -ErrorAction SilentlyContinue) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-compress-output.js\" }",
-            "timeout": 10,
+            "timeout": 30,
             "statusMessage": "Compressing tool output..."
           }
         ]
