@@ -190,15 +190,15 @@ function wireHooks(settings, hooksDst) {
   const node = process.execPath;
   const hook = name => `"${node}" "${path.join(hooksDst, name)}"`; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   SETTINGS.addCommandHook(settings, 'SessionStart',
-    { command: hook('puritanical-activate.js'), marker: 'puritanical-activate', timeout: 5, statusMessage: 'Loading puritanical mode...' });
+    { command: hook('puritanical-activate.js'), marker: 'puritanical-activate', timeout: 30, statusMessage: 'Loading puritanical mode...' });
   SETTINGS.addCommandHook(settings, 'UserPromptSubmit',
-    { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 5, statusMessage: 'Tracking puritanical mode...' });
+    { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
   if (!ENV.IS_WIN) {
     SETTINGS.addCommandHook(settings, 'PreToolUse',
-      { command: hook('puritanical-run.js'), marker: 'puritanical-run', timeout: 5, matcher: 'Bash' });
+      { command: hook('puritanical-run.js'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash' });
   }
   SETTINGS.addCommandHook(settings, 'PostToolUse',
-    { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 10,
+    { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 30,
       matcher: 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
 }
 
