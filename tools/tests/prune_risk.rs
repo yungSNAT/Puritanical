@@ -93,34 +93,46 @@ fn path_modules_and_include_make_their_package_risky() {
     );
 }
 
+/// `#[path]` modules in a bench, which no build prune runs compiles, so
+/// `helper` in `util` is dead in all 4.
+fn bench(to: &str) -> String {
+    format!("#[path = \"{to}\"]\nmod util;\n\nfn main() {{\n    util::helper();\n}}\n")
+}
+
+const LIB_U: &str = "mod util;\n\npub fn api() {}\n";
+const UTIL_U: &str = "pub fn helper() {}\n";
+const BENCH: &str = "\n[[bench]]\nname = \"b\"\nharness = false\n";
+
+/// Asserts `helper` in `file` is the one candidate, risky for `why`. Before
+/// prune read bench trees, it was a plain candidate: `1 candidate(s), 0 risky`.
+fn helper_risky(out: &str, file: &str, why: &str) {
+    let line = format!("{file}:1 function `helper` (risky: ");
+    assert!(out.starts_with(&line), "{out}");
+    assert_eq!(
+        out,
+        format!(
+            "{line}{why}; cut only with --risky)\n\
+             1 candidate(s), 1 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
+        )
+    );
+}
+
 #[test]
-fn a_file_a_bench_or_another_member_reaches_by_path_is_risky() {
-    // No build prune runs compiles a bench, so `helper` is dead in all 4.
-    let bench = |to: &str| {
-        format!("#[path = \"{to}\"]\nmod util;\n\nfn main() {{\n    util::helper();\n}}\n")
-    };
-    let lib = "mod util;\n\npub fn api() {}\n";
-    let util = "pub fn helper() {}\n";
-    let manifest = format!("{MANIFEST}\n[[bench]]\nname = \"b\"\nharness = false\n");
+fn a_file_only_its_own_bench_reaches_by_path_is_risky() {
+    let manifest = format!("{MANIFEST}{BENCH}");
     let own = repo(&[
         ("Cargo.toml", manifest.as_str()),
         (".gitignore", IGNORE),
-        ("src/lib.rs", lib),
-        ("src/util.rs", util),
+        ("src/lib.rs", LIB_U),
+        ("src/util.rs", UTIL_U),
         ("benches/b.rs", bench("../src/util.rs").as_str()),
     ]);
-    let dry = |why: &str| {
-        format!(
-            "src/util.rs:1 function `helper` (risky: {why}; cut only with --risky)\n\
-             1 candidate(s), 1 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
-        )
-    };
-    assert_eq!(
-        prune(own.path(), &[]).stdout,
-        dry("package has a #[path] module, attribute macro or macro call")
-    );
+    let why = "package has a #[path] module, attribute macro or macro call";
+    helper_risky(&prune(own.path(), &[]).stdout, "src/util.rs", why);
+}
 
-    // Another member's bench reaches the file.
+#[test]
+fn a_file_another_members_bench_reaches_by_path_is_risky() {
     let package = |name: &str, more: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
     };
@@ -131,20 +143,14 @@ fn a_file_a_bench_or_another_member_reaches_by_path_is_risky() {
         ),
         (".gitignore", IGNORE),
         ("a/Cargo.toml", package("a", "").as_str()),
-        ("a/src/lib.rs", lib),
-        ("a/src/util.rs", util),
-        (
-            "b/Cargo.toml",
-            package("b", "\n[[bench]]\nname = \"b\"\nharness = false\n").as_str(),
-        ),
+        ("a/src/lib.rs", LIB_U),
+        ("a/src/util.rs", UTIL_U),
+        ("b/Cargo.toml", package("b", BENCH).as_str()),
         ("b/src/lib.rs", ""),
         ("b/benches/b.rs", bench("../../a/src/util.rs").as_str()),
     ]);
-    assert_eq!(
-        prune(other.path(), &[]).stdout,
-        dry("another package has a #[path] module, attribute macro or macro call")
-            .replace("src/util.rs", "a/src/util.rs")
-    );
+    let why = "another package has a #[path] module, attribute macro or macro call";
+    helper_risky(&prune(other.path(), &[]).stdout, "a/src/util.rs", why);
 }
 
 /// A repository (`repo/` in the returned folder) whose package has a
