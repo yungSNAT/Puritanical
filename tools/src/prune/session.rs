@@ -278,10 +278,16 @@ fn record_stopped(
     }
     let mut errs = Vec::new();
     for (path, ours) in changed {
-        let orig = match orig_before(repo, maps.0, path, *ours)? {
-            Ok(orig) => orig,
-            Err(e) => {
+        // A path Git cannot look up is named like one it cannot restore, and
+        // the rest are still recorded.
+        let orig = match orig_before(repo, maps.0, path, *ours) {
+            Ok(Ok(orig)) => orig,
+            Ok(Err(e)) => {
                 errs.push(e);
+                continue;
+            }
+            Err(e) => {
+                errs.push(format!("{path}: {e}"));
                 continue;
             }
         };
@@ -549,6 +555,30 @@ mod tests {
         assert_eq!((kept, rejected, runs), (vec![0, 1], vec![2], 9));
         let mut fails = |_: &[usize]| Err::<bool, String>("stop".into());
         assert_eq!(search(1, &mut fails).unwrap_err(), "stop");
+    }
+
+    #[test]
+    fn a_path_git_cannot_look_up_is_named_and_the_next_still_recorded() {
+        let d = tempfile::tempdir().expect("temp dir");
+        let root = d.path();
+        let env: HashMap<String, String> = std::env::vars().collect();
+        git(root, &env, &["init", "-q"]).expect("git init");
+        std::fs::write(root.join("b.txt"), "b\n").expect("write");
+        let mut journal = Journal::create(root).expect("journal");
+        let empty = BTreeMap::new();
+        // `git ls-tree` refuses a path outside the repository.
+        let changed = [("../x".to_string(), false), ("b.txt".to_string(), false)];
+        let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        let maps = (&empty, &empty);
+        let err = record_stopped((root, &env, tree), &mut journal, maps, false, &changed)
+            .expect_err("../x");
+        assert!(
+            err.starts_with("../x: `git --literal-pathspecs ls-tree"),
+            "{err}"
+        );
+        // `b.txt` was recorded as made by the check, so undo removes it.
+        assert_eq!(journal::undo(root), Ok(1));
+        assert!(!root.join("b.txt").exists());
     }
 
     #[test]
