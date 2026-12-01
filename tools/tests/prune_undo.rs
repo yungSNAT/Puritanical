@@ -189,6 +189,53 @@ fn a_file_prune_cannot_record_is_named_and_the_journal_kept() {
     clean(dir);
 }
 
+const NOT_JOURNALLED: &str = "a symbolic link or submodule in Git, which prune does not journal";
+
+#[cfg(unix)]
+#[test]
+fn a_tracked_link_the_check_changes_is_named_and_never_restored_as_a_file() {
+    let d = repo_d();
+    let dir = d.path();
+    std::os::unix::fs::symlink("other.txt", dir.join("link.txt")).expect("symlink");
+    commit(dir);
+    for script in ["rm link.txt", "ln -sfn src/lib.rs link.txt"] {
+        let out = once_cut(dir, script);
+        let tail = format!("recording them failed: link.txt: {NOT_JOURNALLED}; {FOR_UNDO}");
+        assert_eq!(out.stderr, stopped("link.txt", &tail), "{script}");
+        let undo = prune(dir, &["undo"]);
+        assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
+        // Undo leaves the link as the check left it, never a file holding its target.
+        let file =
+            fs::symlink_metadata(dir.join("link.txt")).is_ok_and(|m| !m.file_type().is_symlink());
+        assert!(!file, "{script}");
+        git(dir, &["checkout", "--", "link.txt"]);
+        clean(dir);
+    }
+}
+
+#[test]
+fn a_submodule_the_check_changes_is_named_and_undo_still_runs() {
+    let inner = repo(&[("a.txt", "a\n")]);
+    let d = repo_d();
+    let dir = d.path();
+    let url = inner.path().display().to_string();
+    let allow = "protocol.file.allow=always";
+    git(
+        dir,
+        &["-c", allow, "submodule", "add", "-q", url.as_str(), "sub"],
+    );
+    commit(dir);
+    let out = once_cut(dir, "echo b >> sub/a.txt");
+    let tail = format!("recording them failed: sub: {NOT_JOURNALLED}; {FOR_UNDO}");
+    assert_eq!(out.stderr, stopped("sub", &tail));
+    let undo = prune(dir, &["undo"]);
+    assert_eq!(undo.code, 0, "{}", undo.stderr);
+    // The submodule keeps the check's edit for the user to inspect.
+    assert!(read(dir, "sub/a.txt").ends_with("b\n"));
+    git(&dir.join("sub"), &["checkout", "--", "a.txt"]);
+    clean(dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn what_a_passing_check_leaves_running_is_stopped_with_it() {

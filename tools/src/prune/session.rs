@@ -229,21 +229,34 @@ fn search(
 
 /// Original bytes of `path` before the run: prune's copy when `ours`, else
 /// Git's checkout from `tree` (the index can hold the check's own staging),
-/// or none if that tree lacks it.
+/// or none if that tree lacks it. The inner error names a symbolic link or
+/// submodule in `tree`: the journal holds a file's bytes, so `undo` would
+/// put it back as a file.
 fn orig_before(
     (root, env, tree): (&Path, &HashMap<String, String>, &str),
     orig: &BTreeMap<String, String>,
     path: &str,
     ours: bool,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Result<Option<Vec<u8>>, String>, String> {
     if ours {
-        return Ok(Some(orig[path].clone().into_bytes()));
+        return Ok(Ok(Some(orig[path].clone().into_bytes())));
     }
-    let spec = format!("{tree}:{path}");
-    if git(root, env, &["cat-file", "-t", &spec]).is_ok_and(|k| k.trim() == "blob") {
-        git_bytes(root, env, &["cat-file", "--filters", &spec]).map(Some)
-    } else {
-        Ok(None)
+    let args = ["--literal-pathspecs", "ls-tree", "-z", tree, "--", path];
+    let entries = git(root, env, &args)?;
+    let mode = entries
+        .split('\0')
+        .find(|e| e.split_once('\t').is_some_and(|(_, p)| p == path))
+        .and_then(|e| e.split(' ').next());
+    match mode {
+        Some("100644" | "100755") => {
+            let spec = format!("{tree}:{path}");
+            git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some(b)))
+        }
+        Some("120000" | "160000") => Ok(Err(format!(
+            "{path}: a symbolic link or submodule in Git, which prune does not journal"
+        ))),
+        // Absent, or a folder the check replaced with a file.
+        _ => Ok(Ok(None)),
     }
 }
 
@@ -251,7 +264,8 @@ fn orig_before(
 /// the run and what the check left, repairing a damaged journal first. When
 /// a path passes through a symlink, its original (if tracked) is kept in the
 /// journal and the file is recorded as absent so `undo` restores it once the
-/// link is removed.
+/// link is removed. A path Git holds as a symbolic link or submodule is named
+/// in the error, not recorded.
 fn record_stopped(
     repo: (&Path, &HashMap<String, String>, &str),
     journal: &mut Journal,
@@ -262,9 +276,15 @@ fn record_stopped(
     if lost {
         journal.repair(maps.0, maps.1)?;
     }
-    let mut first_err: Option<String> = None;
+    let mut errs = Vec::new();
     for (path, ours) in changed {
-        let orig = orig_before(repo, maps.0, path, *ours)?;
+        let orig = match orig_before(repo, maps.0, path, *ours)? {
+            Ok(orig) => orig,
+            Err(e) => {
+                errs.push(e);
+                continue;
+            }
+        };
         match safe_path(repo.0, path) {
             Ok(full) => {
                 let now = std::fs::read(&full).ok();
@@ -274,11 +294,15 @@ fn record_stopped(
                 if let Some(bytes) = orig.as_deref() {
                     journal.record(path, Some(bytes), None)?;
                 }
-                first_err.get_or_insert(e);
+                errs.push(e);
             }
         }
     }
-    first_err.map_or(Ok(()), Err)
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("; "))
+    }
 }
 
 fn with_record_err(msg: String, rec: Result<(), String>) -> String {
