@@ -332,7 +332,8 @@ fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> 
 }
 
 /// Linux: the kernel's path for the open file, with every link resolved and
-/// no name looked up again, so no swap can mislead it.
+/// no name looked up again, so no swap can mislead it. The check is by path:
+/// a folder mounted or a file hard-linked into `root` counts as inside it.
 #[cfg(target_os = "linux")]
 fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     let fd = std::os::fd::AsRawFd::as_raw_fd(f);

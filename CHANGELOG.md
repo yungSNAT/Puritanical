@@ -15,7 +15,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Security
 
-- `puritanical-tools mcp` now checks the file it opened, not only the path it checked: another local process could swap a symbolic link or junction into the path between the 2, leading the read outside the working root. On Linux the check takes the kernel's path for the open file, so no swap gets through. On other Unix systems it resolves the path again and compares device and inode, which a process swapping the link out and back in during that check can still pass. On Windows, stable Rust exposes neither the handle's final path nor its file index, so only a link still in place after the open is caught.
+- `puritanical-tools mcp` now checks the file it opened, not only the path it checked: another local process could swap a symbolic link or junction into the path between the 2, leading the read outside the working root. On Linux the check takes the kernel's path for the open file, so no swap gets through; the check is by path, so a folder mounted or a file hard-linked into the working root counts as inside it. On other Unix systems it resolves the path again and compares device and inode, which a process swapping the link out and back in during that check can still pass. On Windows, stable Rust exposes neither the handle's final path nor its file index, so only a link still in place after the open is caught.
 
 ## [4.0.0] - 2026-11-28
 
