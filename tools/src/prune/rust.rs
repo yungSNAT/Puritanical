@@ -24,17 +24,6 @@ type Report = (PathBuf, Span);
 /// the all-features builds ran.
 type Builds = (BTreeSet<Report>, BTreeMap<String, PathBuf>, bool);
 
-/// Target kinds `cargo check --workspace` builds, which prune searches.
-const CRATE_KINDS: [&str; 7] = [
-    "lib",
-    "rlib",
-    "dylib",
-    "cdylib",
-    "staticlib",
-    "proc-macro",
-    "bin",
-];
-
 /// What the finder found and anything the user should know.
 #[derive(Default)]
 pub struct Found {
@@ -235,8 +224,9 @@ fn package_has_platform_cfg(dir: &Path) -> bool {
         })
 }
 
-/// For each source file, the lib and bin targets whose module trees reach
-/// it; and the package folders with a target whose tree prune cannot follow.
+/// For each source file, the targets (of every kind, benches and tests too)
+/// whose module trees reach it; and the package folders with a target whose
+/// tree prune cannot follow.
 #[derive(Default)]
 struct Owners {
     by_file: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
@@ -264,10 +254,6 @@ fn owners(root: &Path, env: &HashMap<String, String>) -> Result<Owners, String> 
             o.unknown.insert(dir.clone());
         }
         for t in p["targets"].as_array().into_iter().flatten() {
-            let kinds = t["kind"].as_array().map_or(&[][..], Vec::as_slice);
-            if !kinds.iter().any(|k| CRATE_KINDS.iter().any(|c| k == c)) {
-                continue;
-            }
             let src = canon(t["src_path"].as_str().unwrap_or_default());
             let Some(files) = scan::tree(&src) else {
                 o.unknown.insert(dir.clone());
@@ -346,6 +332,9 @@ pub fn find(root: &Path, env: &HashMap<String, String>) -> Result<Found, String>
         found.notes.push("the --all-features build fails, so code behind features was not seen: every candidate is risky".into());
     }
     let mut platform: BTreeMap<PathBuf, bool> = BTreeMap::new();
+    // A tree prune cannot follow may reach another package's file by `#[path]`
+    // or `include!`.
+    let elsewhere = !owners.unknown.is_empty();
     for (file, names) in dead_by_file(&reports, &ws, &owners) {
         let Some(rel) = relative(root, &ws, file) else {
             found
@@ -369,7 +358,9 @@ pub fn find(root: &Path, env: &HashMap<String, String>) -> Result<Found, String>
         let why = (!all_features)
             .then_some("features not checked")
             .or(unknown.then_some("package has a #[path] module, attribute macro or macro call"))
-            .or(gated.then_some("package has a cfg its builds do not cover"));
+            .or(gated.then_some("package has a cfg its builds do not cover"))
+            .or(elsewhere
+                .then_some("another package has a #[path] module, attribute macro or macro call"));
         let (cuts, text) = file_cuts(root, &rel, &names, why)?;
         found.cuts.extend(cuts);
         found.texts.insert(rel, text);

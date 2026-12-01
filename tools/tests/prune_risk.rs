@@ -93,6 +93,60 @@ fn path_modules_and_include_make_their_package_risky() {
     );
 }
 
+#[test]
+fn a_file_a_bench_or_another_member_reaches_by_path_is_risky() {
+    // No build prune runs compiles a bench, so `helper` is dead in all 4.
+    let bench = |to: &str| {
+        format!("#[path = \"{to}\"]\nmod util;\n\nfn main() {{\n    util::helper();\n}}\n")
+    };
+    let lib = "mod util;\n\npub fn api() {}\n";
+    let util = "pub fn helper() {}\n";
+    let manifest = format!("{MANIFEST}\n[[bench]]\nname = \"b\"\nharness = false\n");
+    let own = repo(&[
+        ("Cargo.toml", manifest.as_str()),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib),
+        ("src/util.rs", util),
+        ("benches/b.rs", bench("../src/util.rs").as_str()),
+    ]);
+    let dry = |why: &str| {
+        format!(
+            "src/util.rs:1 function `helper` (risky: {why}; cut only with --risky)\n\
+             1 candidate(s), 1 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
+        )
+    };
+    assert_eq!(
+        prune(own.path(), &[]).stdout,
+        dry("package has a #[path] module, attribute macro or macro call")
+    );
+
+    // Another member's bench reaches the file.
+    let package = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{more}")
+    };
+    let other = repo(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"3\"\n",
+        ),
+        (".gitignore", IGNORE),
+        ("a/Cargo.toml", package("a", "").as_str()),
+        ("a/src/lib.rs", lib),
+        ("a/src/util.rs", util),
+        (
+            "b/Cargo.toml",
+            package("b", "\n[[bench]]\nname = \"b\"\nharness = false\n").as_str(),
+        ),
+        ("b/src/lib.rs", ""),
+        ("b/benches/b.rs", bench("../../a/src/util.rs").as_str()),
+    ]);
+    assert_eq!(
+        prune(other.path(), &[]).stdout,
+        dry("another package has a #[path] module, attribute macro or macro call")
+            .replace("src/util.rs", "a/src/util.rs")
+    );
+}
+
 /// A repository (`repo/` in the returned folder) whose package has a
 /// platform cfg and a path dependency outside it, with no ignored `Cargo.lock`.
 fn platform_repo() -> tempfile::TempDir {
