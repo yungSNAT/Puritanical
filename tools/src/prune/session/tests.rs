@@ -49,8 +49,8 @@ fn a_path_git_cannot_look_up_is_named_and_the_next_still_recorded() {
     let changed = [("../x".to_string(), false), ("b.txt".to_string(), false)];
     let tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
     let maps = (&empty, &empty);
-    let err = record_stopped((root, &env, tree), &mut journal, maps, false, &changed)
-        .expect_err("../x");
+    let err =
+        record_stopped((root, &env, tree), &mut journal, maps, false, &changed).expect_err("../x");
     assert!(
         err.starts_with("../x: `git --literal-pathspecs ls-tree"),
         "{err}"
