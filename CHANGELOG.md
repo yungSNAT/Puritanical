@@ -13,6 +13,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 - `puritanical-tools prune` no longer cuts a blanket `impl<T: Bound> Tr for T` with a dead `struct T` of the same module, whether either is spelt `r#T` or `T`: the block names its type parameter, not the type. Impl blocks now also go with a type or trait whose raw name (`r#Raw`) they spell plainly, or the reverse.
 - `puritanical-tools prune --apply` no longer keeps a cut that breaks a build the check does not compile. An item whose only user is dead code behind a feature, or outside `cfg(test)` in a binary, was cut whenever `cargo test` passed, and `cargo check --all-features` or the production build then failed. Prune now reruns its 4 builds on the kept cuts and, if one fails, searches them again.
 
+### Security
+
+- `puritanical-tools mcp` now checks the file it opened, not only the path it checked: another local process could swap a symbolic link or junction into the path between the 2, leading the read outside the working root. On Linux the check takes the kernel's path for the open file, so no swap gets through. On other Unix systems it resolves the path again and compares device and inode, which a process swapping the link out and back in during that check can still pass. On Windows, stable Rust exposes neither the handle's final path nor its file index, so only a link still in place after the open is caught.
+
 ## [4.0.0] - 2026-11-28
 
 ### Changed: Chisle is now Puritanical

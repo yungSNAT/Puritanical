@@ -7,8 +7,9 @@
 //!
 //! Hostile input: a message over `MAX_MESSAGE` bytes is refused unread, every
 //! path must name a file inside the working root through no symbolic link or
-//! junction, a file is read up to `MAX_FILE`
-//! bytes, and no tool starts a process or writes a file.
+//! junction, the file opened must be inside it too (`opened_inside` gives
+//! each OS's guarantee), a file is read up to `MAX_FILE` bytes, and no tool
+//! starts a process or writes a file.
 
 use crate::report::{self, Args};
 use serde_json::{Value, json};
@@ -310,12 +311,82 @@ fn file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     // With no link on the way, this cannot leave the root; kept as a backstop.
     let path = path.canonicalize().ok().filter(|p| p.starts_with(root));
     let path = path.ok_or_else(|| format!("{rel}: outside the working root"))?;
+    read_checked(root, &path, rel)
+}
+
+/// Reads `path`, which `file` found inside `root`, refusing the bytes unless
+/// the file opened is inside `root` too: a local process can swap a link into
+/// the path between the check and the open, and the open follows it.
+fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> {
+    let fail = |e: std::io::Error| format!("{rel}: {e}");
+    let f = std::fs::File::open(path).map_err(fail)?;
+    if !opened_inside(root, path, &f).map_err(fail)? {
+        return Err(format!("{rel}: outside the working root"));
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(&path)
-        .and_then(|f| f.take(MAX_FILE + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("{rel}: {e}"))?;
+    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(fail)?;
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("{rel}: larger than {MAX_FILE} bytes"));
     }
     Ok(bytes)
+}
+
+/// Linux: the kernel's path for the open file, with every link resolved and
+/// no name looked up again, so no swap can mislead it.
+#[cfg(target_os = "linux")]
+fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    let fd = std::os::fd::AsRawFd::as_raw_fd(f);
+    Ok(std::fs::read_link(format!("/proc/self/fd/{fd}"))?.starts_with(root))
+}
+
+/// Other Unix: the checked path, resolved again after the open, must lie
+/// inside `root` and name the open file (same device and inode). A link
+/// swapped in for the open, out for the resolution and in again for the
+/// identity lookup is not caught.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let named = path.canonicalize()?;
+    let (opened, now) = (f.metadata()?, std::fs::metadata(&named)?);
+    Ok(named.starts_with(root) && (opened.dev(), opened.ino()) == (now.dev(), now.ino()))
+}
+
+/// Windows: stable std gives neither a handle's final path nor its file
+/// index, so this only catches a link or junction still in place after the
+/// open; one swapped in for the open and back out before this lookup is
+/// followed.
+#[cfg(not(unix))]
+fn opened_inside(root: &Path, path: &Path, _f: &std::fs::File) -> std::io::Result<bool> {
+    Ok(path.canonicalize()?.starts_with(root))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    // `file` checked the path; a link swapped in before the open must not
+    // lead the read outside the root, whether it replaces the file or a
+    // directory on its path.
+    #[test]
+    fn a_link_swapped_in_after_the_check_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let base = dir.path().canonicalize().expect("canonical");
+        let (root, outside) = (base.join("work"), base.join("outside"));
+        std::fs::create_dir_all(root.join("sub")).expect("dir");
+        std::fs::create_dir(&outside).expect("dir");
+        std::fs::write(root.join("sub/a.txt"), "inside").expect("write");
+        std::fs::write(outside.join("a.txt"), "secret").expect("write");
+        let checked = root.join("sub/a.txt");
+        let read = || super::read_checked(&root, &checked, "sub/a.txt");
+        assert_eq!(read(), Ok(b"inside".to_vec()));
+        let refused = Err("sub/a.txt: outside the working root".to_owned());
+
+        std::fs::remove_file(&checked).expect("remove");
+        symlink(outside.join("a.txt"), &checked).expect("symlink");
+        assert_eq!(read(), refused, "the file swapped for a link");
+
+        std::fs::remove_dir_all(root.join("sub")).expect("remove");
+        symlink(&outside, root.join("sub")).expect("symlink");
+        assert_eq!(read(), refused, "a directory swapped for a link");
+    }
 }
