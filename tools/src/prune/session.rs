@@ -229,21 +229,34 @@ fn search(
 
 /// Original bytes of `path` before the run: prune's copy when `ours`, else
 /// Git's checkout from `tree` (the index can hold the check's own staging),
-/// or none if that tree lacks it.
+/// or none if that tree lacks it. The inner error names a symbolic link or
+/// submodule in `tree`: the journal holds a file's bytes, so `undo` would
+/// put it back as a file.
 fn orig_before(
     (root, env, tree): (&Path, &HashMap<String, String>, &str),
     orig: &BTreeMap<String, String>,
     path: &str,
     ours: bool,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Result<Option<Vec<u8>>, String>, String> {
     if ours {
-        return Ok(Some(orig[path].clone().into_bytes()));
+        return Ok(Ok(Some(orig[path].clone().into_bytes())));
     }
-    let spec = format!("{tree}:{path}");
-    if git(root, env, &["cat-file", "-t", &spec]).is_ok_and(|k| k.trim() == "blob") {
-        git_bytes(root, env, &["cat-file", "--filters", &spec]).map(Some)
-    } else {
-        Ok(None)
+    let args = ["--literal-pathspecs", "ls-tree", "-z", tree, "--", path];
+    let entries = git(root, env, &args)?;
+    let mode = entries
+        .split('\0')
+        .find(|e| e.split_once('\t').is_some_and(|(_, p)| p == path))
+        .and_then(|e| e.split(' ').next());
+    match mode {
+        Some("100644" | "100755") => {
+            let spec = format!("{tree}:{path}");
+            git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some(b)))
+        }
+        Some("120000" | "160000") => Ok(Err(format!(
+            "{path}: a symbolic link or submodule in Git, which prune does not journal"
+        ))),
+        // Absent, or a folder the check replaced with a file.
+        _ => Ok(Ok(None)),
     }
 }
 
@@ -251,7 +264,8 @@ fn orig_before(
 /// the run and what the check left, repairing a damaged journal first. When
 /// a path passes through a symlink, its original (if tracked) is kept in the
 /// journal and the file is recorded as absent so `undo` restores it once the
-/// link is removed.
+/// link is removed. A path Git holds as a symbolic link or submodule is named
+/// in the error, not recorded.
 fn record_stopped(
     repo: (&Path, &HashMap<String, String>, &str),
     journal: &mut Journal,
@@ -262,9 +276,21 @@ fn record_stopped(
     if lost {
         journal.repair(maps.0, maps.1)?;
     }
-    let mut first_err: Option<String> = None;
+    let mut errs = Vec::new();
     for (path, ours) in changed {
-        let orig = orig_before(repo, maps.0, path, *ours)?;
+        // A path Git cannot look up is named like one it cannot restore, and
+        // the rest are still recorded.
+        let orig = match orig_before(repo, maps.0, path, *ours) {
+            Ok(Ok(orig)) => orig,
+            Ok(Err(e)) => {
+                errs.push(e);
+                continue;
+            }
+            Err(e) => {
+                errs.push(format!("{path}: {e}"));
+                continue;
+            }
+        };
         match safe_path(repo.0, path) {
             Ok(full) => {
                 let now = std::fs::read(&full).ok();
@@ -274,11 +300,15 @@ fn record_stopped(
                 if let Some(bytes) = orig.as_deref() {
                     journal.record(path, Some(bytes), None)?;
                 }
-                first_err.get_or_insert(e);
+                errs.push(e);
             }
         }
     }
-    first_err.map_or(Ok(()), Err)
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("; "))
+    }
 }
 
 fn with_record_err(msg: String, rec: Result<(), String>) -> String {
@@ -488,79 +518,4 @@ fn report(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `pass` that fails while any of `bad` is active, or when `needs` is
-    /// active without the cut it depends on.
-    fn oracle<'a>(
-        bad: &'static [usize],
-        needs: Option<(usize, usize)>,
-        runs: &'a mut usize,
-    ) -> impl FnMut(&[usize]) -> Result<bool, String> + 'a {
-        move |a| {
-            *runs += 1;
-            let dep = needs.is_some_and(|(x, y)| a.contains(&x) && !a.contains(&y));
-            Ok(!dep && !a.iter().any(|i| bad.contains(i)))
-        }
-    }
-
-    #[test]
-    fn bisection_rejects_only_the_cut_that_breaks_the_check() {
-        let mut runs = 0;
-        let (kept, rejected) = search(4, &mut oracle(&[2], None, &mut runs)).expect("search");
-        assert_eq!((kept, rejected), (vec![0, 1, 3], vec![2]));
-        // all 4, then [0,1] passes, [2,3] fails, [2] fails, [3] passes; then 2 again.
-        assert_eq!(runs, 6);
-    }
-
-    #[test]
-    fn a_cut_rejected_for_order_is_retried() {
-        let mut runs = 0;
-        // Cut 0 (a struct) fails whilst cut 1 (its only user) stays, and cut 2
-        // always fails, so the first pass splits 0 from 1.
-        let (mut kept, rejected) =
-            search(3, &mut oracle(&[2], Some((0, 1)), &mut runs)).expect("search");
-        kept.sort_unstable();
-        assert_eq!((kept, rejected, runs), (vec![0, 1], vec![2], 9));
-        let mut fails = |_: &[usize]| Err::<bool, String>("stop".into());
-        assert_eq!(search(1, &mut fails).unwrap_err(), "stop");
-    }
-
-    #[test]
-    fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
-        let d = tempfile::tempdir().expect("temp dir");
-        std::fs::write(d.path().join("a.rs"), "fn a() {}\n").expect("write");
-        let cuts = [Cut {
-            path: "a.rs".into(),
-            ranges: vec![(0, 4)],
-            kind: "function",
-            name: "a".into(),
-            line: 1,
-            risky: None,
-        }];
-        let orig = BTreeMap::from([("a.rs".to_string(), "fn a() {}\n".to_string())]);
-        let env = HashMap::new();
-        let journal = Journal::create(d.path()).expect("journal");
-        let mut s = Session {
-            root: d.path(),
-            env: &env,
-            check: &[],
-            cuts: &cuts,
-            journal,
-            base: Counts::new(),
-            limit: Duration::ZERO,
-            disk: orig.clone(),
-            orig,
-            runs: 0,
-            stopped: Vec::new(),
-            tree: String::new(),
-            all_features: true,
-        };
-        assert_eq!((s.pass(&[0]), s.runs), (Ok(false), 0));
-        assert_eq!(
-            std::fs::read_to_string(d.path().join("a.rs")).expect("read"),
-            "fn a() {}\n"
-        );
-    }
-}
+mod tests;
