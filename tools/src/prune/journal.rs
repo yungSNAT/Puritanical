@@ -186,19 +186,22 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Ok(m) = fs::symlink_metadata(path) {
         remove_entry(path, &m)?;
     }
+    step()?;
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(io(path))?;
-    f.write_all(bytes)
-        .and_then(|()| f.sync_all())
-        .map_err(io(path))
+    step()?;
+    f.write_all(bytes).map_err(io(path))?;
+    step()?;
+    f.sync_all().map_err(io(path))
 }
 
 /// Flushes a directory entry change (a rename) to disk where the OS allows it.
 #[cfg_attr(not(unix), allow(clippy::unnecessary_wraps))]
 fn sync_dir(dir: &Path) -> Result<(), String> {
+    step()?;
     #[cfg(unix)]
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -232,7 +235,7 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
         remove_entry(path, &m)?;
     }
-    fs::rename(&tmp, path).map_err(io(path))?;
+    rename(&tmp, path)?;
     sync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 
@@ -341,7 +344,7 @@ impl Journal {
         let wrote = self.dir.join("wrote");
         let next = wrote.join(format!("{n}.new"));
         write_synced(&next, bytes)?;
-        fs::rename(&next, wrote.join(n.to_string())).map_err(io(&next))?;
+        rename(&next, &wrote.join(n.to_string()))?;
         sync_dir(&wrote)
     }
 
@@ -427,7 +430,7 @@ impl Journal {
         let next = wrote.join(format!("{n}.new"));
         write_synced(&next, bytes)?;
         replace(&path, bytes)?;
-        fs::rename(&next, wrote.join(n.to_string())).map_err(io(&next))?;
+        rename(&next, &wrote.join(n.to_string()))?;
         sync_dir(&wrote)
     }
 
@@ -670,3 +673,6 @@ pub fn clear(root: &Path) -> Result<(), String> {
     absent_ok(fs::remove_dir_all(&dir)).map_err(io(&dir))?;
     sync_dir(root)
 }
+
+#[cfg(test)]
+mod tests;
