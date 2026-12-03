@@ -33,7 +33,7 @@
 const cp = require('child_process');
 const { StringDecoder } = require('string_decoder');
 const core = require('./puritanical-compress-output');
-const { getDefaultMode, getConfigDir } = require('./puritanical-config');
+const { getDefaultMode, getConfigDir, quoteWin, launchPlan, findOnPath } = require('./puritanical-config');
 
 const IS_WIN = process.platform === 'win32';
 
@@ -122,20 +122,6 @@ function lineSplitter(onLine) {
   };
 }
 
-// Windows argv quoting in one pass: inside the quotes, n backslashes before a
-// quote become 2n+1 plus the quote, n at the end become 2n, others stay.
-function quoteWin(a) {
-  if (a !== '' && !/[\s"&|<>^()%!]/.test(a)) return a;
-  let out = '"';
-  let run = 0;
-  for (const ch of String(a)) {
-    if (ch === '\\') { run++; continue; }
-    out += '\\'.repeat(ch === '"' ? 2 * run + 1 : run) + ch;
-    run = 0;
-  }
-  return out + '\\'.repeat(2 * run) + '"';
-}
-
 // Stream error handlers. Writes to a server that has exited fail with EPIPE;
 // the child's close handler reports its exit status, so that error is dropped.
 function ignoreServerGone() {
@@ -159,13 +145,13 @@ function main(argv) {
   }
 
   // Windows MCP commands are usually npx/uvx shims (.cmd), which Node refuses
-  // to spawn without a shell; elsewhere spawn directly, no shell parsing.
-  // The proxy exists to run the MCP server command from the user's own agent
-  // configuration, so the command is trusted; quoteWin quotes each argument.
-  const child = IS_WIN
-    // eslint-disable-next-line security-node/detect-child-process -- .cmd shims need cmd.exe; the command comes from the user's MCP config.
-    ? cp.spawn(cmd.map(quoteWin).join(' '), [], { stdio: ['pipe', 'pipe', 'inherit'], shell: true, windowsHide: true }) // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.audit.spawn-shell-true.spawn-shell-true, javascript.lang.security.detect-child-process.detect-child-process
-    : cp.spawn(cmd[0], cmd.slice(1), { stdio: ['pipe', 'pipe', 'inherit'] }); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
+  // to spawn without a shell. Anything else, an .exe included, is spawned
+  // directly, so no shell expands %VAR% or splits at a quote in its arguments.
+  // The command comes from the user's own agent configuration and is trusted;
+  // launchPlan escapes each argument of a shim line.
+  const plan = launchPlan(cmd, IS_WIN, findOnPath);
+  // eslint-disable-next-line security-node/detect-child-process -- The command comes from the user's MCP config; a shell is used only for a .cmd shim, with escaped arguments.
+  const child = cp.spawn(plan.file, plan.args, { stdio: ['pipe', 'pipe', 'inherit'], shell: plan.shell, windowsHide: true }); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.audit.spawn-shell-true.spawn-shell-true, javascript.lang.security.detect-child-process.detect-child-process
 
   const enabled = process.env.PURITANICAL_COMPRESS !== '0' && getDefaultMode() !== 'off';
   const pending = new Map();

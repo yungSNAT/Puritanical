@@ -106,3 +106,83 @@ test('Claude hook install writes nothing when settings.json is invalid', () => {
   assert.equal(exists(under(cfg, 'puritanical-hooks')), false);
   assert.equal(readText(under(cfg, 'settings.json')), '{ not json');
 });
+
+// ── 5. MCP server launch: no shell for programs, escaped line for shims ──────
+
+const NASTY = ['%PATH%', 'a" & calc & "', 'x y', '', '100%', '!x!', 'a^b'];
+
+test('launchPlan spawns a Windows executable directly with literal arguments', () => {
+  const find = () => 'C:\\tools\\server.exe';
+  assert.deepEqual(CONFIG.launchPlan(['server', ...NASTY], true, find),
+    { file: 'C:\\tools\\server.exe', args: NASTY, shell: false });
+});
+
+test('launchPlan leaves a missing Windows program to the spawn error', () => {
+  assert.deepEqual(CONFIG.launchPlan(['nope', 'a'], true, () => null), { file: 'nope', args: ['a'], shell: false });
+});
+
+test('launchPlan spawns directly off Windows', () => {
+  assert.deepEqual(CONFIG.launchPlan(['npx', ...NASTY], false, () => assert.fail('no lookup')),
+    { file: 'npx', args: NASTY, shell: false });
+});
+
+test('launchPlan escapes % and quotes twice for a .cmd shim line', () => {
+  const plan = CONFIG.launchPlan(['npx', '%PATH%', 'a" & calc & "', 'x y'], true, () => 'C:\\Program Files\\nodejs\\npx.cmd');
+  assert.equal(plan.shell, true);
+  assert.deepEqual(plan.args, []);
+  // Each argument: Windows argv quoting, then every cmd metacharacter caret-escaped
+  // twice (once for cmd.exe, once for the batch file's %*).
+  assert.equal(plan.file, [
+    '"C:\\Program Files\\nodejs\\npx.cmd"',
+    '^^^"^^^%PATH^^^%^^^"',
+    '^^^"a\\^^^" ^^^& calc ^^^& \\^^^"^^^"',
+    '^^^"x y^^^"',
+  ].join(' '));
+});
+
+test('findProgram applies PATHEXT and skips the extensionless npm script', () => {
+  const have = new Set(['C:\\n\\npx', 'C:\\n\\npx.cmd', 'C:\\b\\tool.exe']);
+  const exists1 = f => have.has(f);
+  const ext = '.com;.exe;.bat;.cmd';
+  assert.equal(CONFIG.findProgram('npx', 'C:\\x;C:\\n', ext, exists1), 'C:\\n\\npx.cmd');
+  assert.equal(CONFIG.findProgram('tool', 'C:\\b', ext, exists1), 'C:\\b\\tool.exe');
+  assert.equal(CONFIG.findProgram('tool.exe', 'C:\\b', ext, exists1), 'C:\\b\\tool.exe');
+  assert.equal(CONFIG.findProgram('C:\\b\\tool', '', ext, exists1), 'C:\\b\\tool.exe');
+  assert.equal(CONFIG.findProgram('absent', 'C:\\b', ext, exists1), null);
+});
+
+test('findOnPath checks real files with the machine PATHEXT', () => {
+  const was = process.env.PATHEXT;
+  process.env.PATHEXT = '.js';
+  try {
+    const self = repoPath('hooks', 'puritanical-config.js');
+    assert.equal(CONFIG.findOnPath(self), self);
+    assert.equal(CONFIG.findOnPath(self + '.missing'), null);
+  } finally {
+    if (was === undefined) delete process.env.PATHEXT; else process.env.PATHEXT = was;
+  }
+});
+
+test('quoteWin quotes % and cmd metacharacters', () => {
+  assert.equal(CONFIG.quoteWin('%PATH%'), '"%PATH%"');
+  assert.equal(CONFIG.quoteWin('plain'), 'plain');
+});
+
+test('a .cmd shim receives hostile arguments as literal text', { skip: process.platform !== 'win32' }, () => {
+  const shim = path.resolve('shim.cmd');
+  const echo = path.resolve('argv.js');
+  writeText(echo, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  writeText(shim, `@echo off\r\n"${process.execPath}" "${echo}" %*\r\n`);
+  const plan = CONFIG.launchPlan([shim, ...NASTY], true, f => f);
+  const r = spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true }); // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), NASTY);
+});
+
+test('an .exe server receives hostile arguments as literal text', { skip: process.platform !== 'win32' }, () => {
+  const plan = CONFIG.launchPlan([process.execPath, '-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...NASTY],
+    true, f => f);
+  const r = spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), NASTY);
+});

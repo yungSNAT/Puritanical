@@ -110,18 +110,16 @@ function loadInstallerInternals() {
   return mod.exports;
 }
 
-test('Windows command quoting quotes empty and spaced arguments while preserving plain arguments', () => {
-  const windowsEnv = loadEnvFor('win32');
-  assert.equal(windowsEnv.quoteWin(''), '""');
-  assert.equal(windowsEnv.quoteWin('two words'), '"two words"');
-  assert.equal(windowsEnv.quoteWin('a"b'), '"a\\"b"');
-  // Every trailing backslash is doubled, so the closing quote stays a quote.
-  assert.equal(windowsEnv.quoteWin('a b\\\\'), '"a b\\\\\\\\"');
-  assert.equal(windowsEnv.quoteWin('a\\\\"b'), '"a\\\\\\\\\\"b"');
-  assert.equal(windowsEnv.quoteWin('plain'), 'plain');
-
-  const nonWindowsEnv = loadEnvFor('linux');
-  assert.equal(nonWindowsEnv.quoteWin('two words'), 'two words');
+test('an agent CLI runs without a shell unless it resolves to a .cmd shim', (t) => {
+  const cp = require('child_process');
+  const calls = [];
+  t.mock.method(cp, 'spawnSync', (...call) => { calls.push(call); return { status: 0 }; });
+  loadEnvFor('linux').capture('gemini', ['extensions', 'install', 'two words']);
+  assert.deepEqual(calls[0].slice(0, 2), ['gemini', ['extensions', 'install', 'two words']]);
+  assert.equal(calls[0][2].shell, false);
+  loadEnvFor('win32').capture('puritanical-no-such-cli', ['a b']);
+  assert.deepEqual(calls[1].slice(0, 2), ['puritanical-no-such-cli', ['a b']]);
+  assert.equal(calls[1][2].shell, false);
 });
 
 test('capture enforces a bounded timeout and SIGKILL on hung child processes', (t) => {

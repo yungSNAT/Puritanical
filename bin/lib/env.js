@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
-const { getOpencodeDir, getOpencodeStateDir } = require('../../hooks/puritanical-config');
+const { getOpencodeDir, getOpencodeStateDir, launchPlan, findOnPath } = require('../../hooks/puritanical-config');
 
 // This fork. The Claude marketplace, Gemini extension and pi package all come
 // from it, not from the upstream Chisle repository or npm package.
@@ -50,27 +50,11 @@ function statOf(p) {
 function isDir(p) { const st = statOf(p); return !!st && st.isDirectory(); }
 function isFile(p) { const st = statOf(p); return !!st && st.isFile(); }
 
-// Windows command-line quoting: backslashes before a quote or the closing
-// quote are doubled, and each quote gets one more backslash.
-function quoteWin(a) {
-  if (!IS_WIN) return a;
-  if (a !== '' && !/[\s"]/.test(a)) return a;
-  let out = '"';
-  let slashes = 0;
-  for (const ch of String(a)) {
-    if (ch === '\\') { slashes++; continue; }
-    out += ch === '"' ? '\\'.repeat(slashes * 2 + 1) + ch : '\\'.repeat(slashes) + ch;
-    slashes = 0;
-  }
-  return out + '\\'.repeat(slashes * 2) + '"';
-}
 function spawnX(cmd, args, o) {
-  // .cmd shims (npm-installed agent CLIs) need cmd.exe on Windows. The command
-  // is one of the installer's fixed agent CLIs; arguments are installer
-  // constants or package sources limited to package-spec characters
-  // (uninstall.js piSources), so cmd.exe sees no metacharacters.
-  if (IS_WIN) return cp.spawnSync(`${cmd} ${args.map(quoteWin).join(' ')}`, [], Object.assign({ shell: true }, o || {})); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
-  return cp.spawnSync(cmd, args, o || {}); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
+  // .cmd shims (npm-installed agent CLIs) need cmd.exe on Windows; launchPlan
+  // escapes their arguments and runs anything else without a shell.
+  const plan = launchPlan([cmd, ...args], IS_WIN, findOnPath);
+  return cp.spawnSync(plan.file, plan.args, Object.assign({ shell: plan.shell }, o || {})); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
 }
 function run(cmd, args, dry) {
   if (dry) { process.stdout.write(`  would run: ${cmd} ${args.join(' ')}\n`); return { status: 0 }; }
@@ -133,7 +117,7 @@ function opencodeMajor() {
 }
 
 module.exports = {
-  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile, quoteWin,
+  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile,
   run, ranOk, capture, listsPuritanical, claudeDir, homeDir, opencodeDir, copilotDir,
   opencodeStateDir, opencodeMajor,
 };

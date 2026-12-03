@@ -504,7 +504,64 @@ function safeAtomicWrite(p, content, root) {
   }
 }
 
+// ── starting a program on Windows ───────────────────────────────────────────
+// Windows argv quoting in one pass: inside the quotes, n backslashes before a
+// quote become 2n+1 plus the quote, n at the end become 2n, others stay.
+function quoteWin(a) {
+  if (a !== '' && !/[\s"&|<>^()%!]/.test(a)) return a;
+  let out = '"';
+  let run = 0;
+  for (const ch of String(a)) {
+    if (ch === '\\') { run++; continue; }
+    out += '\\'.repeat(ch === '"' ? 2 * run + 1 : run) + ch;
+    run = 0;
+  }
+  return out + '\\'.repeat(2 * run) + '"';
+}
+
+// An argument for a line cmd.exe reads, then a batch file reads again through
+// %*: argv quoting, then every cmd metacharacter (the quotes and % included)
+// caret-escaped once for each reading, so cmd expands and splits nothing.
+function shellArg(a) {
+  const caret = s => s.replace(/[()%!^"<>&|]/g, '^$&');
+  return caret(caret(quoteWin(a)));
+}
+
+// The file `name` resolves to as Windows would run it: PATH directories in
+// order (just its own folder when it has a path), a PATHEXT suffix added unless
+// the name already ends in one, or null. `exists` tests one candidate path.
+function findProgram(name, pathVar, pathExt, exists) {
+  const w = path.win32;
+  const exts = pathExt.split(';').filter(Boolean);
+  const dirs = /[\\/]/.test(name) ? [''] : pathVar.split(';').filter(Boolean);
+  const suffixes = exts.some(e => e.toUpperCase() === w.extname(name).toUpperCase()) ? [''] : exts;
+  for (const dir of dirs) {
+    for (const ext of suffixes) {
+      const file = dir ? w.join(dir, name + ext) : name + ext;
+      if (exists(file)) return file;
+    }
+  }
+  return null;
+}
+
+// The program a Windows command name resolves to on this machine, or null.
+function findOnPath(name) {
+  const isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } }; // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  return findProgram(name, process.env.PATH || '', process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', isFile);
+}
+
+// How to start a server or agent command: { file, args, shell } for child_process.spawn.
+// An executable is spawned directly, so no shell reads its arguments. Only a
+// .cmd or .bat shim needs cmd.exe, and then its arguments go through shellArg.
+function launchPlan(cmd, isWin, find) {
+  const file = isWin ? find(cmd[0]) : null;
+  if (!file) return { file: cmd[0], args: cmd.slice(1), shell: false };
+  if (!/\.(cmd|bat)$/i.test(file)) return { file, args: cmd.slice(1), shell: false };
+  return { file: [`"${file}"`, ...cmd.slice(1).map(shellArg)].join(' '), args: [], shell: true };
+}
+
 module.exports = {
+  quoteWin, findProgram, findOnPath, launchPlan,
   NAME, OLD_NAME, aliasOldEnv, getOldConfigDir, isLink, moveIfAbsent, migrateOldState, migrateOldConfig, isOldStatusLine, isOwnedStatusLine,
   LEGACY_MODES, legacySetting, getDefaultMode, getClaudeDir, getCopilotDir, getOpencodeDir, getOpencodeStateDir, getConfigDir,
   VALID_MODES, safeWriteFlag, readFlag, readJsonFile, readRegularFile, readSettingsText, secureDirectory, safeAtomicWrite,
