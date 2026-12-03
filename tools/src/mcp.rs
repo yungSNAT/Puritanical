@@ -352,24 +352,51 @@ fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result
     Ok(named.starts_with(root) && (opened.dev(), opened.ino()) == (now.dev(), now.ino()))
 }
 
-/// Windows: stable std gives neither a handle's final path nor its file
-/// index, so this only catches a link or junction still in place after the
-/// open; one swapped in for the open and back out before this lookup is
-/// followed.
-#[cfg(not(unix))]
-fn opened_inside(root: &Path, path: &Path, _f: &std::fs::File) -> std::io::Result<bool> {
-    Ok(path.canonicalize()?.starts_with(root))
+/// Windows: the handle's final path, with every link and junction resolved
+/// and no name looked up again, so no swap can mislead it. Like Linux, the
+/// check is by path.
+#[cfg(windows)]
+fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    Ok(final_path(f)?.starts_with(root))
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use std::os::unix::fs::symlink;
+/// `GetFinalPathNameByHandleW` for `f`, in the `\\?\` form `canonicalize` gives
+/// `root`. Stable std has no safe call for it.
+#[cfg(windows)]
+fn final_path(f: &std::fs::File) -> std::io::Result<PathBuf> {
+    use std::ffi::{OsString, c_void};
+    use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFinalPathNameByHandleW(
+            file: *mut c_void,
+            path: *mut u16,
+            len: u32,
+            flags: u32,
+        ) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    loop {
+        // SAFETY: `f` owns a live handle, and `buf` is `buf.len()` u16s long.
+        let n = unsafe {
+            GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0)
+        } as usize;
+        match n {
+            0 => return Err(std::io::Error::last_os_error()),
+            // Success: the length without the NUL, which fits the buffer.
+            n if n < buf.len() => return Ok(OsString::from_wide(&buf[..n]).into()),
+            // Too small: the length the path needs, NUL included.
+            n => buf.resize(n, 0),
+        }
+    }
+}
 
-    // `file` checked the path; a link swapped in before the open must not
-    // lead the read outside the root, whether it replaces the file or a
-    // directory on its path.
-    #[test]
-    fn a_link_swapped_in_after_the_check_is_refused() {
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    /// `work/sub/a.txt` and `outside/a.txt`, canonical, with a different text each.
+    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let base = dir.path().canonicalize().expect("canonical");
         let (root, outside) = (base.join("work"), base.join("outside"));
@@ -377,6 +404,52 @@ mod tests {
         std::fs::create_dir(&outside).expect("dir");
         std::fs::write(root.join("sub/a.txt"), "inside").expect("write");
         std::fs::write(outside.join("a.txt"), "secret").expect("write");
+        (dir, root, outside)
+    }
+
+    // The open file decides, never the name it was opened by: a link swapped
+    // in after the check leaves a name inside the root and an open file
+    // outside it.
+    #[test]
+    fn the_open_file_decides_not_the_checked_name() {
+        let (_dir, root, outside) = tree();
+        let name = root.join("sub/a.txt");
+        let open = |p: PathBuf| std::fs::File::open(p).expect("open");
+        assert!(!super::opened_inside(&root, &name, &open(outside.join("a.txt"))).expect("ok"));
+        assert!(super::opened_inside(&root, &name, &open(name.clone())).expect("ok"));
+    }
+
+    // A directory on the checked path swapped for a junction: the open
+    // follows it, and the handle's final path is outside the root.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_swapped_in_after_the_check_is_refused() {
+        let (_dir, root, outside) = tree();
+        let checked = root.join("sub/a.txt");
+        let read = || super::read_checked(&root, &checked, "sub/a.txt");
+        assert_eq!(read(), Ok(b"inside".to_vec()));
+        std::fs::remove_dir_all(root.join("sub")).expect("remove");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(root.join("sub"))
+            .arg(&outside)
+            .output()
+            .expect("mklink");
+        assert!(made.status.success(), "{made:?}");
+        assert_eq!(
+            read(),
+            Err("sub/a.txt: outside the working root".to_owned())
+        );
+    }
+
+    // `file` checked the path; a link swapped in before the open must not
+    // lead the read outside the root, whether it replaces the file or a
+    // directory on its path.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_swapped_in_after_the_check_is_refused() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root, outside) = tree();
         let checked = root.join("sub/a.txt");
         let read = || super::read_checked(&root, &checked, "sub/a.txt");
         assert_eq!(read(), Ok(b"inside".to_vec()));
