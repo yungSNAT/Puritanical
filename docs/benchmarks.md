@@ -22,7 +22,7 @@ The full suite again, with Chisle 3.13 beside 3.14. The two ship the same rulese
 
 **Input axis.** Deterministic, no model calls.
 
-- Real sessions, the maintainer's 33,449 tool results (50.8M chars), replayed through the compressor ([`replay-compress.js`](../benchmarks/replay-compress.js)): saved 3.70M chars with filters off, 3.71M with 3.13's filters, **3.85M** with 3.14's. Small, because those sessions already ran under RTK and most of their Bash calls are `python3`, `sed` and `cat`.
+- Real sessions, the maintainer's 33,449 tool results (50.8M chars), replayed through the compressor ([`replay`](../tools/src/replay.rs)): saved 3.70M chars with filters off, 3.71M with 3.13's filters, **3.85M** with 3.14's. Small, because those sessions already ran under RTK and most of their Bash calls are `python3`, `sed` and `cat`.
 
 ```bash
 MODEL=claude-sonnet-5-5 node benchmarks/run-ablation.js benchmarks/results/raw-314-sonnet 2 4 vanilla chisle=skills/chisle/SKILL.md
@@ -78,7 +78,7 @@ The trim takes 3.1k tokens off every request (−14% on the first, −12% per re
 
 ## Input axis: tool output and the prompt cache (2026-11-07)
 
-**Compressor.** `node benchmarks/replay-compress.js` replays a session corpus through the shipped compressor, zero LLM calls. On the maintainer's 37 recent sessions (8,698 tool results, 13.7M chars): 150 outputs elided or scrubbed from 1.98M to 1.03M chars (**~48% each**), 7.1% of all session content. `Read`/`Edit`/`Write` are excluded by design; the largest untouched bucket is file views through `sed`/`cat`, which the model asked to see.
+**Compressor.** `puritanical-tools replay` replays a session corpus through the shipped compressor, zero LLM calls. On the maintainer's 37 recent sessions (8,698 tool results, 13.7M chars): 150 outputs elided or scrubbed from 1.98M to 1.03M chars (**~48% each**), 7.1% of all session content. `Read`/`Edit`/`Write` are excluded by design; the largest untouched bucket is file views through `sed`/`cat`, which the model asked to see.
 
 **Where the spend goes.** Over 8,459 API requests in 32 of those sessions, price-weighted: cache reads 75%, cache writes 17%, output (including thinking) 7.5%. Average context per request was 433k tokens, so what the context holds matters far more than what the model writes.
 

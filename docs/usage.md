@@ -132,8 +132,8 @@ Want the savings measured on your own work rather than ours? Clone the repo and 
 
 ```bash
 git clone https://github.com/yungSNAT/Puritanical && cd Puritanical
-node benchmarks/replay-compress.js       # Claude Code
-node benchmarks/replay-compress.js pi    # Pi; marginal over Pi's native truncation
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay       # Claude Code
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay pi    # Pi; marginal over Pi's native truncation
 ```
 
 ## Usage
