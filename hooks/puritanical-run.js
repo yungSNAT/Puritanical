@@ -132,29 +132,34 @@ function guardedPrograms(cwd, claudeDir) {
   return out;
 }
 
-// Opt-in guard (PURITANICAL_GUARD_DEPS=1): refuse a Bash command that adds a package.
-// Decided from the command text alone; a package is the first word of an argument that is
-// not a flag or path (`cargo add x --features y` also names `y`).
-const ADDS = new Map(Object.entries({ npm: 'install i add', pnpm: 'add install i', bun: 'add install i', yarn: 'add', cargo: 'add',
-  uv: 'add', go: 'get', pip: 'install', pip3: 'install' }));
-const NOT_PROJECT = /^(-g|--global|-r|-e|-c|--requirement|--editable|--constraint)$/;
+// Opt-in guard (PURITANICAL_GUARD_DEPS=1): refuse a Bash command that names a package to add or
+// upgrade. Decided from the command text alone: within each top-level segment (see segments()),
+// a package is a word that is not a flag, path, URL, redirect or flag value.
+const ADDS = /^((npm|pnpm|bun) (install|i|add)|(yarn|cargo|uv) add|go get|pip3? install)$/;
+const EXEMPT = /^(-g|--global|--dry-run)$/;
 // Flags whose next word is their value, not a package.
 const TAKES_VALUE = new Set(['--prefix', '--filter', '--omit', '--include', '--registry', '--workspace', '-w', '--cwd', '--dir', '-C',
   '--index-url', '-i', '--extra-index-url', '--python', '--target', '-t', '--manifest-path', '--package', '-p', '--features', '-F',
-  '--git', '--branch', '--tag', '--rev', '--path', '--rename', '--tag-version', '--cache', '--loglevel']);
+  '--git', '--branch', '--tag', '--rev', '--path', '--rename', '--tag-version', '--cache', '--loglevel',
+  '-r', '-e', '-c', '--requirement', '--editable', '--constraint', '-f', '--find-links', '--group', '--reporter', '--cpu', '--os',
+  '--install-strategy', '--depth', '--otp', '--backend', '--root-user-action', '--timeout', '--progress-bar']);
+// Where a short flag above is a switch instead.
+const SWITCH = new Map(Object.entries({ pnpm: ['-w', '-r'], go: ['-t'], yarn: ['-C'], uv: ['--editable'] }));
 
 function addedPackages(command) {
   const pkgs = [];
-  for (const seg of command.split(/&&|\|\||[;|\n]/)) {
-    const w = seg.trim().split(/\s+/);
+  for (const [start, end] of segments(command) || []) {
+    const w = command.slice(start, end).split('|')[0].trim().split(/\s+/);
     while (/^\w+=/.test(w[0])) w.shift();
     const rest = w.slice(2);
-    if (!(ADDS.get(w[0]) || '').split(' ').includes(w[1]) || rest.some(a => NOT_PROJECT.test(a))) continue;
+    if (!ADDS.test(`${w[0]} ${w[1]}`) || rest.some(a => EXEMPT.test(a))) continue;
     let skip = false;
     for (const a of rest) {
-      if (skip || TAKES_VALUE.has(a)) { skip = !skip; continue; }
-      const base = a.replace(/(?!^)[@=<>~^!].*/, '');
-      if (base.replace(/^@/, '').split('/').every(p => /^\w[\w.-]*$/.test(p)) && base.split('/').length < 3) pkgs.push(base);
+      if (skip) { skip = false; continue; }
+      if (/^(\d*|&)[<>]/.test(a)) { skip = /[<>]$/.test(a); continue; }
+      if (TAKES_VALUE.has(a) && !(SWITCH.get(w[0]) || []).includes(a)) { skip = true; continue; }
+      const base = a.replace(/^['"]|['"]$/g, '').replace(/(?!^)[@=<>~^![].*/, '');
+      if (base.replace(/^@/, '').split('/').every(p => /^\w[\w.-]*$/.test(p))) pkgs.push(base);
     }
   }
   return pkgs;
