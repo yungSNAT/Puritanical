@@ -519,12 +519,18 @@ function quoteWin(a) {
   return out + '\\'.repeat(2 * run) + '"';
 }
 
+// cmd.exe expands %...% before it reads a caret, and in %VAR:a=b% the name ends
+// at the colon, so a caret cannot stop the expansion. Each % is written as
+// %%cd:~,%: the second % opens a zero-length substring of CD, and the whole
+// reads as one literal %, in the line cmd.exe reads and again through %*.
+const pct = s => s.replace(/%/g, '%%cd:~,%');
+
 // An argument for a line cmd.exe reads, then a batch file reads again through
-// %*: argv quoting, then every cmd metacharacter (the quotes and % included)
-// caret-escaped once for each reading, so cmd expands and splits nothing.
+// %*: argv quoting, then every other cmd metacharacter caret-escaped once for
+// each reading, and % written by pct, so cmd expands and splits nothing.
 function shellArg(a) {
-  const caret = s => s.replace(/[()%!^"<>&|]/g, '^$&');
-  return caret(caret(quoteWin(a)));
+  const caret = s => s.replace(/[()!^"<>&|]/g, '^$&');
+  return pct(caret(caret(quoteWin(a))));
 }
 
 // The file `name` resolves to as Windows would run it: PATH directories in
@@ -558,7 +564,7 @@ function launchPlan(cmd, isWin, find) {
   const file = isWin ? find(cmd[0]) : null;
   if (!file) return { file: cmd[0], args: cmd.slice(1), shell: false };
   if (!/\.(cmd|bat)$/i.test(file)) return { file, args: cmd.slice(1), shell: false };
-  return { file: [`"${file}"`, ...cmd.slice(1).map(shellArg)].join(' '), args: [], shell: true };
+  return { file: [pct(`"${file}"`), ...cmd.slice(1).map(shellArg)].join(' '), args: [], shell: true };
 }
 
 module.exports = {

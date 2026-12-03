@@ -125,18 +125,25 @@ test('launchPlan spawns directly off Windows', () => {
     { file: 'npx', args: NASTY, shell: false });
 });
 
-test('launchPlan escapes % and quotes twice for a .cmd shim line', () => {
+test('launchPlan escapes quotes twice and writes % so that cmd cannot start an expansion', () => {
   const plan = CONFIG.launchPlan(['npx', '%PATH%', 'a" & calc & "', 'x y'], true, () => 'C:\\Program Files\\nodejs\\npx.cmd');
   assert.equal(plan.shell, true);
   assert.deepEqual(plan.args, []);
-  // Each argument: Windows argv quoting, then every cmd metacharacter caret-escaped
-  // twice (once for cmd.exe, once for the batch file's %*).
+  // Each argument: Windows argv quoting, then every cmd metacharacter except %
+  // caret-escaped twice (once for cmd.exe, once for the batch file's %*). Each %
+  // is written as %%cd:~,%, which cmd reads as one literal % (the second % opens
+  // a zero-length substring of CD): a caret cannot stop %VAR:a=b% expanding.
   assert.equal(plan.file, [
     '"C:\\Program Files\\nodejs\\npx.cmd"',
-    '^^^"^^^%PATH^^^%^^^"',
+    '^^^"%%cd:~,%PATH%%cd:~,%^^^"',
     '^^^"a\\^^^" ^^^& calc ^^^& \\^^^"^^^"',
     '^^^"x y^^^"',
   ].join(' '));
+});
+
+test('launchPlan writes % in the program path as a literal', () => {
+  const plan = CONFIG.launchPlan(['x'], true, () => 'C:\\pct%OS%dir\\srv.cmd');
+  assert.equal(plan.file, '"C:\\pct%%cd:~,%OS%%cd:~,%dir\\srv.cmd"');
 });
 
 test('findProgram applies PATHEXT and skips the extensionless npm script', () => {
@@ -167,15 +174,74 @@ test('quoteWin quotes % and cmd metacharacters', () => {
   assert.equal(CONFIG.quoteWin('plain'), 'plain');
 });
 
-test('a .cmd shim receives hostile arguments as literal text', { skip: process.platform !== 'win32' }, () => {
-  const shim = path.resolve('shim.cmd');
-  const echo = path.resolve('argv.js');
-  writeText(echo, 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
-  writeText(shim, `@echo off\r\n"${process.execPath}" "${echo}" %*\r\n`);
-  const plan = CONFIG.launchPlan([shim, ...NASTY], true, f => f);
-  const r = spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true }); // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
+const WIN = { skip: process.platform !== 'win32' };
+
+// A folder with argv.js (prints its arguments as JSON) and witness.cmd, which
+// leaves witness.txt behind if cmd.exe ever runs it.
+function shimDir(name) {
+  const dir = path.resolve(name);
+  makeDir(dir, { recursive: true });
+  writeText(path.join(dir, 'argv.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  writeText(path.join(dir, 'witness.cmd'), '@echo off\r\necho ran> "%~dp0witness.txt"\r\n');
+  return dir;
+}
+// A shim that forwards its arguments with %*, as npx.cmd and uvx.cmd do.
+const plainShim = () => `@echo off\r\n"${process.execPath}" "%~dp0argv.js" %*\r\n`;
+// The shape npm's cmd-shim writes for a global package.
+const npmShim = () => [
+  '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '',
+  `SET "_prog=${process.execPath}"`,
+  'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\argv.js" %*', '',
+].join('\r\n');
+
+// NASTY plus 2 inputs that cmd.exe expanded through carets: %VAR:a=b% and a
+// replacement that holds `&<command>`.
+const hostile = dir => [...NASTY, '%OS:Windows_NT=x%', `%OS:Windows_NT=&${path.join(dir, 'witness.cmd')} %`];
+
+function runShim(cmd, find) {
+  const plan = CONFIG.launchPlan(cmd, true, find);
+  assert.equal(plan.shell, true);
+  return spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true }); // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
+}
+function assertLiteral(dir, r, args) {
+  assert.equal(exists(path.join(dir, 'witness.txt')), false, 'cmd.exe ran witness.cmd');
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), NASTY);
+  assert.deepEqual(JSON.parse(r.stdout), args);
+}
+
+test('a .cmd shim given by full path receives hostile arguments as literal text', WIN, () => {
+  const dir = shimDir('full');
+  writeText(path.join(dir, 'shim.cmd'), plainShim());
+  const args = hostile(dir);
+  assertLiteral(dir, runShim([path.join(dir, 'shim.cmd'), ...args], f => f), args);
+});
+
+test('a .cmd shim found by PATH and PATHEXT receives hostile arguments as literal text', WIN, () => {
+  const dir = shimDir('onpath');
+  writeText(path.join(dir, 'pctshim.cmd'), plainShim());
+  const args = hostile(dir);
+  const was = [process.env.PATH, process.env.PATHEXT];
+  process.env.PATH = `${dir};${was[0]}`; process.env.PATHEXT = '.COM;.EXE;.BAT;.CMD';
+  try {
+    assertLiteral(dir, runShim(['pctshim', ...args], CONFIG.findOnPath), args);
+  } finally {
+    [process.env.PATH, process.env.PATHEXT] = was;
+  }
+});
+
+test('an npm-style .cmd shim receives hostile arguments as literal text', WIN, () => {
+  const dir = shimDir('npm');
+  writeText(path.join(dir, 'pkg.cmd'), npmShim());
+  const args = hostile(dir);
+  assertLiteral(dir, runShim([path.join(dir, 'pkg.cmd'), ...args], f => f), args);
+});
+
+test('a .cmd shim under a folder named with %, & or ^ still runs', WIN, () => {
+  for (const name of ['pct%OS%dir', '100%', 'sp ace', 'amp&dir', 'car^et', 'par(en)s']) {
+    const dir = shimDir(name);
+    writeText(path.join(dir, 'shim.cmd'), plainShim());
+    assertLiteral(dir, runShim([path.join(dir, 'shim.cmd'), 'a', '%OS%'], f => f), ['a', '%OS%']);
+  }
 });
 
 test('an .exe server receives hostile arguments as literal text', { skip: process.platform !== 'win32' }, () => {
