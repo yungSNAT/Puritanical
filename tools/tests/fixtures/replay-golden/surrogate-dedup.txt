@@ -1,0 +1,12 @@
+chisle-compress replay (claude) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/surrogate-dedup
+
+tool_results scanned:        2  (7,100 chars)
+scrubbed/elided outputs:     0  (0 → 0 chars)
+deduped repeat outputs:      1  (2,995 chars)
+saved:                       2,995 chars (~749 tokens)
+  = 42.2% of all tool output, 42.2% of all session content
+outputs with error lines salvaged from the cut: 0
+
+per-tool breakdown (incl. dedup):
+  Bash                 1 outputs  3,550 → 555 chars  saved 2,995 chars

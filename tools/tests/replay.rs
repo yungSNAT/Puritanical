@@ -54,7 +54,7 @@ const NO_FILTERS: &[(&str, &str)] = &[
     ("PURITANICAL_COMPRESS_SCRUB", "0"),
     ("PURITANICAL_COMPRESS_FILTERS", "0"),
 ];
-const CASES: [Case; 10] = [
+const CASES: [Case; 13] = [
     ("claude-default", &["claude", "claude"], &[]),
     ("claude-implicit", &["claude"], &[]),
     ("claude-limits", &["claude", "claude"], LIMITS),
@@ -77,6 +77,12 @@ const CASES: [Case; 10] = [
         &[("PURITANICAL_COMPRESS_TOOLS", "bash,Find")],
     ),
     ("missing-root", &["pi", "missing"], &[]),
+    // One raw reserved code point costs its line, not the transcript.
+    ("reserved-raw", &["claude", "reserved-raw"], &[]),
+    // Results that differ only in a lone surrogate repeat, as in UTF-8.
+    ("surrogate-dedup", &["claude", "surrogate-dedup"], &[]),
+    // A repeated `tool_use` id without a name replaces the earlier name.
+    ("reused-id", &["claude", "reused-id"], &[]),
 ];
 
 #[test]
@@ -283,7 +289,8 @@ fn default_roots_follow_the_harness_environment() {
         direct
     );
     let pi = home.path().join(".pi").join("agent").join("sessions");
-    assert_eq!(root_of(&[("HOME", &h)], &["pi"]), pi.display().to_string());
+    let both = [("HOME", h.as_str()), ("USERPROFILE", h.as_str())];
+    assert_eq!(root_of(&both, &["pi"]), pi.display().to_string());
     let projects = home
         .path()
         .join("cfg")
@@ -293,10 +300,7 @@ fn default_roots_follow_the_harness_environment() {
     let cfg = home.path().join("cfg").display().to_string();
     assert_eq!(root_of(&[("CLAUDE_CONFIG_DIR", &cfg)], &[]), projects);
     let claude = home.path().join(".claude").join("projects");
-    assert_eq!(
-        root_of(&[("HOME", &h)], &["claude"]),
-        claude.display().to_string()
-    );
+    assert_eq!(root_of(&both, &["claude"]), claude.display().to_string());
 }
 
 #[test]
@@ -343,10 +347,15 @@ fn rare_shapes_are_counted_and_big_ones_left_alone_are_summed() {
 }
 
 #[test]
-fn the_profile_directory_is_the_home_where_home_is_unset() {
-    let home = tmp();
-    let profile = home.path().display().to_string();
-    let out = replay(&[("USERPROFILE", &profile)], &[]);
-    let want = home.path().join(".claude").join("projects");
+fn the_home_is_the_platforms_own_variable() {
+    let a = tmp();
+    let b = tmp();
+    let (home, profile) = (
+        a.path().display().to_string(),
+        b.path().display().to_string(),
+    );
+    let out = replay(&[("HOME", &home), ("USERPROFILE", &profile)], &[]);
+    let want = if cfg!(windows) { &b } else { &a };
+    let want = want.path().join(".claude").join("projects");
     assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
 }
