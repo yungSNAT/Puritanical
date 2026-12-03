@@ -1,0 +1,12 @@
+chisle-compress replay (pi) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/missing
+baseline: persisted Pi output after native 50KB/2000-line truncation (marginal savings)
+
+tool_results scanned:        0  (0 chars)
+scrubbed/elided outputs:     0  (0 → 0 chars)
+deduped repeat outputs:      0  (0 chars)
+saved:                       0 chars (~0 tokens)
+  = n/a of all tool output, n/a of all session content
+outputs with error lines salvaged from the cut: 0
+
+per-tool breakdown (incl. dedup):

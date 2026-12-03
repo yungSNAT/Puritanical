@@ -1,0 +1,19 @@
+chisle-compress replay (claude) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/claude
+
+tool_results scanned:        17  (131,071 chars)
+scrubbed/elided outputs:     9  (93,462 → 50,537 chars)
+deduped repeat outputs:      0  (0 chars)
+saved:                       42,925 chars (~10,731 tokens)
+  = 32.7% of all tool output, 32.7% of all session content
+outputs with error lines salvaged from the cut: 4
+big failed outputs, unreachable: 1  (12,489 chars; failed calls go to PostToolUseFailure, which cannot rewrite output)
+
+per-tool breakdown (incl. dedup):
+  Bash                 7 outputs  68,484 → 36,551 chars  saved 31,933 chars
+  Grep                 1 outputs  12,489 → 6,993 chars  saved 5,496 chars
+  mcp__srv__search     1 outputs  12,489 → 6,993 chars  saved 5,496 chars
+
+big outputs NOT touched (correctness allowlist):
+  Read                 12,489 chars
+  ?                    8,289 chars

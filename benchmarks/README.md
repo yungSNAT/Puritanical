@@ -74,10 +74,10 @@ ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --q
 
 ## 4. Input-axis replay (deterministic, free)
 
-`replay-compress.js` feeds your own local Claude Code or Pi tool results through
+`puritanical-tools replay` feeds your own local Claude Code or Pi tool results through
 the shipped compressor. Zero LLM calls; your sessions stay on your machine.
 
 ```bash
-node benchmarks/replay-compress.js          # Claude Code
-node benchmarks/replay-compress.js pi       # Pi
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay            # Claude Code
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay pi         # Pi
 ```

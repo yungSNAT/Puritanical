@@ -1,0 +1,14 @@
+chisle-compress replay (claude) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/reused-id
+
+tool_results scanned:        1  (10,689 chars)
+scrubbed/elided outputs:     0  (0 → 0 chars)
+deduped repeat outputs:      0  (0 chars)
+saved:                       0 chars (~0 tokens)
+  = 0.0% of all tool output, 0.0% of all session content
+outputs with error lines salvaged from the cut: 0
+
+per-tool breakdown (incl. dedup):
+
+big outputs NOT touched (correctness allowlist):
+  ?                    10,689 chars

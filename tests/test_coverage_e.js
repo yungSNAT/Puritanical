@@ -4,13 +4,11 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
 const {
-  fs, clearModule, isolatedCompressionEnv, loadFresh, loadModule, makeDir,
-  repoPath, restoreEnvironment, saveEnvironment, tempRoot, under, writeJson, writeText,
+  fs, clearModule, loadFresh, loadModule, makeDir,
+  repoPath, restoreEnvironment, saveEnvironment, tempRoot, under, writeJson,
 } = require('./helpers/sandbox');
 
-const REPLAY = repoPath('benchmarks', 'replay-compress.js');
 const PI_EXTENSION = repoPath('pi-extension', 'index.js');
 
 test('Pi loadRules returns section-filtered fallback rules when SKILL.md cannot be read', (t) => {
@@ -128,100 +126,3 @@ test('Pi tool-result hook fails open when reading an event throws', async (t) =>
   }
 });
 
-test('Pi replay resolves default roots and counts every persisted content shape', (t) => {
-  const home = tempRoot(t, 'puritanical-cov-replay-pi-');
-
-  const agentDir = under(home, 'agent');
-  const sessions = under(agentDir, 'sessions');
-  makeDir(sessions, { recursive: true });
-
-  const toolText = Array.from(
-    { length: 500 },
-    (_, index) => `replay ${index} ${'x'.repeat(80)}`
-  ).join('\n');
-  const entries = [
-    { type: 'custom_message', content: 'abc' },
-    { type: 'custom_message', content: { ignored: true } },
-    {
-      type: 'custom_message',
-      content: [
-        { type: 'text', text: 'four' },
-        { type: 'text' },
-        null,
-        { type: 'image', data: 'ignored' },
-      ],
-    },
-    { type: 'compaction', summary: 'sum' },
-    { type: 'branch_summary', summary: 123 },
-    { type: 'message', message: { role: 'user', content: 'hello' } },
-    { type: 'message', message: { role: 'user', content: { ignored: true } } },
-    {
-      type: 'message',
-      message: {
-        role: 'assistant',
-        content: [
-          { type: 'text', text: 'xy' },
-          { type: 'text' },
-          { type: 'image', data: 'ignored' },
-        ],
-      },
-    },
-    {
-      type: 'message',
-      message: {
-        role: 'toolResult',
-        toolName: 'bash',
-        content: [{ type: 'text', text: toolText }],
-      },
-    },
-  ];
-  writeText(
-    under(sessions, 'session.jsonl'),
-    entries.map((entry) => JSON.stringify(entry)).join('\n')
-  );
-
-  const env = isolatedCompressionEnv(home);
-  env.PI_CODING_AGENT_DIR = agentDir;
-
-  const result = spawnSync(process.execPath, [REPLAY, 'pi'], {
-    encoding: 'utf8',
-    env,
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.includes(`transcript root: ${sessions}`));
-  assert.match(result.stdout, /tool_results scanned:\s+1 /);
-  assert.match(result.stdout, /baseline: persisted Pi output/);
-
-  const savedMatch = result.stdout.match(/^saved:\s+([\d,]+) chars/m);
-  assert.ok(savedMatch, result.stdout);
-  const saved = Number(savedMatch[1].replaceAll(',', ''));
-  assert.ok(saved > 0);
-
-  const ancillaryChars = 3 + 4 + 3 + 3 + 5 + 2;
-  const expectedSessionPercent =
-    (100 * saved / (toolText.length + ancillaryChars)).toFixed(1);
-  assert.ok(
-    result.stdout.includes(`${expectedSessionPercent}% of all session content`),
-    result.stdout
-  );
-
-  const directRoot = under(home, 'direct-sessions');
-  makeDir(directRoot);
-  const directEnv = isolatedCompressionEnv(home);
-  directEnv.PI_CODING_AGENT_SESSION_DIR = directRoot;
-  const direct = spawnSync(process.execPath, [REPLAY, 'pi'], {
-    encoding: 'utf8',
-    env: directEnv,
-  });
-  assert.equal(direct.status, 0, direct.stderr);
-  assert.ok(direct.stdout.includes(`transcript root: ${directRoot}`));
-
-  const homeDefault = under(home, '.pi', 'agent', 'sessions');
-  makeDir(homeDefault, { recursive: true });
-  const defaultResult = spawnSync(process.execPath, [REPLAY, 'pi'], {
-    encoding: 'utf8',
-    env: isolatedCompressionEnv(home),
-  });
-  assert.equal(defaultResult.status, 0, defaultResult.stderr);
-  assert.ok(defaultResult.stdout.includes(`transcript root: ${homeDefault}`));
-});

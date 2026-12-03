@@ -1,0 +1,12 @@
+chisle-compress replay (claude) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/reserved-raw
+
+tool_results scanned:        1  (10,689 chars)
+scrubbed/elided outputs:     1  (10,689 → 8,973 chars)
+deduped repeat outputs:      0  (0 chars)
+saved:                       1,716 chars (~429 tokens)
+  = 16.1% of all tool output, 16.1% of all session content
+outputs with error lines salvaged from the cut: 0
+
+per-tool breakdown (incl. dedup):
+  Bash                 1 outputs  10,689 → 8,973 chars  saved 1,716 chars
