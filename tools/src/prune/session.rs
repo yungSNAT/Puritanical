@@ -6,7 +6,7 @@
 use super::check::{self, Counts};
 use super::edit::{self, Range};
 use super::journal::{self, Journal};
-use super::{Cut, Opts, git, git_bytes, io, safe_path, status};
+use super::{Cut, Opts, git, git_bytes, io, safe_path, status, walk};
 use crate::Out;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -227,19 +227,19 @@ fn search(
     }
 }
 
-/// Original bytes of `path` before the run: prune's copy when `ours`, else
-/// Git's checkout from `tree` (the index can hold the check's own staging),
-/// or none if that tree lacks it. The inner error names a symbolic link or
-/// submodule in `tree`: the journal holds a file's bytes, so `undo` would
-/// put it back as a file.
+/// The state of `path` before the run, as bytes and whether they are a
+/// symbolic link's target: prune's copy when `ours`, else Git's checkout from
+/// `tree` (the index can hold the check's own staging), or none if that tree
+/// lacks it. The inner error names a submodule in `tree`, which the journal
+/// does not hold (nor a symbolic link, off Unix, where it cannot put one back).
 fn orig_before(
     (root, env, tree): (&Path, &HashMap<String, String>, &str),
     orig: &BTreeMap<String, String>,
     path: &str,
     ours: bool,
-) -> Result<Result<Option<Vec<u8>>, String>, String> {
+) -> Result<Result<Option<(Vec<u8>, bool)>, String>, String> {
     if ours {
-        return Ok(Ok(Some(orig[path].clone().into_bytes())));
+        return Ok(Ok(Some((orig[path].clone().into_bytes(), false))));
     }
     let args = ["--literal-pathspecs", "ls-tree", "-z", tree, "--", path];
     let entries = git(root, env, &args)?;
@@ -250,22 +250,36 @@ fn orig_before(
     match mode {
         Some("100644" | "100755") => {
             let spec = format!("{tree}:{path}");
-            git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some(b)))
+            git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some((b, false))))
         }
-        Some("120000" | "160000") => Ok(Err(format!(
-            "{path}: a symbolic link or submodule in Git, which prune does not journal"
-        ))),
+        // A link's blob is its target.
+        Some("120000") if cfg!(unix) => {
+            let spec = format!("{tree}:{path}");
+            git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
+        }
+        Some(mode @ ("120000" | "160000")) => {
+            let what = if mode == "160000" { "submodule" } else { "symbolic link" };
+            Ok(Err(format!("{path}: a {what} in Git, which prune does not journal")))
+        }
         // Absent, or a folder the check replaced with a file.
         _ => Ok(Ok(None)),
     }
 }
 
+/// Notes that recording `path` failed, so the stop message names it.
+fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
+    errs.extend(recorded.err().map(|e| format!("{path}: {e}")));
+}
+
 /// Records in `journal`, for each file the check changed, its bytes before
-/// the run and what the check left, repairing a damaged journal first. When
-/// a path passes through a symlink, its original (if tracked) is kept in the
-/// journal and the file is recorded as absent so `undo` restores it once the
-/// link is removed. A path Git holds as a symbolic link or submodule is named
-/// in the error, not recorded.
+/// the run and what the check left, repairing a damaged journal first. A
+/// write that fails does not stop the rest: every path is tried and each one
+/// that could not be recorded is named in the error, never reported as done.
+/// When a path passes through a symlink, its original (if tracked) is kept in
+/// the journal and the file is recorded as absent, and the link, being
+/// journalled itself, is removed by `undo` before the file goes back. A link is
+/// recorded as its target; a path Git holds as a submodule is named in the
+/// error, not recorded.
 fn record_stopped(
     repo: (&Path, &HashMap<String, String>, &str),
     journal: &mut Journal,
@@ -273,8 +287,10 @@ fn record_stopped(
     lost: bool,
     changed: &[(String, bool)],
 ) -> Result<(), String> {
-    if lost {
-        journal.repair(maps.0, maps.1)?;
+    if lost && let Err(e) = journal.repair(maps.0, maps.1) {
+        // Into a journal that cannot be repaired nothing is recorded.
+        let all: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
+        return Err(format!("{e}; not recorded: {}", all.join(", ")));
     }
     let mut errs = Vec::new();
     for (path, ours) in changed {
@@ -291,14 +307,23 @@ fn record_stopped(
                 continue;
             }
         };
-        match safe_path(repo.0, path) {
-            Ok(full) => {
-                let now = std::fs::read(&full).ok();
-                journal.record(path, orig.as_deref(), now.as_deref())?;
+        let before = orig.as_ref().map(|(b, link)| (b.as_slice(), *link));
+        match walk(repo.0, path) {
+            Ok((full, link)) => {
+                // A link the check made or left is recorded as a link, and
+                // nothing is read beneath one.
+                let last = path.split(['/', '\\']).count() - 1;
+                let now = match link {
+                    None => std::fs::read(&full).ok().map(|b| (b, false)),
+                    Some(i) if i == last => journal::read_link_bytes(&full).map(|b| (b, true)),
+                    Some(_) => None,
+                };
+                let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
+                note(&mut errs, path, journal.record(path, before, after));
             }
             Err(e) => {
-                if let Some(bytes) = orig.as_deref() {
-                    journal.record(path, Some(bytes), None)?;
+                if before.is_some() {
+                    note(&mut errs, path, journal.record(path, before, None));
                 }
                 errs.push(e);
             }
