@@ -75,7 +75,7 @@ const PROVIDERS = [
 // refresh every agent that has Puritanical, add it to none that don't.
 const FLAGS = new Map([
   ['--dry-run', o => { o.dryRun = true; }],
-  ['--force', o => { o.force = true; }],
+  ['--force', o => { o.force = true; o.forced = true; }],
   ['--list', o => { o.list = true; }],
   ['--stats', o => { o.stats = true; }],
   ['--update', o => { o.update = true; o.force = true; }],

@@ -259,8 +259,8 @@ function installProjectRule(ctx, prov) {
     note(`  ${prov.rule} already in this project (--force to overwrite)`);
     results.skipped.push([prov.id, 'already in project']); blankLine(); return;
   }
-  // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced.
-  if (opts.update && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)))) {
+  // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced, unless --force was given too.
+  if (opts.update && !opts.forced && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)))) {
     note('  kept ' + prov.rule + ': it differs from every released copy, so it holds your edits (--force replaces it)');
     results.skipped.push([prov.id, 'edited']); blankLine(); return;
   }

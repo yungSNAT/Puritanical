@@ -435,6 +435,19 @@ test('--update keeps an edited project rule and says so', () => {
   assert.match(lines.join('\n'), /kept .*puritanical\.mdc.*your edits/);
 });
 
+test('an explicit --force replaces an edited project rule even with --update, in either order', () => {
+  const cline = '.clinerules/puritanical.md';
+  const home = path.resolve('home');
+  const env = { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home };
+  makeDir('.clinerules', { recursive: true });
+  for (const [args, replaced] of [[['--update'], false], [['--update', '--force'], true], [['--force', '--update'], true]]) {
+    writeText(cline, 'my own rule\n');
+    const r = runCLI(['--only', 'cline', ...args], env);
+    assert.equal(readText(cline), replaced ? readText(repoPath(cline)) : 'my own rule\n', `${args.join(' ')}: ${r.out}`);
+    if (!replaced) assert.match(r.out, /kept .*puritanical\.md.*\(--force replaces it\)/);
+  }
+});
+
 test('--update replaces a project rule that matches a released copy', () => {
   const stale = 'a released rule\r\n';
   SHIPPED.add(crypto.createHash('sha256').update(stale.replace(/\r/g, '')).digest('hex'));
