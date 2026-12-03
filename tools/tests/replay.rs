@@ -89,11 +89,7 @@ fn matches_what_the_script_printed() {
         let out = replay(env, &args);
         let want = fs::read_to_string(fixtures().join(format!("replay-golden/{name}.txt")))
             .expect("golden")
-            .replace(
-                "
-", "
-",
-            );
+            .replace("\r\n", "\n");
         assert_eq!(portable(ok(&out)), want, "{name}");
     }
 }
