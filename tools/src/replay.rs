@@ -3,10 +3,23 @@
 //! `replay`: the compressor replayed over local Claude Code or Pi transcripts,
 //! deterministic and free. A port of `benchmarks/replay-compress.js`.
 //!
-//! Two differences from the script: a tool's repeat output is found by
-//! comparing it with the previous one, not its SHA-256 (the same result, no
-//! dependency), and a line holding a code point reserved for lone surrogates
-//! is skipped, as an unparsable line is.
+//! A repeat is found by comparing a result with the tool's previous one, not
+//! by SHA-256: the same result, no dependency. The report differs from the
+//! script's in 7 ways:
+//!
+//! 1. A line holding a code point reserved for lone surrogates is skipped, as
+//!    an unparsable line is.
+//! 2. A line nested deeper than 128 levels or holding a number outside the
+//!    double range (`1e999`) is skipped too; `JSON.parse` accepted both. When
+//!    it is a `tool_use`, its result is counted under `?`.
+//! 3. The filters read the user name from `USER` or `USERNAME`, not the OS.
+//! 4. A default root is printed as built, where `path.join` normalised it.
+//! 5. A limit of 2^64 or more prints in full, where the script printed `1e+23`.
+//! 6. A `null` line or content block, a numeric `toolName` and a numeric
+//!    `text` crashed the script or printed `n/a`; they are skipped or
+//!    counted as 0.
+//! 7. A directory is read in byte order. The script used the file system's, so
+//!    on Windows tools that tie on characters saved may print in another order.
 
 mod helpers;
 
@@ -102,8 +115,7 @@ pub fn run(ctx: &Ctx, rest: &[String]) -> Out {
 fn default_root(ctx: &Ctx, pi: bool) -> PathBuf {
     let home = || {
         PathBuf::from(
-            ctx.var("HOME")
-                .or_else(|| ctx.var("USERPROFILE"))
+            ctx.var(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
                 .unwrap_or("."),
         )
     };
@@ -137,22 +149,24 @@ impl Replay<'_> {
     }
 
     fn scan(&mut self, file: &Path) {
-        let Ok(text) = js::read(file) else { return };
-        let entries: Vec<Value> = text
+        let Ok(bytes) = std::fs::read(file) else {
+            return;
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        let entries = text
             .split('\n')
-            .filter_map(|l| serde_json::from_str(&js::keep_lone(l)?).ok())
-            .collect();
+            .filter_map(|l| serde_json::from_str::<Value>(&js::keep_lone(l)?).ok());
         if self.pi {
-            self.scan_pi(&entries);
+            self.scan_pi(entries);
         } else {
-            self.scan_claude(&entries);
+            self.scan_claude(entries);
         }
     }
 
-    fn scan_claude(&mut self, entries: &[Value]) {
+    fn scan_claude(&mut self, entries: impl Iterator<Item = Value>) {
         let mut names: HashMap<String, String> = HashMap::new();
         let mut commands: HashMap<String, String> = HashMap::new();
-        let mut last: HashMap<String, Vec<u16>> = HashMap::new();
+        let mut last: HashMap<String, String> = HashMap::new();
         for entry in entries {
             let content = entry.get("message").and_then(|m| m.get("content"));
             let blocks = match content {
@@ -168,13 +182,14 @@ impl Replay<'_> {
                 match block.get("type").and_then(Value::as_str) {
                     Some("text") => self.session_chars += text_len(block),
                     Some("tool_use") => {
-                        if let Some(name) = block.get("name").and_then(Value::as_str) {
-                            names.insert(id.clone(), name.into());
-                        }
+                        // A repeated id replaces both, as in the script.
+                        let name = block.get("name").and_then(Value::as_str);
+                        names.insert(id.clone(), name.unwrap_or_default().into());
                         let command = block.get("input").and_then(|i| i.get("command"));
-                        if let Some(c) = command.and_then(Value::as_str) {
-                            commands.insert(id, c.into());
-                        }
+                        match command.and_then(Value::as_str) {
+                            Some(c) => commands.insert(id, c.into()),
+                            None => commands.remove(&id),
+                        };
                     }
                     Some("tool_result") => {
                         let id = js::string(block.get("tool_use_id"));
@@ -195,7 +210,7 @@ impl Replay<'_> {
         }
     }
 
-    fn scan_pi(&mut self, entries: &[Value]) {
+    fn scan_pi(&mut self, entries: impl Iterator<Item = Value>) {
         for entry in entries {
             let kind = entry.get("type").and_then(Value::as_str);
             let message = entry.get("message").filter(|m| js::truthy(Some(m)));
@@ -252,35 +267,22 @@ impl Replay<'_> {
         }
     }
 
-    /// Counts a big output no hook can shrink: a failed call (Claude Code hands
-    /// it to `PostToolUseFailure`, whose output can only add context) or a tool
-    /// off the list.
-    fn leave(&mut self, name: &str, size: f64, (failed, allowed): (bool, bool), big: bool) {
-        if !big {
-            return;
-        }
-        if !failed {
-            self.skip(name, size);
-        } else if allowed {
-            self.totals.failed_big += 1.0;
-            self.totals.failed_big_chars += size;
-        }
-    }
-
     /// Whether `text` repeats the tool's previous output, which counts as a
     /// saving; otherwise it becomes the previous output.
     fn repeats(
         &mut self,
         name: &str,
         text: &[u16],
-        last: Option<&mut HashMap<String, Vec<u16>>>,
+        last: Option<&mut HashMap<String, String>>,
     ) -> bool {
         let Some(last) = last else { return false };
         if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0") || text.len() < DEDUP_MIN {
             return false;
         }
-        if last.get(name).is_none_or(|previous| previous != text) {
-            last.insert(name.into(), text.to_vec());
+        // As UTF-8, where each lone surrogate is U+FFFD, as the script and the hook compare.
+        let utf8 = String::from_utf16_lossy(text);
+        if last.get(name) != Some(&utf8) {
+            last.insert(name.into(), utf8);
             return false;
         }
         let size = text.len() as f64;
@@ -297,7 +299,7 @@ impl Replay<'_> {
         &mut self,
         name: &str,
         text: Option<&str>,
-        last: Option<&mut HashMap<String, Vec<u16>>>,
+        last: Option<&mut HashMap<String, String>>,
         failed: bool,
         command: Option<&str>,
     ) {
@@ -312,7 +314,15 @@ impl Replay<'_> {
         let big = text.len() > self.limits.max_chars;
         let allowed = allowed(self.ctx, name, self.pi);
         if failed || !allowed {
-            self.leave(name, size, (failed, allowed), big);
+            // No hook can shrink a big failed call (Claude Code hands it to
+            // `PostToolUseFailure`, whose output can only add context) or a
+            // big output from a tool off the list.
+            if big && !failed {
+                self.skip(name, size);
+            } else if big && allowed {
+                self.totals.failed_big += 1.0;
+                self.totals.failed_big_chars += size;
+            }
             return;
         }
         if self.repeats(name, &text, last) {
