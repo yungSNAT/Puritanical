@@ -54,6 +54,7 @@ function spawnX(cmd, args, o) {
   // .cmd shims (npm-installed agent CLIs) need cmd.exe on Windows; launchPlan
   // escapes their arguments and runs anything else without a shell.
   const plan = launchPlan([cmd, ...args], IS_WIN, findOnPath);
+  if (plan.error) return { status: null, error: new Error(plan.error) };
   return cp.spawnSync(plan.file, plan.args, Object.assign({ shell: plan.shell }, o || {})); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
 }
 function run(cmd, args, dry) {

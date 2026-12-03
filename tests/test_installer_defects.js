@@ -253,6 +253,50 @@ test('an .exe server receives hostile arguments as literal text', { skip: proces
   assert.deepEqual(JSON.parse(r.stdout), NASTY);
 });
 
+// cmd.exe cannot carry a CR or LF in a line, so a shim would silently lose the
+// rest of its arguments: refuse to start it. An executable is not affected.
+const BREAKS = ['a\nb', 'a\r\nb', '\r'];
+
+test('launchPlan refuses a .cmd shim argument that holds a line break', () => {
+  for (const bad of BREAKS) {
+    const plan = CONFIG.launchPlan(['npx', 'ok', bad, 'last'], true, () => 'C:\\n\\npx.cmd');
+    assert.match(plan.error, /line break/);
+    assert.equal(plan.file, undefined);
+  }
+});
+
+test('launchPlan passes a line break to an executable', () => {
+  assert.deepEqual(CONFIG.launchPlan(['srv', 'a\nb'], true, () => 'C:\\b\\srv.exe'),
+    { file: 'C:\\b\\srv.exe', args: ['a\nb'], shell: false });
+});
+
+test('an .exe server receives a line break in an argument', WIN, () => {
+  const plan = CONFIG.launchPlan([process.execPath, '-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...BREAKS],
+    true, f => f);
+  const r = spawnSync(plan.file, plan.args, { encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), BREAKS);
+});
+
+test('the MCP proxy exits 127 and says why when a shim argument holds a line break', WIN, () => {
+  const dir = shimDir('brk');
+  writeText(path.join(dir, 'shim.cmd'), plainShim());
+  const r = spawnSync(process.execPath, [repoPath('hooks', 'puritanical-mcp-proxy.js'), '--', path.join(dir, 'shim.cmd'), 'a\nb', 'second'],
+    { encoding: 'utf8', input: '', timeout: 15000 });
+  assert.equal(r.status, 127);
+  assert.match(r.stderr, /cannot start .*shim\.cmd: .*line break/);
+  assert.equal(r.stdout, '');
+});
+
+test('the installer reports a shim argument with a line break as an error result', WIN, () => {
+  const dir = shimDir('brk2');
+  writeText(path.join(dir, 'shim.cmd'), plainShim());
+  const r = ENV.capture(path.join(dir, 'shim.cmd'), ['a\nb', 'second']);
+  assert.match(String(r.error && r.error.message), /line break/);
+  assert.equal(r.status, null);
+  assert.equal(ENV.ranOk(r), false);
+});
+
 // ── 6. --update keeps a project rule the user edited ─────────────────────────
 
 const AGENTS = require('../bin/lib/agents');

@@ -557,13 +557,16 @@ function findOnPath(name) {
   return findProgram(name, process.env.PATH || '', process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', isFile);
 }
 
-// How to start a server or agent command: { file, args, shell } for child_process.spawn.
+// How to start a server or agent command: { file, args, shell } for child_process.spawn,
+// or { error } when it cannot be started as asked.
 // An executable is spawned directly, so no shell reads its arguments. Only a
 // .cmd or .bat shim needs cmd.exe, and then its arguments go through shellArg.
 function launchPlan(cmd, isWin, find) {
   const file = isWin ? find(cmd[0]) : null;
   if (!file) return { file: cmd[0], args: cmd.slice(1), shell: false };
   if (!/\.(cmd|bat)$/i.test(file)) return { file, args: cmd.slice(1), shell: false };
+  // cmd.exe ends its line at a CR or LF and drops the rest, so refuse rather than start the shim short.
+  if (cmd.slice(1).some(a => /[\r\n]/.test(a))) return { error: 'a .cmd or .bat shim cannot take an argument with a line break' };
   return { file: [pct(`"${file}"`), ...cmd.slice(1).map(shellArg)].join(' '), args: [], shell: true };
 }
 

@@ -150,6 +150,10 @@ function main(argv) {
   // The command comes from the user's own agent configuration and is trusted;
   // launchPlan escapes each argument of a shim line.
   const plan = launchPlan(cmd, IS_WIN, findOnPath);
+  if (plan.error) {
+    process.stderr.write('puritanical-mcp-proxy: cannot start ' + cmd[0] + ': ' + plan.error + '\n');
+    process.exit(127);
+  }
   // eslint-disable-next-line security-node/detect-child-process -- The command comes from the user's MCP config; a shell is used only for a .cmd shim, with escaped arguments.
   const child = cp.spawn(plan.file, plan.args, { stdio: ['pipe', 'pipe', 'inherit'], shell: plan.shell, windowsHide: true }); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.audit.spawn-shell-true.spawn-shell-true, javascript.lang.security.detect-child-process.detect-child-process
 
