@@ -284,8 +284,8 @@ fn totals(r: &Report) -> (usize, usize) {
         .fold((0, 0), |(b, a), (_, before, after)| (b + before, a + after))
 }
 
-// Palette (`mermaid-palette`): black card, dark gold frame, platinum titles,
-// ivory text, Tyrian purple for the before bar, crimson for the after bar.
+// Palette (`mermaid-palette`): black card, dark gold frame, platinum titles
+// and text, Tyrian purple for the before bar, crimson for the after bar.
 const W: u32 = 600;
 const BAR: f64 = 380.0;
 
@@ -306,7 +306,7 @@ fn bars(svg: &mut String, y: &mut u32, title: &str, unit: &str, pair: [usize; 2]
         let w = (n as f64 / max * BAR).round();
         let _ = write!(
             svg,
-            "<text x=\"24\" y=\"{}\" fill=\"#FFFFF0\" font-size=\"13\">{label}: {} {unit}</text><rect x=\"196\" y=\"{}\" width=\"{w}\" height=\"16\" rx=\"3\" fill=\"{fill}\" stroke=\"#FFFFF0\" stroke-width=\"1\"/>",
+            "<text x=\"24\" y=\"{}\" fill=\"#E5E4E2\" font-size=\"13\">{label}: {} {unit}</text><rect x=\"196\" y=\"{}\" width=\"{w}\" height=\"16\" rx=\"3\" fill=\"{fill}\" stroke=\"#E5E4E2\" stroke-width=\"1\"/>",
             *y + 13,
             commas(n as u64),
             *y + 1
@@ -337,7 +337,7 @@ fn svg(r: &Report) -> String {
     if let Some((_, chars, events)) = &r.ledger {
         let _ = write!(
             body,
-            "<text x=\"24\" y=\"{}\" fill=\"#FFFFF0\" font-size=\"13\">Compressor ledger: {} UTF-16 code units removed from {} outputs</text>",
+            "<text x=\"24\" y=\"{}\" fill=\"#E5E4E2\" font-size=\"13\">Compressor ledger: {} UTF-16 code units removed from {} outputs</text>",
             y + 13,
             commas(*chars),
             commas(*events)
