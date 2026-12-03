@@ -55,3 +55,15 @@ test('Codex uninstall keeps blank-line runs elsewhere in AGENTS.md', () => {
   assert.equal(r.status, 0, r.out);
   assert.equal(readText(md), `${FAR_GAP}\nend\n`);
 });
+
+// ── 2. Gemini extension lists are matched by header ──────────────────────────
+
+test('Gemini list match needs the extension header, not a substring', () => {
+  assert.ok(ENV.GEMINI_LISTED.test('\u2713 puritanical (4.0.0)\n Path: /x\n'));
+  assert.ok(ENV.GEMINI_LISTED.test('puritanical (4.0.0)'));
+  assert.ok(ENV.GEMINI_LISTED.test('puritanical\n'));
+  assert.ok(!ENV.GEMINI_LISTED.test('\u2713 puritanical-tools (1.0.0)\n'));
+  assert.ok(!ENV.GEMINI_LISTED.test('\u2713 my-puritanical (1.0.0)\n Path: /puritanical\n'));
+  assert.ok(ENV.GEMINI_OLD_LISTED.test('\u2713 chisle (3.0.0)\n'));
+  assert.ok(!ENV.GEMINI_OLD_LISTED.test('\u2713 chisle-extra (1.0.0)\n'));
+});

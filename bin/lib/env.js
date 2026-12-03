@@ -105,6 +105,11 @@ function listsPuritanical(cmd, args, pattern = /puritanical/i) {
 // The Claude plugin and Gemini extension as installs before 4.0.0 named them.
 const OLD_PLUGIN = 'chisle@chisle'; // formerly Chisle
 const OLD_LISTED = /\bchisle\b/i; // formerly Chisle
+// `gemini extensions list` opens each extension with a header line, a status
+// mark then the name (`✓ puritanical (4.0.0)`); a longer name, or the name in
+// another extension's path, is not ours.
+const GEMINI_LISTED = /^[^\w\n]*puritanical(?=\s|\(|$)/im;
+const GEMINI_OLD_LISTED = /^[^\w\n]*chisle(?=\s|\(|$)/im; // formerly Chisle
 
 function claudeDir(opts) {
   if (opts.configDir) return opts.configDir;
@@ -128,7 +133,7 @@ function opencodeMajor() {
 }
 
 module.exports = {
-  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile, quoteWin,
+  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile, quoteWin,
   run, ranOk, capture, listsPuritanical, claudeDir, homeDir, opencodeDir, copilotDir,
   opencodeStateDir, opencodeMajor,
 };

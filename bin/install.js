@@ -170,8 +170,8 @@ const hasEither = (dir, rel) => [rel, rel.replace(CONFIG.NAME, OLD)].some(r => F
 const INSTALLED = new Map([
   ['claude', opts => CLAUDE.claudeInstalled(opts)],
   ['pi', () => ENV.hasCmd('pi') && piSources(ENV.capture('pi', ['list']).stdout).length > 0],
-  ['gemini', () => ENV.hasCmd('gemini') && (ENV.listsPuritanical('gemini', ['extensions', 'list'])
-    || ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.OLD_LISTED))],
+  ['gemini', () => ENV.hasCmd('gemini') && (ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_LISTED)
+    || ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_OLD_LISTED))],
   ['codex', () => hasFence(path.join(ENV.homeDir(), '.codex', 'AGENTS.md'))],
   ['opencode', () => hasFence(path.join(ENV.opencodeDir(), 'AGENTS.md'))
     || hasEither(ENV.opencodeDir(), path.join('skills', 'puritanical', 'SKILL.md'))],

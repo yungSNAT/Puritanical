@@ -51,13 +51,13 @@ function installGemini(ctx) {
   const { say, note, warn, opts, results } = ctx;
   results.detected++;
   say('→ Gemini CLI detected');
-  if (ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.OLD_LISTED)) {
+  if (ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_OLD_LISTED)) {
     if (!ENV.ranOk(ENV.run('gemini', ['extensions', 'uninstall', OLD_NAME], opts.dryRun))) {
       warn('  could not remove old Gemini CLI extension; leaving Gemini CLI unchanged');
       results.failed.push(['gemini', 'could not remove old extension']); blankLine(); return;
     }
   }
-  if (!opts.force && ENV.listsPuritanical('gemini', ['extensions', 'list'])) {
+  if (!opts.force && ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_LISTED)) {
     note('  puritanical extension already installed (use --force)');
     results.skipped.push(['gemini', 'already installed']); blankLine(); return;
   }
