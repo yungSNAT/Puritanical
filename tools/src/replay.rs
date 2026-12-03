@@ -149,9 +149,8 @@ impl Replay<'_> {
     }
 
     fn scan(&mut self, file: &Path) {
-        let Ok(bytes) = std::fs::read(file) else {
-            return;
-        };
+        // An unreadable file has no lines.
+        let bytes = std::fs::read(file).unwrap_or_default();
         let text = String::from_utf8_lossy(&bytes);
         let entries = text
             .split('\n')
