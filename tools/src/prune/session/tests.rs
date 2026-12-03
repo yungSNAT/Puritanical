@@ -60,6 +60,100 @@ fn a_path_git_cannot_look_up_is_named_and_the_next_still_recorded() {
     assert!(!root.join("b.txt").exists());
 }
 
+/// A fixture repository, its journal and the empty tree, for `record_stopped`.
+fn stopped_fixture() -> (tempfile::TempDir, HashMap<String, String>, Journal) {
+    let d = tempfile::tempdir().expect("temp dir");
+    let env: HashMap<String, String> = std::env::vars().collect();
+    git(d.path(), &env, &["init", "-q"]).expect("git init");
+    let journal = Journal::create(d.path()).expect("journal");
+    (d, env, journal)
+}
+
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Safety property: a journal write that fails for one changed file never
+/// stops prune recording the others, names the file it could not record, and
+/// leaves the journal's index as it was, so no later entry inherits its number.
+#[test]
+fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    std::fs::write(root.join("x"), "made by the check\n").expect("write");
+    // The check deleted `y`; prune's copy of it holds the original.
+    let orig = BTreeMap::from([("y".to_string(), "keep\n".to_string())]);
+    // `wrote/0` is a folder, so recording the first entry fails at the rename.
+    std::fs::create_dir(root.join(journal::DIR).join("wrote/0")).expect("block");
+    let changed = [("x".to_string(), false), ("y".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let err = record_stopped((root, &env, EMPTY_TREE), &mut journal, maps, false, &changed)
+        .expect_err("x cannot be recorded");
+    assert!(err.starts_with("x: "), "{err}");
+    assert!(!err.contains("y: "), "{err}");
+    // `y` was recorded as it was before the run and as removed since, so
+    // undo puts it back (a stale entry for `x` would have it removed).
+    assert_eq!(journal::undo(root), Ok(1));
+    assert_eq!(std::fs::read_to_string(root.join("y")).expect("y"), "keep\n");
+}
+
+/// Safety property: when the journal cannot be repaired, the stop message
+/// names every path that was left unrecorded.
+#[test]
+fn a_journal_that_cannot_be_repaired_names_every_unrecorded_path() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    let ignore = root.join(journal::DIR).join(".gitignore");
+    std::fs::remove_file(&ignore).expect("rm");
+    std::fs::create_dir(&ignore).expect("block");
+    let changed = [("x".to_string(), false), ("y".to_string(), false)];
+    let empty = BTreeMap::new();
+    let maps = (&empty, &empty);
+    let err = record_stopped((root, &env, EMPTY_TREE), &mut journal, maps, true, &changed)
+        .expect_err("repair fails");
+    assert!(err.ends_with("; not recorded: x, y"), "{err}");
+}
+
+/// Safety property: a trial check killed for running past its limit is never
+/// read as 'the check failed without the cut': the run stops with the limit
+/// named and prune's edit is put back.
+#[test]
+fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
+    let (d, env, journal) = stopped_fixture();
+    let source = "fn a() {}
+";
+    std::fs::write(d.path().join("a.rs"), source).expect("write");
+    let cuts = [Cut {
+        path: "a.rs".into(),
+        ranges: vec![(0, 10)],
+        kind: "function",
+        name: "a".into(),
+        line: 1,
+        risky: None,
+    }];
+    let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
+    let check = ["git", "--version"].map(str::to_string);
+    let mut s = Session {
+        root: d.path(),
+        env: &env,
+        check: &check,
+        cuts: &cuts,
+        journal,
+        base: Counts::new(),
+        limit: Duration::ZERO,
+        disk: orig.clone(),
+        orig,
+        runs: 0,
+        stopped: Vec::new(),
+        tree: String::new(),
+        all_features: true,
+    };
+    let err = s.pass(&[0]).expect_err("a timeout is not a verdict");
+    assert!(err.starts_with("a trial check ran past 0 s"), "{err}");
+    assert_eq!(s.runs, 1);
+    assert!(s.abandon().ends_with("prune's edits were undone"));
+    let back = std::fs::read_to_string(d.path().join("a.rs")).expect("read");
+    assert_eq!(back, source);
+}
+
 #[test]
 fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
     let d = tempfile::tempdir().expect("temp dir");

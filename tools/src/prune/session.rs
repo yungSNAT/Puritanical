@@ -74,6 +74,14 @@ impl Session<'_> {
         let run = check::run(self.root, self.check, self.env, &log, self.limit);
         self.untouched("the check")?;
         let run = run?;
+        if run.timed_out {
+            // A trial that must recompile can pass the limit: that says
+            // nothing against the cut, so the run stops rather than keep it.
+            return Err(format!(
+                "a trial check ran past {} s (3 times the baseline run plus 60 s) and was killed, which is no evidence against the cut, so the run stopped; run again with the build cache warm",
+                self.limit.as_secs()
+            ));
+        }
         Ok(run.ok && check::holds(&self.base, &run.counts))
     }
 
