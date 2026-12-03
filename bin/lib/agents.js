@@ -13,6 +13,7 @@ const { piSources } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
 const OLD_RULES = require('./old-rules');
+const SHIPPED_RULES = require('./shipped-rules');
 
 const COMPRESSOR = ['puritanical-compress-output.js', 'puritanical-command-filters.js', 'puritanical-config.js',
   'puritanical-core-wasm.cjs', 'puritanical-core.wasm'];
@@ -258,6 +259,11 @@ function installProjectRule(ctx, prov) {
     note(`  ${prov.rule} already in this project (--force to overwrite)`);
     results.skipped.push([prov.id, 'already in project']); blankLine(); return;
   }
+  // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced.
+  if (opts.update && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)))) {
+    note('  kept ' + prov.rule + ': it differs from every released copy, so it holds your edits (--force replaces it)');
+    results.skipped.push([prov.id, 'edited']); blankLine(); return;
+  }
   try {
     FENCE.mkdirp(path.dirname(dst));
     FENCE.copyFile(src, dst);
@@ -265,6 +271,11 @@ function installProjectRule(ctx, prov) {
     results.installed.push(prov.id);
   } catch (e) { results.failed.push([prov.id, failure(e, 'copy failed')]); }
   blankLine();
+}
+
+// SHA-256 of a rule file's text, carriage returns removed.
+function digestOf(text) {
+  return crypto.createHash('sha256').update(text.replace(/\r/g, '')).digest('hex');
 }
 
 // The copy of this rule an install before 4.0.0 wrote under the old file name.
@@ -275,8 +286,7 @@ function installProjectRule(ctx, prov) {
 function removeOldRule(note, rule) {
   const old = path.join(process.cwd(), rule.replace(NAME, OLD_NAME)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   if (old === path.join(process.cwd(), rule) || !FENCE.exists(old)) return; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  const digest = crypto.createHash('sha256').update(FENCE.readText(old).replace(/\r/g, '')).digest('hex');
-  if (OLD_RULES.has(digest)) {
+  if (OLD_RULES.has(digestOf(FENCE.readText(old)))) {
     FENCE.removeTree(old);
     note('  removed the pre-4.0.0 rule ' + old + ', an unedited copy');
     return;

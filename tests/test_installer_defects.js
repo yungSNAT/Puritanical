@@ -186,3 +186,48 @@ test('an .exe server receives hostile arguments as literal text', { skip: proces
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), NASTY);
 });
+
+// ── 6. --update keeps a project rule the user edited ─────────────────────────
+
+const AGENTS = require('../bin/lib/agents');
+const SHIPPED = require('../bin/lib/shipped-rules');
+
+function updateRule(rule, label) {
+  const lines = [];
+  const results = { detected: 0, installed: [], skipped: [], failed: [] };
+  const ctx = {
+    say: () => {}, warn: () => {}, blankLine: () => {}, note: m => lines.push(m),
+    opts: { dryRun: false, force: true, update: true }, results,
+  };
+  AGENTS.installProjectRule(ctx, { id: 'cursor', label, rule });
+  return { lines, results };
+}
+
+const RULE = '.cursor/rules/puritanical.mdc';
+
+test('--update keeps an edited project rule and says so', () => {
+  makeDir('.cursor/rules', { recursive: true });
+  writeText(RULE, 'my own rule\n');
+  const { lines, results } = updateRule(RULE, 'Cursor');
+  assert.equal(readText(RULE), 'my own rule\n');
+  assert.deepEqual(results.skipped, [['cursor', 'edited']]);
+  assert.match(lines.join('\n'), /kept .*puritanical\.mdc.*your edits/);
+});
+
+test('--update replaces a project rule that matches a released copy', () => {
+  const stale = 'a released rule\r\n';
+  SHIPPED.add(crypto.createHash('sha256').update(stale.replace(/\r/g, '')).digest('hex'));
+  makeDir('.cursor/rules', { recursive: true });
+  writeText(RULE, stale);
+  const { results } = updateRule(RULE, 'Cursor');
+  assert.equal(readText(RULE), readText(repoPath(RULE)));
+  assert.deepEqual(results.installed, ['cursor']);
+});
+
+test('every project rule the repository ships is in the released list', () => {
+  for (const rel of ['.cursor/rules/puritanical.mdc', '.windsurf/rules/puritanical.md', '.clinerules/puritanical.md',
+    '.kiro/steering/puritanical.md', '.github/copilot-instructions.md', '.agents/rules/puritanical.md']) {
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(repoPath(rel), 'utf8').replace(/\r/g, '')).digest('hex');
+    assert.ok(SHIPPED.has(digest), `${rel} is missing from bin/lib/shipped-rules.js (${digest})`);
+  }
+});
