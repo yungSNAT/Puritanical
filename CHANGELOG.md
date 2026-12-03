@@ -7,6 +7,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- An opt-in guard that refuses a new dependency. With `PURITANICAL_GUARD_DEPS=1`, the `PreToolUse` hook (`hooks/puritanical-run.js`) denies a Bash command that adds a package (`npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`, `pip install`, `uv add`, `go get`) and tells the agent to ask you. `PURITANICAL_GUARD_DEPS_ALLOW=name,name` allows named packages and `PURITANICAL_GUARD_DEPS=0` turns the guard off. It reads the command text only, is off by default, lets a bare `npm install`, `-g`, `-r` and `-e` installs through, and fails open if the hook errors. Not on Windows.
+
 ### Fixed
 
 - `puritanical-tools prune` no longer journals a symbolic link or submodule its check changes as if it were a file. `prune undo` put a deleted link back as a file holding the link's target, and refused a changed submodule as 'edited since'. Prune now reads each path's mode in Git, journals regular files only and names the rest in the stop message, and `undo` leaves them as the check left them.

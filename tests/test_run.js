@@ -102,3 +102,41 @@ process.stderr.write('warn: flaky\\n'); process.exit(3);`);
   assert.equal(missing.status, 127);
   assert.match(missing.stderr, /puritanical-no-such-cmd: command not found/);
 });
+
+const { addedPackages } = require('../hooks/puritanical-run');
+
+test('guard: names the packages a command adds, and nothing else', () => {
+  assert.deepEqual(addedPackages('npm install left-pad'), ['left-pad']);
+  assert.deepEqual(addedPackages('cd app && CI=1 pnpm add -D @scope/pkg@1.2 vitest'), ['@scope/pkg', 'vitest']);
+  assert.deepEqual(addedPackages('cargo add serde; pip install requests==2.0 | tee log'), ['serde', 'requests']);
+  assert.deepEqual(addedPackages('yarn add a\nuv add b\ngo get c\nbun i d\npip3 install e'), ['a', 'b', 'c', 'd', 'e']);
+  for (const c of ['npm install', 'npm ci', 'npm test', 'npm install -g left-pad', 'pip install -r requirements.txt',
+    'pip install -e .', 'npm install ./local', 'cargo build', 'echo hi', '']) {
+    assert.deepEqual(addedPackages(c), [], c);
+  }
+});
+
+function guardHook(payload, env = {}, raw) {
+  const r = spawnSync(process.execPath, [RUNNER], {
+    input: raw === undefined ? JSON.stringify(payload) : raw, encoding: 'utf8',
+    env: { ...process.env, PURITANICAL_GUARD_DEPS: '', PURITANICAL_GUARD_DEPS_ALLOW: '', ...env },
+  });
+  return { status: r.status, out: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null };
+}
+
+test('guard hook: off by default, denies a new dependency when opted in, fails open', () => {
+  const add = { tool_name: 'Bash', tool_input: { command: 'npm install left-pad' } };
+  assert.equal(guardHook(add).out, null, 'off unless PURITANICAL_GUARD_DEPS=1');
+  const denied = guardHook(add, { PURITANICAL_GUARD_DEPS: '1' });
+  assert.equal(denied.status, 0);
+  assert.equal(denied.out.permissionDecision, 'deny');
+  assert.match(denied.out.permissionDecisionReason, /left-pad/);
+  assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS_ALLOW=left-pad/);
+  assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS=0/);
+  const on = { PURITANICAL_GUARD_DEPS: '1' };
+  assert.equal(guardHook(add, { ...on, PURITANICAL_GUARD_DEPS_ALLOW: 'Left-Pad, other' }).out, null, 'allow list');
+  assert.equal(guardHook({ ...add, tool_input: { command: 'npm install' } }, on).out, null, 'adds nothing');
+  assert.equal(guardHook({ ...add, tool_name: 'Read' }, on).out, null, 'not Bash');
+  assert.equal(guardHook({ tool_name: 'Bash' }, on).out, null, 'no command');
+  assert.deepEqual(guardHook(null, on, '{not json'), { status: 0, out: null }, 'a hook bug never blocks');
+});

@@ -132,11 +132,48 @@ function guardedPrograms(cwd, claudeDir) {
   return out;
 }
 
+// Opt-in guard (PURITANICAL_GUARD_DEPS=1): refuse a Bash command that adds a package.
+// Decided from the command text alone; a package is the first word of an argument that is
+// not a flag or path (`cargo add x --features y` also names `y`).
+const ADDS = { npm: 'install i add', pnpm: 'add install i', bun: 'add install i', yarn: 'add', cargo: 'add',
+  uv: 'add', go: 'get', pip: 'install', pip3: 'install' };
+const NOT_PROJECT = /^(-g|--global|-r|-e|-c|--requirement|--editable|--constraint)$/;
+
+function addedPackages(command) {
+  const pkgs = [];
+  for (const seg of command.split(/&&|\|\||[;|\n]/)) {
+    const w = seg.trim().split(/\s+/);
+    while (/^\w+=/.test(w[0])) w.shift();
+    const rest = w.slice(2);
+    if (!(ADDS[w[0]] || '').split(' ').includes(w[1]) || rest.some(a => NOT_PROJECT.test(a))) continue;
+    for (const a of rest) {
+      const name = a.match(/^(@[\w.-]+\/)?\w[\w.-]*/);
+      if (name) pkgs.push(name[0]);
+    }
+  }
+  return pkgs;
+}
+
+function guardDenial(command, env) {
+  const allowed = (env.PURITANICAL_GUARD_DEPS_ALLOW || '').toLowerCase().split(/[\s,]+/);
+  const pkgs = addedPackages(command).filter(p => !allowed.includes(p.toLowerCase()));
+  if (!pkgs.length) return null;
+  return `Puritanical guard: this command adds ${pkgs.join(', ')}. Rule: never add a dependency for a few lines; use the standard library or code already installed. ` +
+    `If it is needed, ask the user. They can allow it with PURITANICAL_GUARD_DEPS_ALLOW=${pkgs.join(',')} or turn the guard off with PURITANICAL_GUARD_DEPS=0.`;
+}
+
 function hook(input) {
   const payload = JSON.parse(input.replace(/^\uFEFF/, ''));
   // Loaded before the env checks: it maps old CHISLE_* settings onto PURITANICAL_* (formerly Chisle).
   const { getClaudeDir, readFlag } = require('./puritanical-config');
   const env = process.env;
+  const command = (payload.tool_input || {}).command;
+  const denial = env.PURITANICAL_GUARD_DEPS === '1' && payload.tool_name === 'Bash' && typeof command === 'string'
+    ? guardDenial(command, env) : null;
+  if (denial) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial } }));
+    return;
+  }
   if (process.platform === 'win32' || env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' ||
       env.PURITANICAL_COMPRESS_WRAP === '0' || payload.tool_name !== 'Bash') return;
   if (payload.permission_mode !== 'bypassPermissions' && env.PURITANICAL_COMPRESS_WRAP !== '1') return;
@@ -204,4 +241,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { segments, rewriteCommand, guardedPrograms };
+module.exports = { segments, rewriteCommand, guardedPrograms, addedPackages };

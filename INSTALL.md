@@ -313,6 +313,13 @@ the command ends, not as it streams. `PURITANICAL_COMPRESS_WRAP=1` turns it on i
 permission mode (expect prompts for the wrapped command unless you allow it);
 `PURITANICAL_COMPRESS_WRAP=0` turns it off. Not on Windows.
 
+The same hook can also refuse. It is off by default; `PURITANICAL_GUARD_DEPS=1` makes it deny a Bash
+command that adds a dependency (`npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`,
+`pip install`, `uv add`, `go get`) and tell the agent to ask you first. A bare `npm install`,
+global installs and `-r`/`-e` installs pass. Allow a package with
+`PURITANICAL_GUARD_DEPS_ALLOW=left-pad,serde`; turn the guard off with `PURITANICAL_GUARD_DEPS=0`.
+It reads the command text only and fails open: if the hook errors, the command runs. Not on Windows.
+
 `PURITANICAL_COMPRESS_TOOLS` replaces the allowlist. OpenCode defaults to `bash`,
 `grep`, `glob`, `webfetch`, `websearch`, and `list`; configure read-only MCP
 tools explicitly. The override cannot enable source-bearing or mutating tools
