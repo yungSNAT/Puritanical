@@ -37,9 +37,8 @@ function onPath(cmd) {
 
 function hasCmd(cmd) {
   try {
-    // Detection asks where.exe to search the user's PATH by design (Sonar S4036).
-    if (IS_WIN) return cp.spawnSync('where', [cmd], { stdio: 'ignore' }).status === 0; // NOSONAR
-    return onPath(cmd);
+    // where.exe would also search the current directory; findOnPath reads PATH alone.
+    return IS_WIN ? findOnPath(cmd) !== null : onPath(cmd);
   } catch { return false; }
 }
 

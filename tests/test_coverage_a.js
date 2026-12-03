@@ -117,9 +117,14 @@ test('an agent CLI runs without a shell unless it resolves to a .cmd shim', (t) 
   loadEnvFor('linux').capture('gemini', ['extensions', 'install', 'two words']);
   assert.deepEqual(calls[0].slice(0, 2), ['gemini', ['extensions', 'install', 'two words']]);
   assert.equal(calls[0][2].shell, false);
-  loadEnvFor('win32').capture('puritanical-no-such-cli', ['a b']);
-  assert.deepEqual(calls[1].slice(0, 2), ['puritanical-no-such-cli', ['a b']]);
+  loadEnvFor('win32').capture('tools/puritanical-no-such-cli', ['a b']);
+  assert.deepEqual(calls[1].slice(0, 2), ['tools/puritanical-no-such-cli', ['a b']]);
   assert.equal(calls[1][2].shell, false);
+  // A bare name that PATH does not hold is not found, and nothing is spawned.
+  const missing = loadEnvFor('win32').capture('puritanical-no-such-cli', ['a b']);
+  assert.equal(calls.length, 2);
+  assert.equal(missing.status, null);
+  assert.match(String(missing.error), /not found on PATH/);
 });
 
 test('capture enforces a bounded timeout and SIGKILL on hung child processes', (t) => {
@@ -149,7 +154,7 @@ test('capture enforces a bounded timeout and SIGKILL on hung child processes', (
     capturedOpts = opts;
     return { status: 0, stdout: '', stderr: '' };
   });
-  envMod.capture('probe', ['--version']);
+  envMod.capture(process.execPath, ['--version']);
   assert.equal(capturedOpts.timeout, envMod.CAPTURE_TIMEOUT_MS);
   assert.equal(capturedOpts.killSignal, 'SIGKILL');
   assert.equal(capturedOpts.encoding, 'utf8');

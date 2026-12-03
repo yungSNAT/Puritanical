@@ -563,6 +563,9 @@ function findOnPath(name) {
 // .cmd or .bat shim needs cmd.exe, and then its arguments go through shellArg.
 function launchPlan(cmd, isWin, find) {
   const file = isWin ? find(cmd[0]) : null;
+  // A bare name that PATH does not hold is not found: handed to the spawn as it
+  // stands, Windows would also try <name>.exe in the current directory.
+  if (isWin && !file && !/[\\/]/.test(cmd[0])) return { error: 'not found on PATH' };
   if (!file) return { file: cmd[0], args: cmd.slice(1), shell: false };
   if (!/\.(cmd|bat)$/i.test(file)) return { file, args: cmd.slice(1), shell: false };
   // cmd.exe ends its line at a CR or LF and drops the rest, so refuse rather than start the shim short.

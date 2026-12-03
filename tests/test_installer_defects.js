@@ -8,6 +8,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
@@ -108,6 +109,7 @@ test('Claude hook install writes nothing when settings.json is invalid', () => {
 
 // ── 5. MCP server launch: no shell for programs, escaped line for shims ──────
 
+const WIN = { skip: process.platform !== 'win32' };
 const NASTY = ['%PATH%', 'a" & calc & "', 'x y', '', '100%', '!x!', 'a^b'];
 
 test('launchPlan spawns a Windows executable directly with literal arguments', () => {
@@ -116,8 +118,13 @@ test('launchPlan spawns a Windows executable directly with literal arguments', (
     { file: 'C:\\tools\\server.exe', args: NASTY, shell: false });
 });
 
-test('launchPlan leaves a missing Windows program to the spawn error', () => {
-  assert.deepEqual(CONFIG.launchPlan(['nope', 'a'], true, () => null), { file: 'nope', args: ['a'], shell: false });
+test('launchPlan reports a bare Windows name that is not on PATH as not found', () => {
+  assert.deepEqual(CONFIG.launchPlan(['nope', 'a'], true, () => null), { error: 'not found on PATH' });
+});
+
+test('launchPlan spawns a missing Windows path as written, for the usual spawn error', () => {
+  assert.deepEqual(CONFIG.launchPlan(['C:\\nope\\x', 'a'], true, () => null), { file: 'C:\\nope\\x', args: ['a'], shell: false });
+  assert.deepEqual(CONFIG.launchPlan(['.\\x', 'a'], true, () => null), { file: '.\\x', args: ['a'], shell: false });
 });
 
 test('launchPlan spawns directly off Windows', () => {
@@ -169,12 +176,56 @@ test('findOnPath checks real files with the machine PATHEXT', () => {
   }
 });
 
+// A copy of node.exe in the current directory that leaves ran.txt behind when it
+// runs, with NoDefaultCurrentDirectoryInExePath unset whilst `fn` runs: this
+// machine may set it, and it hides the current directory from the search.
+const WRITES_RAN = ['-e', "require('fs').writeFileSync('ran.txt', 'x')"];
+function withLocalExe(name, fn) {
+  fs.copyFileSync(process.execPath, path.resolve(name + '.exe')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  const key = 'NoDefaultCurrentDirectoryInExePath';
+  const was = process.env[key];
+  delete process.env[key];
+  try { fn(); } finally { if (was !== undefined) process.env[key] = was; }
+  assert.equal(exists('ran.txt'), false, 'the file in the current directory ran');
+}
+
+test('the MCP proxy exits 127 for a bare name that is only in the current directory', WIN, () => {
+  withLocalExe('zzsrv-not-on-path', () => {
+    const r = spawnSync(process.execPath, [repoPath('hooks', 'puritanical-mcp-proxy.js'), '--', 'zzsrv-not-on-path', ...WRITES_RAN],
+      { encoding: 'utf8', input: '', timeout: 15000 });
+    assert.equal(r.status, 127);
+    assert.match(r.stderr, /cannot start zzsrv-not-on-path: not found on PATH/);
+  });
+});
+
+test('the installer does not run a bare command that is only in the current directory', WIN, () => {
+  withLocalExe('zzcli-not-on-path', () => {
+    assert.equal(ENV.hasCmd('zzcli-not-on-path'), false);
+    const r = ENV.capture('zzcli-not-on-path', WRITES_RAN);
+    assert.equal(r.status, null);
+    assert.match(String(r.error && r.error.message), /not found on PATH/);
+  });
+});
+
+test('hasCmd finds a command on PATH without the current directory', WIN, () => {
+  const dir = path.resolve('bin-dir');
+  makeDir(dir);
+  writeText(path.join(dir, 'zzhas.exe'), '');
+  const was = process.env.PATH;
+  process.env.PATH = dir;
+  try {
+    assert.equal(ENV.hasCmd('zzhas'), true);
+    assert.equal(ENV.hasCmd('zzhas-missing'), false);
+  } finally {
+    process.env.PATH = was;
+  }
+});
+
 test('quoteWin quotes % and cmd metacharacters', () => {
   assert.equal(CONFIG.quoteWin('%PATH%'), '"%PATH%"');
   assert.equal(CONFIG.quoteWin('plain'), 'plain');
 });
 
-const WIN = { skip: process.platform !== 'win32' };
 
 // A folder with argv.js (prints its arguments as JSON) and witness.cmd, which
 // leaves witness.txt behind if cmd.exe ever runs it.

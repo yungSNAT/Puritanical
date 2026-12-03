@@ -201,7 +201,7 @@ test('MCP proxy Windows branch spawns a command it cannot resolve directly with 
       process.execPath,
       proxy,
       '--',
-      'plain',
+      'tools/plain',
       '',
       'has space',
       'a"b',
@@ -227,7 +227,7 @@ test('MCP proxy Windows branch spawns a command it cannot resolve directly with 
   assert.equal(run.stderr, '');
 
   const captured = JSON.parse(run.stdout);
-  assert.equal(captured.file, 'plain');
+  assert.equal(captured.file, 'tools/plain');
   assert.deepEqual(captured.args, ['', 'has space', 'a"b', 'tail \\']);
   assert.deepEqual(captured.options.stdio, ['pipe', 'pipe', 'inherit']);
   assert.equal(captured.options.shell, false);
@@ -275,7 +275,7 @@ test('MCP proxy pauses server output on backpressure and resumes it after drain'
     };
 
     clearModule(proxy);
-    process.argv = [process.execPath, proxy, '--', 'fake-server'];
+    process.argv = [process.execPath, proxy, '--', 'tools/fake-server'];
     Module._load(proxy, null, true);
 
     const request = JSON.stringify({
