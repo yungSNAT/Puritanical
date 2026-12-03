@@ -310,9 +310,10 @@ impl Replay<'_> {
                         let id = js::string(block.get("tool_use_id"));
                         let name = names.get(&id).filter(|n| !n.is_empty());
                         let failed = block.get("is_error") == Some(&Value::Bool(true));
+                        let text = block.get("content").and_then(extract);
                         self.account(
                             name.map_or("?", String::as_str),
-                            block.get("content").and_then(extract),
+                            text.as_deref(),
                             Some(&mut last),
                             failed,
                             commands.get(&id).map(String::as_str),
@@ -344,7 +345,7 @@ impl Replay<'_> {
                     let text = content.and_then(extract);
                     self.account(
                         name.filter(|n| !n.is_empty()).unwrap_or("?"),
-                        text,
+                        text.as_deref(),
                         None,
                         false,
                         None,
@@ -365,17 +366,33 @@ impl Replay<'_> {
         &mut self.by_tool[at].1
     }
 
+    /// Adds a result's size before and after to its tool's row.
+    fn record(&mut self, name: &str, before: f64, after: f64) {
+        let stat = self.stat(name);
+        stat.outputs += 1.0;
+        stat.before += before;
+        stat.after += after;
+    }
+
+    /// Adds a big output left alone to its tool's total.
+    fn skip(&mut self, name: &str, size: f64) {
+        match self.skipped.iter_mut().find(|(n, _)| n == name) {
+            Some((_, chars)) => *chars += size,
+            None => self.skipped.push((name.into(), size)),
+        }
+    }
+
     /// Counts one tool result. `last` holds each tool's previous output when
     /// repeats are to be found.
     fn account(
         &mut self,
         name: &str,
-        text: Option<String>,
+        text: Option<&str>,
         last: Option<&mut HashMap<String, Vec<u16>>>,
         failed: bool,
         command: Option<&str>,
     ) {
-        let text = units(text.as_deref().unwrap_or_default());
+        let text = units(text.unwrap_or_default());
         let size = text.len() as f64;
         self.session_chars += size;
         self.totals.results += 1.0;
@@ -396,10 +413,7 @@ impl Replay<'_> {
         }
         if !allowed {
             if big {
-                match self.skipped.iter_mut().find(|(n, _)| n == name) {
-                    Some((_, chars)) => *chars += size,
-                    None => self.skipped.push((name.into(), size)),
-                }
+                self.skip(name, size);
             }
             return;
         }
@@ -411,10 +425,7 @@ impl Replay<'_> {
                 let marker = duplicate_marker(&units(name), &text, false).len() as f64;
                 self.totals.dedup += 1.0;
                 self.totals.dedup_chars += size - marker;
-                let stat = self.stat(name);
-                stat.outputs += 1.0;
-                stat.before += size;
-                stat.after += marker;
+                self.record(name, size, marker);
                 return;
             }
             last.insert(name.into(), text.clone());
@@ -426,10 +437,7 @@ impl Replay<'_> {
         self.totals.eligible += 1.0;
         self.totals.before += size;
         self.totals.after += after;
-        let stat = self.stat(name);
-        stat.outputs += 1.0;
-        stat.before += size;
-        stat.after += after;
+        self.record(name, size, after);
         if contains(&output, "error-like line(s) below") {
             self.totals.salvaged += 1.0;
         }
@@ -464,8 +472,7 @@ impl Replay<'_> {
     }
 
     fn report(&self, root: &Path) -> Out {
-        let (t, l) = (&self.totals, self.limits);
-        let saved = t.before - t.after + t.dedup_chars;
+        let l = self.limits;
         let mut out = Out::default();
         out.say(format!(
             "chisle-compress replay ({}) \u{2014} maxChars={}, head={}, tail={}",
@@ -479,6 +486,14 @@ impl Replay<'_> {
             out.say("baseline: persisted Pi output after native 50KB/2000-line truncation (marginal savings)");
         }
         out.say("");
+        self.figures(&mut out);
+        self.tables(&mut out);
+        out
+    }
+
+    fn figures(&self, out: &mut Out) {
+        let t = &self.totals;
+        let saved = t.before - t.after + t.dedup_chars;
         out.say(format!(
             "tool_results scanned:        {}  ({} chars)",
             group(t.results),
@@ -516,6 +531,10 @@ impl Replay<'_> {
                 group(t.failed_big_chars)
             ));
         }
+    }
+
+    /// The per-tool rows, then the big outputs left alone, each by size.
+    fn tables(&self, out: &mut Out) {
         out.say("\nper-tool breakdown (incl. dedup):");
         let mut tools: Vec<_> = self.by_tool.iter().collect();
         tools.sort_by(|a, b| {
@@ -544,6 +563,5 @@ impl Replay<'_> {
                 ));
             }
         }
-        out
     }
 }

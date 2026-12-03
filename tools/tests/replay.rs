@@ -288,3 +288,52 @@ fn default_roots_follow_the_harness_environment() {
     let want = h.join(".claude").join("projects");
     assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
 }
+
+#[test]
+fn rare_shapes_are_counted_and_big_ones_left_alone_are_summed() {
+    use serde_json::json;
+    let dir = tmp();
+    let used = |id: &str, name: Option<&str>| {
+        json!({"message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": name, "input": {"command": 7}}]}})
+    };
+    let result = |id: &str, content: serde_json::Value| {
+        json!({"message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": content}]}})
+    };
+    write(
+        &dir.path().join("session.jsonl"),
+        &jsonl(&[
+            used("unnamed", None),
+            result("unnamed", json!(12345)),
+            used("r1", Some("Read")),
+            result("r1", json!("small")),
+            result("r1", json!(output(150))),
+            result("r1", json!(output(150))),
+        ]),
+    );
+    let out = replay(
+        &[("USER", "someone")],
+        &["claude", &dir.path().display().to_string()],
+    );
+    let text = ok(&out);
+    assert!(
+        text.contains("tool_results scanned:        4  (24,"),
+        "{text}"
+    );
+    let left: Vec<&str> = text
+        .lines()
+        .skip_while(|l| !l.starts_with("big outputs"))
+        .collect();
+    assert_eq!(left.len(), 2, "{text}");
+    assert!(left[1].starts_with("  Read "), "{text}");
+}
+
+#[test]
+fn the_profile_directory_is_the_home_where_home_is_unset() {
+    let home = tmp();
+    let profile = home.path().display().to_string();
+    let out = replay(&[("USERPROFILE", &profile)], &[]);
+    let want = home.path().join(".claude").join("projects");
+    assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
+}
