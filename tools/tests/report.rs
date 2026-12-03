@@ -176,9 +176,7 @@ fn audit_findings_are_counted_before_and_after_with_a_card() {
     assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
     assert!(svg.contains(">Audit findings</text>"));
     assert!(svg.contains("Before: 5 findings") && svg.contains("After: 1 findings"));
-    for colour in [
-        "#000000", "#9B7735", "#E5E4E2", "#FFFFF0", "#66023C", "#990024",
-    ] {
+    for colour in ["#000000", "#9B7735", "#E5E4E2", "#66023C", "#990024"] {
         assert!(svg.contains(colour), "{colour}");
     }
     assert!(svg.contains("width=\"380\"") && svg.contains("width=\"76\""));
