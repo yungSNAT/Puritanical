@@ -68,6 +68,15 @@ test('Gemini list match needs the extension header, not a substring', () => {
   assert.ok(!ENV.GEMINI_OLD_LISTED.test('\u2713 chisle-extra (1.0.0)\n'));
 });
 
+test('Gemini list match ignores detail lines, and allows colour codes around the mark', () => {
+  // Detail lines hold one name a line, indented, under `MCP servers:` and `Excluded tools:`.
+  assert.ok(!ENV.GEMINI_LISTED.test('\u2713 puritanical-tools (1.0.0)\n MCP servers:\n  puritanical\n'));
+  assert.ok(!ENV.GEMINI_LISTED.test('\u2713 other (1.0.0)\n Excluded tools:\n  puritanical\n'));
+  assert.ok(ENV.GEMINI_LISTED.test('\x1b[32m\u2713\x1b[39m puritanical (4.0.0)\n'));
+  assert.ok(!ENV.GEMINI_OLD_LISTED.test('\u2713 other (1.0.0)\n MCP servers:\n  chisle\n'));
+  assert.ok(ENV.GEMINI_OLD_LISTED.test('\x1b[32m\u2713\x1b[39m chisle (3.0.0)\n'));
+});
+
 // ── 3. non-command hooks survive ─────────────────────────────────────────────
 
 test('validateHookFields keeps non-command hooks and drops malformed ones', () => {
