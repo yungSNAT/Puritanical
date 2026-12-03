@@ -253,7 +253,7 @@ impl Replay<'_> {
     }
 
     /// Counts a big output no hook can shrink: a failed call (Claude Code hands
-    /// it to PostToolUseFailure, whose output can only add context) or a tool
+    /// it to `PostToolUseFailure`, whose output can only add context) or a tool
     /// off the list.
     fn leave(&mut self, name: &str, size: f64, (failed, allowed): (bool, bool), big: bool) {
         if !big {

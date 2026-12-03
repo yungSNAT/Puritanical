@@ -320,6 +320,9 @@ fn rare_shapes_are_counted_and_big_ones_left_alone_are_summed() {
             result("r1", json!("small")),
             result("r1", json!(output(150))),
             result("r1", json!(output(150))),
+            json!({"message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "r1", "is_error": true,
+                 "content": output(150)}]}}),
         ]),
     );
     let out = replay(
@@ -328,7 +331,7 @@ fn rare_shapes_are_counted_and_big_ones_left_alone_are_summed() {
     );
     let text = ok(&out);
     assert!(
-        text.contains("tool_results scanned:        4  (26,788 chars)"),
+        text.contains("tool_results scanned:        5  (40,177 chars)"),
         "{text}"
     );
     let left: Vec<&str> = text
