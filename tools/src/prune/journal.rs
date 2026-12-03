@@ -47,7 +47,9 @@ pub type Copy<'a> = (&'a [u8], bool);
 #[must_use]
 pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
     let target = fs::read_link(path).ok()?;
-    Some(std::os::unix::ffi::OsStringExt::into_vec(target.into_os_string()))
+    Some(std::os::unix::ffi::OsStringExt::into_vec(
+        target.into_os_string(),
+    ))
 }
 
 #[cfg(not(unix))]
@@ -111,7 +113,10 @@ fn step() -> Result<(), String> {
 }
 
 #[cfg(not(test))]
-#[allow(clippy::unnecessary_wraps, reason = "the test build injects crashes here")]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the test build injects crashes here"
+)]
 fn step() -> Result<(), String> {
     Ok(())
 }
@@ -574,7 +579,10 @@ pub fn undo(root: &Path) -> Result<usize, String> {
                 return Err(format!("{rel}: passes through a symbolic link"));
             }
         }
-        if beneath.map_or_else(|| ours(&dir, &e, n, &orig, &path), |_| e.deleted.contains(&n)) {
+        if beneath.map_or_else(
+            || ours(&dir, &e, n, &orig, &path),
+            |_| e.deleted.contains(&n),
+        ) {
             plan.push((n, path, orig));
         } else {
             edited.push(rel.as_str());
@@ -634,9 +642,8 @@ fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
 fn ours(dir: &Path, e: &Entries, n: usize, orig: &Node, path: &Path) -> bool {
     let now = look(path);
     let wrote = |name: String, link: bool| {
-        read_plain(&dir.join("wrote").join(name)).map(|b| {
-            if link { Node::Link(b) } else { Node::File(b) }
-        })
+        read_plain(&dir.join("wrote").join(name))
+            .map(|b| if link { Node::Link(b) } else { Node::File(b) })
     };
     now == *orig
         || wrote(n.to_string(), e.now_links.contains(&n)).as_ref() == Some(&now)

@@ -423,8 +423,7 @@ pub(super) fn tree(file: &Path) -> Result<BTreeSet<PathBuf>, String> {
         let f = f.canonicalize().map_err(|_| unread(&f))?;
         if seen.insert(f.clone()) {
             let text = std::fs::read_to_string(&f).map_err(|_| unread(&f))?;
-            let parsed =
-                syn::parse_file(&items::blank_prelude(&text)).map_err(|_| unread(&f))?;
+            let parsed = syn::parse_file(&items::blank_prelude(&text)).map_err(|_| unread(&f))?;
             scan.dir = dir;
             scan.visit_file(&parsed);
             proc_macro2::extra::invalidate_current_thread_spans();
@@ -487,10 +486,22 @@ mod tests {
     /// is the one it found, with the path as written.
     #[test]
     fn the_cause_named_is_the_one_found() {
-        assert_eq!(why("include!(\"x.rs\");\n"), "an item-level macro call `include!`");
-        assert_eq!(why("#[pm::attr]\nfn f() {}\n"), "the attribute `#[pm::attr]`");
-        assert_eq!(why("#[path = \"x.rs\"]\nmod m;\n"), "a module attributed `#[path]`");
-        assert_eq!(why("fn f() { ::pm::call!(); }\n"), "the macro call `::pm::call!`");
+        assert_eq!(
+            why("include!(\"x.rs\");\n"),
+            "an item-level macro call `include!`"
+        );
+        assert_eq!(
+            why("#[pm::attr]\nfn f() {}\n"),
+            "the attribute `#[pm::attr]`"
+        );
+        assert_eq!(
+            why("#[path = \"x.rs\"]\nmod m;\n"),
+            "a module attributed `#[path]`"
+        );
+        assert_eq!(
+            why("fn f() { ::pm::call!(); }\n"),
+            "the macro call `::pm::call!`"
+        );
         assert_eq!(why("#[derive(Evil)]\nstruct S;\n"), "the derive `Evil`");
         assert_eq!(
             why("fn f() { assert!({ #[x] fn g() {} true }); }\n"),

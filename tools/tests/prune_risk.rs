@@ -523,7 +523,8 @@ fn a_derive_helper_attribute_does_not_make_its_package_risky() {
         format!("#[derive(Default)]\npub enum E {{\n    {attr}\n    A,\n}}\n\nfn dead() {{}}\n")
     };
     let line = "src/lib.rs:7 function `dead`";
-    let tail = "Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n";
+    let tail =
+        "Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n";
     let plain = repo(&[
         ("Cargo.toml", MANIFEST),
         (".gitignore", IGNORE),

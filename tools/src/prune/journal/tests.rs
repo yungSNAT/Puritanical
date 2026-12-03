@@ -37,7 +37,11 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
     for crash_at in 0..500 {
         let d = tempfile::tempdir().expect("temp dir");
         let root = d.path();
-        for (name, text) in [("a.rs", "a before"), ("b.rs", "b after"), ("c.rs", "c made")] {
+        for (name, text) in [
+            ("a.rs", "a before"),
+            ("b.rs", "b after"),
+            ("c.rs", "c made"),
+        ] {
             fs::write(root.join(name), text).expect("write");
         }
         BUDGET.with(|b| b.set(crash_at));
@@ -46,15 +50,17 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
         let at = format!("crash at step {crash_at}: {ran:?}");
 
         // The restart: only what is on disk.
-        let listed = listed(&root.join(DIR))
-            .map(|e| e.files)
-            .unwrap_or_default();
+        let listed = listed(&root.join(DIR)).map(|e| e.files).unwrap_or_default();
         if exists(root) {
             assert!(undo(root).is_ok(), "{at}: undo");
         }
         let read = |n: &str| fs::read_to_string(root.join(n)).ok();
         assert_eq!(read("a.rs").as_deref(), Some("a before"), "{at}");
-        let b = if listed.iter().any(|f| f == "b.rs") { "b before" } else { "b after" };
+        let b = if listed.iter().any(|f| f == "b.rs") {
+            "b before"
+        } else {
+            "b after"
+        };
         assert_eq!(read("b.rs").as_deref(), Some(b), "{at}");
         let c = listed.iter().all(|f| f != "c.rs").then_some("c made");
         assert_eq!(read("c.rs").as_deref(), c, "{at}");

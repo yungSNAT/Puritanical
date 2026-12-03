@@ -266,8 +266,14 @@ fn orig_before(
             git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
         }
         Some(mode @ ("120000" | "160000")) => {
-            let what = if mode == "160000" { "submodule" } else { "symbolic link" };
-            Ok(Err(format!("{path}: a {what} in Git, which prune does not journal")))
+            let what = if mode == "160000" {
+                "submodule"
+            } else {
+                "symbolic link"
+            };
+            Ok(Err(format!(
+                "{path}: a {what} in Git, which prune does not journal"
+            )))
         }
         // Absent, or a folder the check replaced with a file.
         _ => Ok(Ok(None)),

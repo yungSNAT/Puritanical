@@ -85,14 +85,23 @@ fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
     std::fs::create_dir(root.join(journal::DIR).join("wrote/0")).expect("block");
     let changed = [("x".to_string(), false), ("y".to_string(), true)];
     let maps = (&orig, &BTreeMap::new());
-    let err = record_stopped((root, &env, EMPTY_TREE), &mut journal, maps, false, &changed)
-        .expect_err("x cannot be recorded");
+    let err = record_stopped(
+        (root, &env, EMPTY_TREE),
+        &mut journal,
+        maps,
+        false,
+        &changed,
+    )
+    .expect_err("x cannot be recorded");
     assert!(err.starts_with("x: "), "{err}");
     assert!(!err.contains("y: "), "{err}");
     // `y` was recorded as it was before the run and as removed since, so
     // undo puts it back (a stale entry for `x` would have it removed).
     assert_eq!(journal::undo(root), Ok(1));
-    assert_eq!(std::fs::read_to_string(root.join("y")).expect("y"), "keep\n");
+    assert_eq!(
+        std::fs::read_to_string(root.join("y")).expect("y"),
+        "keep\n"
+    );
 }
 
 /// Safety property: when the journal cannot be repaired, the stop message
