@@ -135,8 +135,8 @@ function guardedPrograms(cwd, claudeDir) {
 // Opt-in guard (PURITANICAL_GUARD_DEPS=1): refuse a Bash command that adds a package.
 // Decided from the command text alone; a package is the first word of an argument that is
 // not a flag or path (`cargo add x --features y` also names `y`).
-const ADDS = { npm: 'install i add', pnpm: 'add install i', bun: 'add install i', yarn: 'add', cargo: 'add',
-  uv: 'add', go: 'get', pip: 'install', pip3: 'install' };
+const ADDS = new Map(Object.entries({ npm: 'install i add', pnpm: 'add install i', bun: 'add install i', yarn: 'add', cargo: 'add',
+  uv: 'add', go: 'get', pip: 'install', pip3: 'install' }));
 const NOT_PROJECT = /^(-g|--global|-r|-e|-c|--requirement|--editable|--constraint)$/;
 // Flags whose next word is their value, not a package.
 const TAKES_VALUE = new Set(['--prefix', '--filter', '--omit', '--include', '--registry', '--workspace', '-w', '--cwd', '--dir', '-C',
@@ -149,10 +149,11 @@ function addedPackages(command) {
     const w = seg.trim().split(/\s+/);
     while (/^\w+=/.test(w[0])) w.shift();
     const rest = w.slice(2);
-    if (!(ADDS[w[0]] || '').split(' ').includes(w[1]) || rest.some(a => NOT_PROJECT.test(a))) continue;
-    for (let i = 0; i < rest.length; i++) {
-      if (TAKES_VALUE.has(rest[i])) { i++; continue; }
-      const base = rest[i].replace(/(?!^)[@=<>~^!].*/, '');
+    if (!(ADDS.get(w[0]) || '').split(' ').includes(w[1]) || rest.some(a => NOT_PROJECT.test(a))) continue;
+    let skip = false;
+    for (const a of rest) {
+      if (skip || TAKES_VALUE.has(a)) { skip = !skip; continue; }
+      const base = a.replace(/(?!^)[@=<>~^!].*/, '');
       if (base.replace(/^@/, '').split('/').every(p => /^\w[\w.-]*$/.test(p)) && base.split('/').length < 3) pkgs.push(base);
     }
   }
