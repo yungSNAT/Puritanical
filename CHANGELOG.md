@@ -7,10 +7,6 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
-### Changed
-
-- The input-axis replay is now `puritanical-tools replay [claude|pi] [dir]`, a Rust port of `benchmarks/replay-compress.js` that prints the same report. The unused `benchmarks/replay-commands.js` is removed.
-
 ### Fixed
 
 - `puritanical-tools prune` no longer journals a symbolic link or submodule its check changes as if it were a file. `prune undo` put a deleted link back as a file holding the link's target, and refused a changed submodule as 'edited since'. Prune now reads each path's mode in Git, journals regular files only and names the rest in the stop message, and `undo` leaves them as the check left them.
