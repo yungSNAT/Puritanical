@@ -138,6 +138,10 @@ function guardedPrograms(cwd, claudeDir) {
 const ADDS = { npm: 'install i add', pnpm: 'add install i', bun: 'add install i', yarn: 'add', cargo: 'add',
   uv: 'add', go: 'get', pip: 'install', pip3: 'install' };
 const NOT_PROJECT = /^(-g|--global|-r|-e|-c|--requirement|--editable|--constraint)$/;
+// Flags whose next word is their value, not a package.
+const TAKES_VALUE = new Set(['--prefix', '--filter', '--omit', '--include', '--registry', '--workspace', '-w', '--cwd', '--dir', '-C',
+  '--index-url', '-i', '--extra-index-url', '--python', '--target', '-t', '--manifest-path', '--package', '-p', '--features', '-F',
+  '--git', '--branch', '--tag', '--rev', '--path', '--rename', '--tag-version', '--cache', '--loglevel']);
 
 function addedPackages(command) {
   const pkgs = [];
@@ -146,9 +150,10 @@ function addedPackages(command) {
     while (/^\w+=/.test(w[0])) w.shift();
     const rest = w.slice(2);
     if (!(ADDS[w[0]] || '').split(' ').includes(w[1]) || rest.some(a => NOT_PROJECT.test(a))) continue;
-    for (const a of rest) {
-      const name = a.match(/^(@[\w.-]+\/)?\w[\w.-]*/);
-      if (name) pkgs.push(name[0]);
+    for (let i = 0; i < rest.length; i++) {
+      if (TAKES_VALUE.has(rest[i])) { i++; continue; }
+      const base = rest[i].replace(/(?!^)[@=<>~^!].*/, '');
+      if (base.replace(/^@/, '').split('/').every(p => /^\w[\w.-]*$/.test(p)) && base.split('/').length < 3) pkgs.push(base);
     }
   }
   return pkgs;
@@ -167,6 +172,7 @@ function hook(input) {
   // Loaded before the env checks: it maps old CHISLE_* settings onto PURITANICAL_* (formerly Chisle).
   const { getClaudeDir, readFlag } = require('./puritanical-config');
   const env = process.env;
+  if (process.platform === 'win32') return;
   const command = (payload.tool_input || {}).command;
   const denial = env.PURITANICAL_GUARD_DEPS === '1' && payload.tool_name === 'Bash' && typeof command === 'string'
     ? guardDenial(command, env) : null;
@@ -174,7 +180,7 @@ function hook(input) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial } }));
     return;
   }
-  if (process.platform === 'win32' || env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' ||
+  if (env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' ||
       env.PURITANICAL_COMPRESS_WRAP === '0' || payload.tool_name !== 'Bash') return;
   if (payload.permission_mode !== 'bypassPermissions' && env.PURITANICAL_COMPRESS_WRAP !== '1') return;
   const mode = readFlag(path.join(getClaudeDir(), '.puritanical-active'));

@@ -318,7 +318,7 @@ command that adds a dependency (`npm`, `pnpm`, `yarn` or `bun` add and install, 
 `pip install`, `uv add`, `go get`) and tell the agent to ask you first. A bare `npm install`,
 global installs and `-r`/`-e` installs pass. Allow a package with
 `PURITANICAL_GUARD_DEPS_ALLOW=left-pad,serde`; turn the guard off with `PURITANICAL_GUARD_DEPS=0`.
-It reads the command text only and fails open: if the hook errors, the command runs. Not on Windows.
+It reads the command text only, so a command hidden inside a wrapper (`sudo`, `bash -c`, a subshell) is not inspected. It fails open: if the hook errors, the command runs. Not on Windows.
 
 `PURITANICAL_COMPRESS_TOOLS` replaces the allowlist. OpenCode defaults to `bash`,
 `grep`, `glob`, `webfetch`, `websearch`, and `list`; configure read-only MCP

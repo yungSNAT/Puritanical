@@ -110,6 +110,10 @@ test('guard: names the packages a command adds, and nothing else', () => {
   assert.deepEqual(addedPackages('cd app && CI=1 pnpm add -D @scope/pkg@1.2 vitest'), ['@scope/pkg', 'vitest']);
   assert.deepEqual(addedPackages('cargo add serde; pip install requests==2.0 | tee log'), ['serde', 'requests']);
   assert.deepEqual(addedPackages('yarn add a\nuv add b\ngo get c\nbun i d\npip3 install e'), ['a', 'b', 'c', 'd', 'e']);
+  for (const [c, want] of [['npm install --prefix app', []], ['pnpm install --filter web', []], ['npm install --omit dev', []],
+    ['pip install --index-url https://x pkg', ['pkg']], ['cargo add serde --features derive', ['serde']]]) {
+    assert.deepEqual(addedPackages(c), want, c);
+  }
   for (const c of ['npm install', 'npm ci', 'npm test', 'npm install -g left-pad', 'pip install -r requirements.txt',
     'pip install -e .', 'npm install ./local', 'cargo build', 'echo hi', '']) {
     assert.deepEqual(addedPackages(c), [], c);
@@ -124,7 +128,7 @@ function guardHook(payload, env = {}, raw) {
   return { status: r.status, out: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null };
 }
 
-test('guard hook: off by default, denies a new dependency when opted in, fails open', () => {
+test('guard hook: off by default, denies a new dependency when opted in, fails open', { skip: process.platform === 'win32' }, () => {
   const add = { tool_name: 'Bash', tool_input: { command: 'npm install left-pad' } };
   assert.equal(guardHook(add).out, null, 'off unless PURITANICAL_GUARD_DEPS=1');
   const denied = guardHook(add, { PURITANICAL_GUARD_DEPS: '1' });
