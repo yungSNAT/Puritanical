@@ -52,11 +52,11 @@ fn a_comment_in_a_cfg_or_a_macro_call_among_items_is_not_followed() {
     let lib = d.path().join("lib.rs");
     // A macro call can expand to `mod util;`; a macro definition loads nothing.
     std::fs::write(&lib, "macro_rules! m { () => { mod util; } }\n").expect("lib");
-    assert!(scan::tree(&lib).is_some());
+    assert!(scan::tree(&lib).is_ok());
     std::fs::write(&lib, "macro_rules! m { () => { mod util; } }\nm!();\n").expect("lib");
-    assert!(scan::tree(&lib).is_none());
+    assert!(scan::tree(&lib).is_err());
     std::fs::write(&lib, "mod inner { thread_local! {} }\n").expect("lib");
-    assert!(scan::tree(&lib).is_none());
+    assert!(scan::tree(&lib).is_err());
 }
 
 #[cfg(unix)]

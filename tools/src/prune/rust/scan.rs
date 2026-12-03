@@ -127,11 +127,11 @@ impl TokenPath {
 }
 
 /// Scans `stream` (a macro's arguments) recursively for nested `path!(...)` calls,
-/// failing closed (`*unknown = true`) on `#` attributes or `use`/`extern`/`mod`/`macro_rules`.
+/// failing closed (`*unknown` names why) on `#` attributes or `use`/`extern`/`mod`/`macro_rules`.
 fn collect_token_macros(
     stream: TokenStream,
     calls: &mut Vec<(bool, Vec<String>)>,
-    unknown: &mut bool,
+    unknown: &mut Option<String>,
 ) {
     let mut p = TokenPath::default();
     let mut iter = stream.into_iter().peekable();
@@ -142,13 +142,13 @@ fn collect_token_macros(
                 collect_token_macros(g.stream(), calls, unknown);
             }
             TokenTree::Punct(ch) if ch.as_char() == '#' => {
-                *unknown = true;
+                *unknown = Some("an attribute inside a macro call's arguments".into());
                 return;
             }
             TokenTree::Ident(id) => {
                 let raw = id.to_string();
                 if OPAQUE_KEYWORDS.contains(&raw.as_str()) {
-                    *unknown = true;
+                    *unknown = Some(format!("`{raw}` inside a macro call's arguments"));
                     return;
                 }
                 p.push_ident(raw);
@@ -179,7 +179,8 @@ fn collect_token_macros(
 struct CrateScan {
     dir: PathBuf,
     todo: Vec<(PathBuf, PathBuf)>,
-    unknown: bool,
+    /// Why the crate's expansion cannot be followed, once it is known.
+    unknown: Option<String>,
     ext_glob: bool,
     std_globs: BTreeSet<String>,
     shadowed: BTreeSet<String>,
@@ -196,7 +197,7 @@ impl CrateScan {
         Self {
             dir: dir.to_path_buf(),
             todo: vec![(file.to_path_buf(), dir.to_path_buf())],
-            unknown: false,
+            unknown: None,
             ext_glob: false,
             std_globs: BTreeSet::new(),
             shadowed: BTreeSet::new(),
@@ -313,7 +314,7 @@ impl<'ast> Visit<'ast> for CrateScan {
             let Ok(ps) = a.parse_args_with(
                 syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
             ) else {
-                self.unknown = true;
+                self.unknown = Some("a derive prune cannot read".into());
                 return;
             };
             for d in ps {
@@ -327,15 +328,16 @@ impl<'ast> Visit<'ast> for CrateScan {
         if prelude || items::tool_attr(a) {
             self.attr_macros.push((p.leading_colon.is_some(), segs));
         } else {
-            self.unknown = true;
+            self.unknown = Some(format!("the attribute `#[{}]`", segs.join("::")));
         }
     }
 
     fn visit_item_mod(&mut self, m: &'ast syn::ItemMod) {
         // Any non-plain attribute (`#[path]`, `#[cfg_attr]`, or an attribute
         // macro on an inline or external module) hides what the module expands to.
-        if m.attrs.iter().any(|a| !items::plain_attr(a)) {
-            self.unknown = true;
+        if let Some(a) = m.attrs.iter().find(|a| !items::plain_attr(a)) {
+            let name = path_segs(a.path()).join("::");
+            self.unknown = Some(format!("a module attributed `#[{name}]`"));
             return;
         }
         for a in &m.attrs {
@@ -367,7 +369,8 @@ impl<'ast> Visit<'ast> for CrateScan {
         }
         // Any item-level macro call (`include!`, `thread_local!`, ...) can expand to `mod x;`.
         let Some(ident) = &m.ident else {
-            self.unknown = true;
+            let name = path_segs(&m.mac.path).join("::");
+            self.unknown = Some(format!("an item-level macro call `{name}!`"));
             return;
         };
         let name = ident.unraw().to_string();
@@ -401,34 +404,54 @@ impl<'ast> Visit<'ast> for CrateScan {
     }
 }
 
-/// The files the module tree of the crate rooted at `file` reaches, or `None`
-/// when prune cannot follow the tree or sees a non-standard attribute/macro
-/// call whose expansion it cannot inspect.
-pub(super) fn tree(file: &Path) -> Option<BTreeSet<PathBuf>> {
+/// `::a::b` for a path, as written.
+fn spelt(leading: bool, segs: &[String]) -> String {
+    format!("{}{}", if leading { "::" } else { "" }, segs.join("::"))
+}
+
+/// The files the module tree of the crate rooted at `file` reaches, or why
+/// prune cannot follow the tree or sees a non-standard attribute, derive or
+/// macro call whose expansion it cannot inspect (named, with the path as
+/// written; a glob import is named when it could be shadowing a standard name).
+pub(super) fn tree(file: &Path) -> Result<BTreeSet<PathBuf>, String> {
+    let unread = |f: &Path| format!("a module file prune cannot read or parse: {}", f.display());
     let mut seen = BTreeSet::new();
-    let mut scan = CrateScan::new(file, file.parent()?);
+    let mut scan = CrateScan::new(file, file.parent().ok_or_else(|| unread(file))?);
     while let Some((f, dir)) = scan.todo.pop() {
         // A module file that is not there (behind a cfg for another
         // platform, say) leaves the tree unknown.
-        let f = f.canonicalize().ok()?;
+        let f = f.canonicalize().map_err(|_| unread(&f))?;
         if seen.insert(f.clone()) {
-            let text = std::fs::read_to_string(&f).ok()?;
-            let parsed = syn::parse_file(&items::blank_prelude(&text)).ok()?;
+            let text = std::fs::read_to_string(&f).map_err(|_| unread(&f))?;
+            let parsed =
+                syn::parse_file(&items::blank_prelude(&text)).map_err(|_| unread(&f))?;
             scan.dir = dir;
             scan.visit_file(&parsed);
             proc_macro2::extra::invalidate_current_thread_spans();
-            if scan.unknown {
-                return None;
+            if let Some(why) = scan.unknown {
+                return Err(why);
             }
         }
     }
-    let ok = scan.calls.iter().all(|(l, s)| scan.safe_call(*l, s))
-        && scan.derives.iter().all(|(l, s)| scan.safe_derive(*l, s))
-        && scan
-            .attr_macros
-            .iter()
-            .all(|(l, s)| scan.safe_attr_macro(*l, s));
-    ok.then_some(seen)
+    let glob = if scan.has_ext_glob() {
+        " (a glob import may shadow a standard name)"
+    } else {
+        ""
+    };
+    if let Some((l, s)) = scan.calls.iter().find(|(l, s)| !scan.safe_call(*l, s)) {
+        return Err(format!("the macro call `{}!`{glob}", spelt(*l, s)));
+    }
+    if let Some((l, s)) = scan.derives.iter().find(|(l, s)| !scan.safe_derive(*l, s)) {
+        return Err(format!("the derive `{}`{glob}", spelt(*l, s)));
+    }
+    if let Some((l, s)) = scan
+        .attr_macros
+        .iter()
+        .find(|(l, s)| !scan.safe_attr_macro(*l, s))
+    {
+        return Err(format!("the attribute `#[{}]`{glob}", spelt(*l, s)));
+    }
+    Ok(seen)
 }
 
 #[cfg(test)]
@@ -439,7 +462,54 @@ mod tests {
         let d = tempfile::tempdir().expect("temp dir");
         let lib = d.path().join("lib.rs");
         std::fs::write(&lib, src).expect("lib");
-        tree(&lib).is_some()
+        tree(&lib).is_ok()
+    }
+
+    fn why(src: &str) -> String {
+        let d = tempfile::tempdir().expect("temp dir");
+        let lib = d.path().join("lib.rs");
+        std::fs::write(&lib, src).expect("lib");
+        tree(&lib).expect_err("not followable")
+    }
+
+    /// Safety property: an attribute that is inert (a derive's `#[default]`, a
+    /// crate's `#![feature]`) does not make the package risky, and nothing
+    /// that can hide code does: the same derive with an unknown helper does.
+    #[test]
+    fn inert_attributes_leave_the_tree_followable() {
+        assert!(ok(
+            "#![feature(never_type)]\n#[derive(Default)]\nenum E { #[default] A, B }\n"
+        ));
+        assert!(!ok("#[derive(Default)]\nenum E { #[evil] A, B }\n"));
+    }
+
+    /// Safety property: the cause prune gives for a package it cannot follow
+    /// is the one it found, with the path as written.
+    #[test]
+    fn the_cause_named_is_the_one_found() {
+        assert_eq!(why("include!(\"x.rs\");\n"), "an item-level macro call `include!`");
+        assert_eq!(why("#[pm::attr]\nfn f() {}\n"), "the attribute `#[pm::attr]`");
+        assert_eq!(why("#[path = \"x.rs\"]\nmod m;\n"), "a module attributed `#[path]`");
+        assert_eq!(why("fn f() { ::pm::call!(); }\n"), "the macro call `::pm::call!`");
+        assert_eq!(why("#[derive(Evil)]\nstruct S;\n"), "the derive `Evil`");
+        assert_eq!(
+            why("fn f() { assert!({ #[x] fn g() {} true }); }\n"),
+            "an attribute inside a macro call's arguments"
+        );
+        assert_eq!(
+            why("fn f() { assert!({ use a::b; true }); }\n"),
+            "`use` inside a macro call's arguments"
+        );
+        assert_eq!(
+            why("use evil::*;\nfn f() { println!(); }\n"),
+            "the macro call `println!` (a glob import may shadow a standard name)"
+        );
+        assert_eq!(
+            why("#[derive(Debug, 1)]\nstruct S;\n"),
+            "a derive prune cannot read"
+        );
+        assert!(why("mod gone;\n").starts_with("a module file prune cannot read or parse: "));
+        assert!(why("fn broken(").starts_with("a module file prune cannot read or parse: "));
     }
 
     #[test]

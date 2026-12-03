@@ -83,7 +83,7 @@ fn path_modules_and_include_make_their_package_risky() {
         ),
         ("src/other.rs", "pub fn y() {}\n\npub fn z() {}\n"),
     ]);
-    let why = "(risky: package has a #[path] module, attribute macro or macro call; cut only with --risky)";
+    let why = "(risky: package has a module attributed `#[path]` and an item-level macro call `include!`; cut only with --risky)";
     assert_eq!(
         prune(hidden.path(), &[]).stdout,
         format!(
@@ -512,5 +512,25 @@ fn renamed_dependency_shadowing_std_root_makes_package_risky() {
             && dry.stdout.contains("1 candidate(s), 1 risky."),
         "{}",
         dry.stdout
+    );
+}
+
+/// Safety property: an inert `#[default]` makes no package risky, whilst an
+/// attribute prune cannot read still does, and the reason names it.
+#[test]
+fn a_derive_helper_attribute_does_not_make_its_package_risky() {
+    let lib = |attr: &str| {
+        format!("#[derive(Default)]\npub enum E {{\n    {attr}\n    A,\n}}\n\nfn dead() {{}}\n")
+    };
+    let line = "src/lib.rs:7 function `dead`";
+    let tail = "Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n";
+    let plain = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", lib("#[default]").as_str()),
+    ]);
+    assert_eq!(
+        prune(plain.path(), &[]).stdout,
+        format!("{line}\n1 candidate(s), 0 risky. {tail}")
     );
 }
