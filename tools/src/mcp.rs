@@ -323,8 +323,16 @@ fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> 
     if !opened_inside(root, path, &f).map_err(fail)? {
         return Err(format!("{rel}: outside the working root"));
     }
+    read_capped(f, rel)
+}
+
+/// All of `r` if it is at most `MAX_FILE` bytes. One byte more is read to see
+/// it is longer, and no further.
+fn read_capped(r: impl Read, rel: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(fail)?;
+    r.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{rel}: {e}"))?;
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("{rel}: larger than {MAX_FILE} bytes"));
     }
@@ -393,6 +401,8 @@ fn final_path(f: &std::fs::File) -> std::io::Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
+    use super::MAX_FILE;
+    use std::io::Read;
     use std::path::PathBuf;
 
     /// `work/sub/a.txt` and `outside/a.txt`, canonical, with a different text each.
@@ -405,6 +415,30 @@ mod tests {
         std::fs::write(root.join("sub/a.txt"), "inside").expect("write");
         std::fs::write(outside.join("a.txt"), "secret").expect("write");
         (dir, root, outside)
+    }
+
+    /// An endless reader that fails the test when read past `MAX_FILE + 1` bytes.
+    struct Endless(u64);
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            assert!(self.0 <= MAX_FILE + 1, "read past the cap");
+            buf.fill(b'x');
+            Ok(buf.len())
+        }
+    }
+
+    // The cap reads one byte past `MAX_FILE`, to refuse a longer file, and
+    // never more: a file of exactly `MAX_FILE` bytes is read whole.
+    #[test]
+    fn a_read_stops_one_byte_past_the_cap() {
+        let mut endless = Endless(0);
+        let big = super::read_capped(&mut endless, "big.log");
+        assert_eq!(big, Err(format!("big.log: larger than {MAX_FILE} bytes")));
+        assert_eq!(endless.0, MAX_FILE + 1);
+        let full = super::read_capped(std::io::repeat(b'x').take(MAX_FILE), "full.log");
+        assert_eq!(full.map(|b| b.len() as u64), Ok(MAX_FILE));
     }
 
     // The open file decides, never the name it was opened by: a link swapped

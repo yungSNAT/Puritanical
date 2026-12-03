@@ -327,6 +327,27 @@ fn safety_file_reads_are_capped() {
     assert_eq!(text, format!("big.log: larger than {MAX_FILE} bytes"));
 }
 
+/// The limit is on the message, newline included: one of exactly `MAX_MESSAGE`
+/// bytes is served, ended by a newline or by the end of input.
+#[test]
+fn safety_a_message_at_the_limit_is_served() {
+    let dir = root();
+    let padded = |id: u32, len: usize| {
+        let ping = request(id, "ping", &json!({}));
+        let ping = ping.trim_end();
+        format!("{ping}{}", " ".repeat(len - ping.len()))
+    };
+    let mut newline = padded(5, MAX_MESSAGE - 1).into_bytes();
+    newline.push(b'\n');
+    let at_eof = padded(6, MAX_MESSAGE).into_bytes();
+    assert_eq!((newline.len(), at_eof.len()), (MAX_MESSAGE, MAX_MESSAGE));
+    let mut input = newline;
+    input.extend_from_slice(&at_eof);
+    let r = session(dir.path(), &input);
+    let ids: Vec<_> = r.iter().map(|m| (&m["id"], &m["error"])).collect();
+    assert_eq!(ids, [(&json!(5), &Value::Null), (&json!(6), &Value::Null)]);
+}
+
 #[test]
 fn safety_no_tool_runs_a_command() {
     let dir = root();
