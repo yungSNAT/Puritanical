@@ -18,6 +18,22 @@ fn cfgs_the_builds_cover_are_told_from_the_rest() {
     assert!(uncovered_cfg("cfg!(not (any(test, feature = \"y\")))"));
 }
 
+/// Safety property: a bracket or the word `not` inside a string literal in a
+/// cfg never changes where the predicate ends, so a later `not(feature)` is
+/// still found and the package stays risky.
+#[test]
+fn brackets_in_a_cfg_string_do_not_hide_a_later_not_feature() {
+    assert!(uncovered_cfg(
+        "#[cfg(all(feature = \"a)\", not(feature = \"b\")))]"
+    ));
+    // An escaped quote does not end the string early.
+    assert!(uncovered_cfg(
+        "#[cfg(all(feature = \"a\\\")\", not(feature = \"b\")))]"
+    ));
+    assert!(!uncovered_cfg("#[cfg(all(feature = \"a)\", test))]"));
+    assert!(!uncovered_cfg("#[cfg(feature = \"not(feature)\")]"));
+}
+
 #[test]
 fn a_comment_in_a_cfg_or_a_macro_call_among_items_is_not_followed() {
     // A comment can hide `not` from the scan: prune does not read through one.

@@ -169,6 +169,33 @@ fn group(body: &str, comma: bool) -> &str {
     &body[..end]
 }
 
+/// `text` without its string literals, escapes honoured.
+fn drop_literals(text: &str) -> String {
+    let (mut inside, mut escaped) = (false, false);
+    text.chars()
+        .filter(|&c| match (inside, escaped, c) {
+            (true, true, _) => {
+                escaped = false;
+                false
+            }
+            (true, false, '\\') => {
+                escaped = true;
+                false
+            }
+            (true, false, '"') => {
+                inside = false;
+                false
+            }
+            (true, false, _) => false,
+            (false, _, '"') => {
+                inside = true;
+                false
+            }
+            (false, _, _) => true,
+        })
+        .collect()
+}
+
 /// Whether `text` has a `cfg` prune's 4 builds do not cover: one naming
 /// anything but `test` and features (code built only on another platform or
 /// profile may use an item these builds call dead), or one with `not` around
@@ -182,8 +209,10 @@ fn uncovered_cfg(text: &str) -> bool {
         // A comment before the `(` hides the whole predicate.
         rest.starts_with('/')
             || rest.strip_prefix('(').is_some_and(|body| {
-                // String literals (feature names) dropped; brackets kept.
-                let pred: String = group(body, attr).split('"').step_by(2).collect();
+                // String literals (feature names) go first: a bracket in one
+                // would end the predicate early.
+                let body = drop_literals(body);
+                let pred = group(&body, attr);
                 let other = pred
                     .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .any(|w| !["", "test", "feature", "all", "any", "not"].contains(&w));
