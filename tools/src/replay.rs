@@ -252,6 +252,45 @@ impl Replay<'_> {
         }
     }
 
+    /// Counts a big output no hook can shrink: a failed call (Claude Code hands
+    /// it to PostToolUseFailure, whose output can only add context) or a tool
+    /// off the list.
+    fn leave(&mut self, name: &str, size: f64, (failed, allowed): (bool, bool), big: bool) {
+        if !big {
+            return;
+        }
+        if !failed {
+            self.skip(name, size);
+        } else if allowed {
+            self.totals.failed_big += 1.0;
+            self.totals.failed_big_chars += size;
+        }
+    }
+
+    /// Whether `text` repeats the tool's previous output, which counts as a
+    /// saving; otherwise it becomes the previous output.
+    fn repeats(
+        &mut self,
+        name: &str,
+        text: &[u16],
+        last: Option<&mut HashMap<String, Vec<u16>>>,
+    ) -> bool {
+        let Some(last) = last else { return false };
+        if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0") || text.len() < DEDUP_MIN {
+            return false;
+        }
+        if last.get(name).is_none_or(|previous| previous != text) {
+            last.insert(name.into(), text.to_vec());
+            return false;
+        }
+        let size = text.len() as f64;
+        let marker = duplicate_marker(&units(name), text, false).len() as f64;
+        self.totals.dedup += 1.0;
+        self.totals.dedup_chars += size - marker;
+        self.record(name, size, marker);
+        true
+    }
+
     /// Counts one tool result. `last` holds each tool's previous output when
     /// repeats are to be found.
     fn account(
@@ -272,33 +311,12 @@ impl Replay<'_> {
         }
         let big = text.len() > self.limits.max_chars;
         let allowed = allowed(self.ctx, name, self.pi);
-        // Claude Code hands a failed call to PostToolUseFailure, whose output can
-        // only add context, so no hook can shrink one.
-        if failed {
-            if allowed && big {
-                self.totals.failed_big += 1.0;
-                self.totals.failed_big_chars += size;
-            }
+        if failed || !allowed {
+            self.leave(name, size, (failed, allowed), big);
             return;
         }
-        if !allowed {
-            if big {
-                self.skip(name, size);
-            }
+        if self.repeats(name, &text, last) {
             return;
-        }
-        if let Some(last) = last
-            && self.ctx.var("PURITANICAL_COMPRESS_DEDUP") != Some("0")
-            && text.len() >= DEDUP_MIN
-        {
-            if last.get(name) == Some(&text) {
-                let marker = duplicate_marker(&units(name), &text, false).len() as f64;
-                self.totals.dedup += 1.0;
-                self.totals.dedup_chars += size - marker;
-                self.record(name, size, marker);
-                return;
-            }
-            last.insert(name.into(), text.clone());
         }
         let Some(output) = self.transform(&text, command) else {
             return;
