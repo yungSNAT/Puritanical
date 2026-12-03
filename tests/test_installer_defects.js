@@ -86,6 +86,57 @@ test('removeHooks removes only our hook objects from a shared entry', () => {
   assert.deepEqual(s.hooks.SessionStart, [{ matcher: 'startup', hooks: [theirs, prompt] }]);
 });
 
+const LOOKALIKES = [
+  'node C:/Users/me/puritanical-notes/hook.js',
+  'node C:/Users/me/Code/puritanical-tools/hooks/log.js',
+  'node C:\\Users\\me\\puritanical-notes\\hook.js',
+  'node /home/me/chisle-notes/hook.js',
+  'node /home/me/puritanical-hook.txt',
+];
+
+test('removeHooks removes a hook that runs one of our hook files, quoted or not', () => {
+  const ours = [
+    '"C:\\Program Files\\nodejs\\node.exe" "C:\\Users\\me\\.claude\\puritanical-hooks\\puritanical-activate.js"',
+    'node /home/me/.claude/puritanical-hooks/puritanical-mode-tracker.js',
+    "bash '/home/me/.claude/puritanical-hooks/puritanical-run.js' --x",
+    'bash /home/me/.claude/puritanical-hooks/puritanical-statusline.sh',
+    'pwsh -File C:\\x\\puritanical-hooks\\puritanical-statusline.ps1',
+  ];
+  const s = { hooks: { PostToolUse: ours.map(command => ({ hooks: [{ type: 'command', command }] })) } };
+  assert.equal(S.removeHooks(s, 'puritanical-'), ours.length);
+  assert.equal(s.hooks, undefined);
+  const old = { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node /home/me/chisle-hooks/chisle-activate.js' }] }] } };
+  assert.equal(S.removeHooks(old, 'chisle-'), 1);
+});
+
+test('removeHooks keeps a hook whose path only holds puritanical- or chisle-', () => {
+  const hooks = LOOKALIKES.map(command => ({ type: 'command', command }));
+  const s = { hooks: { SessionStart: [{ hooks: [...hooks] }] } };
+  assert.equal(S.removeHooks(s, 'puritanical-') + S.removeHooks(s, 'chisle-'), 0);
+  assert.deepEqual(s.hooks.SessionStart, [{ hooks }]);
+});
+
+test('install then uninstall leaves a user\'s lookalike hooks as they were', () => {
+  const cfg = path.resolve('cfg');
+  const home = path.resolve('home');
+  const empty = path.resolve('empty-bin');
+  makeDir(cfg); makeDir(home); makeDir(empty);
+  const user = {
+    hooks: {
+      SessionStart: [{ hooks: [{ type: 'command', command: LOOKALIKES[0] }] }],
+      PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: LOOKALIKES[1], timeout: 5 }] }],
+    },
+  };
+  writeText(under(cfg, 'settings.json'), JSON.stringify(user, null, 2));
+  const env = { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home, PATH: empty };
+  const on = runCLI(['--only', 'claude', '--config-dir', cfg], env);
+  assert.equal(on.status, 0, on.out);
+  assert.notDeepEqual(JSON.parse(readText(under(cfg, 'settings.json'))), user);
+  const off = runCLI(['--uninstall', '--only', 'claude', '--config-dir', cfg], env);
+  assert.equal(off.status, 0, off.out);
+  assert.deepEqual(JSON.parse(readText(under(cfg, 'settings.json'))), user);
+});
+
 test('removeHooks drops an entry once none of its hooks remain', () => {
   const s = { hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'node /x/puritanical-a.js' }] }] } };
   assert.equal(S.removeHooks(s, 'puritanical-'), 1);

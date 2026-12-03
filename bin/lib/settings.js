@@ -197,9 +197,14 @@ function addCommandHook(settings, event, opts) {
 }
 
 // ── removeHooks (uninstall) ────────────────────────────────────────────────
-function isOurs(h, marker) { return !!h && typeof h.command === 'string' && h.command.includes(marker); }
+// A hook is ours when its command runs a hook file the installer writes, named
+// <marker><name>.js|sh|ps1; a folder or other file that merely holds the marker,
+// such as ~/puritanical-notes/hook.js, is the user's.
+function isOurs(h, marker) {
+  return !!h && typeof h.command === 'string' && new RegExp(`[\\\\/]${marker}[\\w-]+\\.(?:js|sh|ps1)(?=["'\\s]|$)`).test(h.command);
+}
 
-// Takes out only the hook objects whose command holds the marker; an entry
+// Takes out only the hook objects that run one of our hook files; an entry
 // keeps the user's other hooks, and goes once it has none.
 function removeHooks(settings, marker) {
   if (!settings || !settings.hooks) return 0;
