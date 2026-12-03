@@ -322,12 +322,14 @@ refused. A bare `npm install`, a global install and a `--dry-run` pass. Allow a 
 It keeps refusing after 'stop puritanical'.
 
 It is a heuristic that reads the command text, so it fails open: if the hook errors, the command runs.
-These are not inspected: a heredoc, `$(...)`, a subshell, a group, a comment, a background job (`&`),
-a command after a pipe, a wrapper (`sudo`, `bash -c`, `env`, `time`, `python -m pip`), a tool that is
-not the first word after plain `VAR=value` prefixes, a flag before the subcommand (`pnpm --filter web add`),
-a package given as a URL, git source, variable or continued line, and the names inside a requirements
-file (`pip install -r`). A flag whose value is not in the guard's list is read wrongly when written
-`--flag value` (the value is taken as a package); `--flag=value` is always safe. Not on Windows.
+A command line that contains any of these is not inspected at all, for every command on it: a heredoc
+or here-string, `$(...)` or backticks, a subshell, any unquoted brace, a comment, a background job
+(`&`), `|&` or an unclosed quote. These hide only themselves: a command after a pipe, a wrapper
+(`sudo`, `bash -c`, `env`, `time`, `python -m pip`), a tool that is not the first word after
+`VAR=value` prefixes, a flag before the subcommand (`pnpm --filter web add`), a package given as a
+URL, git source or variable, and the names inside a requirements file (`pip install -r`). A flag whose
+value is not in the guard's list is read wrongly when written `--flag value` (the value is taken as a
+package); `--flag=value` is always safe. Not on Windows.
 
 `PURITANICAL_COMPRESS_TOOLS` replaces the allowlist. OpenCode defaults to `bash`,
 `grep`, `glob`, `webfetch`, `websearch`, and `list`; configure read-only MCP

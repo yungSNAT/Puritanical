@@ -148,6 +148,20 @@ test('guard: names the packages a command adds, and nothing else', () => {
     ['bun install --backend hardlink', []], ['pip install --no-cache-dir --root-user-action ignore .', []],
     ['pip install --timeout 60 .', []], ['pip install --progress-bar off .', []], ['pip install --find-links wheels .', []],
     ['pip install -f wheels .', []], ['pnpm install --reporter=append-only', []],
+    // a quoted value with a space is one word
+    ['npm install --prefix "my app"', []], ['npm install --prefix="my app"', []], ['pip install -r "requirements dev.txt"', []],
+    ['pip install -e "/Users/me/My Project"', []], ['FOO="a b" npm install left-pad', ['left-pad']],
+    [`uv add "requests>=2; python_version < '3.12'"`, ['requests']],
+    // -f is a switch for npm and bun, a value flag for pip
+    ['npm install -f left-pad', ['left-pad']], ['npm i -f left-pad', ['left-pad']], ['bun add -f left-pad', ['left-pad']],
+    ['npm install -f', []],
+    // a line with any of these is not inspected at all, for every command on it
+    ['npm install left-pad # needed', []], ['cd $(git rev-parse --show-toplevel) && npm install left-pad', []],
+    ['echo `date` ; npm install left-pad', []], ['npm install @types/{node,react}', []], ['npm install left-pad |& tee log', []],
+    ['npm install left-pad <<< x', []], ['npm install "left-pad', []], ['npm install left-pad && (cd docs; ls)', []],
+    ['npm install left-pad; sleep 1 &', []],
+    // a continued line is inspected
+    ['npm install \\\nleft-pad', ['left-pad']],
     // nothing added
     ['npm install', []], ['npm ci', []], ['npm test', []], ['npm install ./local', []], ['cargo build', []], ['echo hi', []], ['', []],
   ];

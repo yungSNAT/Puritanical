@@ -144,12 +144,26 @@ const TAKES_VALUE = new Set(['--prefix', '--filter', '--omit', '--include', '--r
   '-r', '-e', '-c', '--requirement', '--editable', '--constraint', '-f', '--find-links', '--group', '--reporter', '--cpu', '--os',
   '--install-strategy', '--depth', '--otp', '--backend', '--root-user-action', '--timeout', '--progress-bar']);
 // Where a short flag above is a switch instead.
-const SWITCH = new Map(Object.entries({ pnpm: ['-w', '-r'], go: ['-t'], yarn: ['-C'], uv: ['--editable'] }));
+const SWITCH = new Map(Object.entries({ pnpm: ['-w', '-r'], go: ['-t'], yarn: ['-C'], uv: ['--editable'], npm: ['-f'], bun: ['-f'] }));
 
-function addedPackages(command) {
+// Whitespace-separated words with each quoted run kept whole and its quotes removed.
+function words(text) {
+  const out = [];
+  let word = '';
+  let quote = '';
+  for (const c of text) {
+    if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
+    else if (!quote && /\s/.test(c)) { if (word) out.push(word); word = ''; } else word += c;
+  }
+  if (word) out.push(word);
+  return out;
+}
+
+function addedPackages(text) {
+  const command = text.replace(/\\\n/g, ' ');
   const pkgs = [];
   for (const [start, end] of segments(command) || []) {
-    const w = command.slice(start, end).split('|')[0].trim().split(/\s+/);
+    const w = words(command.slice(start, end).split('|')[0]);
     while (/^\w+=/.test(w[0])) w.shift();
     const rest = w.slice(2);
     if (!ADDS.test(`${w[0]} ${w[1]}`) || rest.some(a => EXEMPT.test(a))) continue;
@@ -158,7 +172,7 @@ function addedPackages(command) {
       if (skip) { skip = false; continue; }
       if (/^(\d*|&)[<>]/.test(a)) { skip = /[<>]$/.test(a); continue; }
       if (TAKES_VALUE.has(a) && !(SWITCH.get(w[0]) || []).includes(a)) { skip = true; continue; }
-      const base = a.replace(/^['"]|['"]$/g, '').replace(/(?!^)[@=<>~^![].*/, '');
+      const base = a.replace(/(?!^)[@=<>~^![].*/, '');
       if (base.replace(/^@/, '').split('/').every(p => /^\w[\w.-]*$/.test(p))) pkgs.push(base);
     }
   }
