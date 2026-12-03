@@ -308,10 +308,18 @@ fn file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
             return Err(format!("{rel}: symbolic links are not followed"));
         }
     }
-    // With no link on the way, this cannot leave the root; kept as a backstop.
-    let path = path.canonicalize().ok().filter(|p| p.starts_with(root));
-    let path = path.ok_or_else(|| format!("{rel}: outside the working root"))?;
-    read_checked(root, &path, rel)
+    read_checked(root, &confined(root, &path, rel)?, rel)
+}
+
+/// `path` resolved, if it lies inside `root`. With no link on the way it
+/// always does; this is a backstop.
+fn confined(root: &Path, path: &Path, rel: &str) -> Result<PathBuf, String> {
+    let path = path.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
+    if path.starts_with(root) {
+        Ok(path)
+    } else {
+        Err(format!("{rel}: outside the working root"))
+    }
 }
 
 /// Reads `path`, which `file` found inside `root`, refusing the bytes unless
@@ -439,6 +447,23 @@ mod tests {
         assert_eq!(endless.0, MAX_FILE + 1);
         let full = super::read_capped(std::io::repeat(b'x').take(MAX_FILE), "full.log");
         assert_eq!(full.map(|b| b.len() as u64), Ok(MAX_FILE));
+    }
+
+    // A path that will not resolve says so; only a path that resolves
+    // elsewhere is outside the root.
+    #[test]
+    fn a_path_that_will_not_resolve_is_not_called_outside_the_root() {
+        let (_dir, root, outside) = tree();
+        let gone = super::confined(&root, &root.join("gone.txt"), "gone.txt");
+        let msg = gone.expect_err("missing");
+        assert!(
+            msg.starts_with("gone.txt: ") && !msg.contains("outside"),
+            "{msg}"
+        );
+        let elsewhere = super::confined(&root, &outside.join("a.txt"), "a.txt");
+        assert_eq!(elsewhere, Err("a.txt: outside the working root".to_owned()));
+        let inside = super::confined(&root, &root.join("sub/a.txt"), "a.txt");
+        assert_eq!(inside, Ok(root.join("sub/a.txt")));
     }
 
     // The open file decides, never the name it was opened by: a link swapped

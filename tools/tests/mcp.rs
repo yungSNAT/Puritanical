@@ -265,6 +265,56 @@ fn safety_no_path_outside_the_working_root() {
     }
 }
 
+/// Links out of and inside `inner` (junctions on Windows), at its top and one
+/// folder down in `sub`: each step of a path is looked at. Returns the paths
+/// through them.
+#[cfg(unix)]
+fn make_links(inner: &Path, outer: &Path) -> Vec<&'static str> {
+    let sub = inner.join("sub");
+    let link = |target: &Path, name: &str| {
+        std::os::unix::fs::symlink(target, inner.join(name)).expect("symlink");
+    };
+    link(&outer.join("secret.txt"), "out.txt");
+    link(&sub.join("a.txt"), "in.txt");
+    link(Path::new("/puritanical-mcp-missing/a.txt"), "gone.txt");
+    link(outer, "outdir");
+    link(&sub, "indir");
+    link(&outer.join("secret.txt"), "sub/out.txt");
+    link(&sub.join("a.txt"), "sub/in.txt");
+    link(outer, "sub/outdir");
+    vec![
+        "out.txt",
+        "in.txt",
+        "gone.txt",
+        "outdir/secret.txt",
+        "indir/a.txt",
+        "sub/out.txt",
+        "sub/in.txt",
+        "sub/outdir/secret.txt",
+    ]
+}
+
+#[cfg(windows)]
+fn make_links(inner: &Path, outer: &Path) -> Vec<&'static str> {
+    let junction = |target: &Path, name: &str| {
+        let made = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(inner.join(name))
+            .arg(target)
+            .output()
+            .expect("mklink");
+        assert!(made.status.success(), "{made:?}");
+    };
+    junction(outer, "outdir");
+    junction(&inner.join("sub"), "indir");
+    junction(outer, r"sub\outdir");
+    vec![
+        r"outdir\secret.txt",
+        r"indir\a.txt",
+        r"sub\outdir\secret.txt",
+    ]
+}
+
 /// A symbolic link or junction is refused before it is followed, wherever it
 /// points: following one that names a UNC path would contact that host.
 #[test]
@@ -277,39 +327,7 @@ fn safety_links_are_refused_before_they_are_followed() {
     std::fs::write(outer.path().join("secret.txt"), "src/a.rs:1  [code]  x\n").expect("write");
     let (text, err) = call(&inner, "audit_findings", &json!({"path": "sub/a.txt"}));
     assert!(!err, "{text}");
-    #[cfg(unix)]
-    let paths = {
-        let link = |target: &Path, name: &str| {
-            std::os::unix::fs::symlink(target, inner.join(name)).expect("symlink");
-        };
-        link(&outer.path().join("secret.txt"), "out.txt");
-        link(&sub.join("a.txt"), "in.txt");
-        link(Path::new("/puritanical-mcp-missing/a.txt"), "gone.txt");
-        link(outer.path(), "outdir");
-        link(&sub, "indir");
-        [
-            "out.txt",
-            "in.txt",
-            "gone.txt",
-            "outdir/secret.txt",
-            "indir/a.txt",
-        ]
-    };
-    #[cfg(windows)]
-    let paths = {
-        let junction = |target: &Path, name: &str| {
-            let made = Command::new("cmd")
-                .args(["/C", "mklink", "/J"])
-                .arg(inner.join(name))
-                .arg(target)
-                .output()
-                .expect("mklink");
-            assert!(made.status.success(), "{made:?}");
-        };
-        junction(outer.path(), "outdir");
-        junction(&sub, "indir");
-        [r"outdir\secret.txt", r"indir\a.txt"]
-    };
+    let paths = make_links(&inner, outer.path());
     for path in paths {
         let (text, err) = call(&inner, "audit_findings", &json!({"path": path}));
         assert!(err);
