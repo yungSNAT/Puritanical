@@ -144,15 +144,16 @@ const TAKES_VALUE = new Set(['--prefix', '--filter', '--omit', '--include', '--r
   '-r', '-e', '-c', '--requirement', '--editable', '--constraint', '-f', '--find-links', '--group', '--reporter', '--cpu', '--os',
   '--install-strategy', '--depth', '--otp', '--backend', '--root-user-action', '--timeout', '--progress-bar']);
 // Where a short flag above is a switch instead.
-const SWITCH = new Map(Object.entries({ pnpm: ['-w', '-r'], go: ['-t'], yarn: ['-C'], uv: ['--editable'], npm: ['-f'], bun: ['-f'] }));
+const SWITCH = new Map(Object.entries({ pnpm: ['-w', '-r'], go: ['-t'], yarn: ['-C'], uv: ['--editable'], npm: ['-f', '-p'], bun: ['-f', '-p'] }));
 
 // Whitespace-separated words with each quoted run kept whole and its quotes removed.
 function words(text) {
   const out = [];
   let word = '';
   let quote = '';
+  let esc = false;
   for (const c of text) {
-    if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
+    if (esc || (c === '\\' && quote !== "'")) { if (esc) word += c; esc = !esc; } else if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
     else if (!quote && /\s/.test(c)) { if (word) out.push(word); word = ''; } else word += c;
   }
   if (word) out.push(word);

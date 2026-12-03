@@ -161,7 +161,13 @@ test('guard: names the packages a command adds, and nothing else', () => {
     ['npm install left-pad <<< x', []], ['npm install "left-pad', []], ['npm install left-pad && (cd docs; ls)', []],
     ['npm install left-pad; sleep 1 &', []],
     // a continued line is inspected
-    ['npm install \\\nleft-pad', ['left-pad']],
+    ['npm install \\\nleft-pad', ['left-pad']], ['npm \\\ninstall left-pad', ['left-pad']],
+    // a backslash escapes a quote or a space
+    ["npm install it\\'s left-pad", ['left-pad']], ['npm install --prefix=my\\ app', []], ['npm install --prefix my\\ app', []],
+    ['pip install -r my\\ reqs.txt', []], ['npm install --prefix "a \\"b\\" c"', []],
+    // -p is --save-prod or --production for npm and bun, a value flag for cargo and uv
+    ['npm install -p left-pad', ['left-pad']], ['bun add -p left-pad', ['left-pad']], ['npm install -p', []],
+    ['cargo add -p crate serde', ['serde']], ['uv add -p 3.12 requests', ['requests']],
     // nothing added
     ['npm install', []], ['npm ci', []], ['npm test', []], ['npm install ./local', []], ['cargo build', []], ['echo hi', []], ['', []],
   ];
