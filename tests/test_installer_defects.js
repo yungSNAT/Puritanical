@@ -91,3 +91,18 @@ test('removeHooks drops an entry once none of its hooks remain', () => {
   assert.equal(S.removeHooks(s, 'puritanical-'), 1);
   assert.equal(s.hooks, undefined);
 });
+
+// ── 4. an invalid settings.json stops the install before any file is written ─
+
+test('Claude hook install writes nothing when settings.json is invalid', () => {
+  const cfg = path.resolve('cfg');
+  const home = path.resolve('home');
+  const empty = path.resolve('empty-bin');
+  makeDir(cfg); makeDir(home); makeDir(empty);
+  writeText(under(cfg, 'settings.json'), '{ not json');
+  const r = runCLI(['--only', 'claude', '--config-dir', cfg],
+    { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home, PATH: empty });
+  assert.match(r.out, /unparseable/);
+  assert.equal(exists(under(cfg, 'puritanical-hooks')), false);
+  assert.equal(readText(under(cfg, 'settings.json')), '{ not json');
+});
