@@ -88,7 +88,7 @@ pub fn len(s: &str) -> usize {
 }
 
 /// The UTF-16 code units JavaScript holds for `s`: a stand-in is its one lone surrogate.
-fn units(s: &str) -> impl Iterator<Item = u16> + '_ {
+pub fn units(s: &str) -> impl Iterator<Item = u16> + '_ {
     s.chars().flat_map(|c| {
         let mut buf = [0; 2];
         let n = match lone(c) {

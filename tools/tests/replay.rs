@@ -80,7 +80,13 @@ fn matches_what_the_script_printed() {
         let args: Vec<String> = args
             .iter()
             .enumerate()
-            .map(|(i, a)| if i + 1 == args.len() { root(a) } else { (*a).into() })
+            .map(|(i, a)| {
+                if i + 1 == args.len() {
+                    root(a)
+                } else {
+                    (*a).into()
+                }
+            })
             .collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = replay(env, &args);
@@ -137,7 +143,11 @@ fn pi_replay_reads_tool_results_and_reports_marginal_savings() {
         .nth(1)
         .and_then(|t| t.split("\n\nbig outputs NOT touched").next())
         .expect("breakdown");
-    assert!(breakdown.lines().all(|l| l.trim_start().starts_with("bash")));
+    assert!(
+        breakdown
+            .lines()
+            .all(|l| l.trim_start().starts_with("bash"))
+    );
     assert!(text.contains("  read                 "));
     assert!(!text.contains("saved:                       0 chars"));
 }
@@ -146,13 +156,22 @@ fn pi_replay_reads_tool_results_and_reports_marginal_savings() {
 fn claude_replay_never_counts_a_failed_call_as_compressible() {
     use serde_json::json;
     let dir = tmp();
-    let used = |id| json!({"message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}});
-    let result = |id, error| json!({"message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": output(500)}]}});
+    let used = |id| {
+        json!({"message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}})
+    };
+    let result = |id, error| {
+        json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": output(500)}]}})
+    };
     write(
         &dir.path().join("session.jsonl"),
-        &jsonl(&[used("ok"), result("ok", false), used("bad"), result("bad", true)]),
+        &jsonl(&[
+            used("ok"),
+            result("ok", false),
+            used("bad"),
+            result("bad", true),
+        ]),
     );
     let out = replay(&[], &["claude", &dir.path().display().to_string()]);
     let text = ok(&out);
@@ -165,10 +184,14 @@ fn claude_replay_never_counts_a_failed_call_as_compressible() {
 fn claude_replay_reports_per_tool_savings_with_dedup() {
     use serde_json::json;
     let dir = tmp();
-    let used = |id, name| json!({"message": {"role": "assistant", "content": [
-        {"type": "tool_use", "id": id, "name": name, "input": {}}]}});
-    let result = |id| json!({"message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": output(500)}]}});
+    let used = |id, name| {
+        json!({"message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": id, "name": name, "input": {}}]}})
+    };
+    let result = |id| {
+        json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": output(500)}]}})
+    };
     write(
         &dir.path().join("session.jsonl"),
         &jsonl(&[
@@ -216,9 +239,15 @@ fn default_roots_follow_the_harness_environment() {
         ]),
     );
     let home_s = h.display().to_string();
-    let base = [("HOME", home_s.as_str()), ("PURITANICAL_COMPRESS_MAX_CHARS", "8000")];
+    let base = [
+        ("HOME", home_s.as_str()),
+        ("PURITANICAL_COMPRESS_MAX_CHARS", "8000"),
+    ];
     let agent_s = agent.display().to_string();
-    let via_dir = replay(&[base[0], base[1], ("PI_CODING_AGENT_DIR", &agent_s)], &["pi"]);
+    let via_dir = replay(
+        &[base[0], base[1], ("PI_CODING_AGENT_DIR", &agent_s)],
+        &["pi"],
+    );
     let text = ok(&via_dir);
     assert!(text.contains(&format!("transcript root: {}", sessions.display())));
     assert!(text.contains("tool_results scanned:        1 "));
@@ -236,16 +265,25 @@ fn default_roots_follow_the_harness_environment() {
         "{:.1}",
         100.0 * saved as f64 / (tool_text.len() + ancillary) as f64
     );
-    assert!(text.contains(&format!("{percent}% of all session content")), "{text}");
+    assert!(
+        text.contains(&format!("{percent}% of all session content")),
+        "{text}"
+    );
 
     let direct = h.join("direct").display().to_string();
-    let out = replay(&[base[0], ("PI_CODING_AGENT_SESSION_DIR", &direct)], &["pi"]);
+    let out = replay(
+        &[base[0], ("PI_CODING_AGENT_SESSION_DIR", &direct)],
+        &["pi"],
+    );
     assert!(ok(&out).contains(&format!("transcript root: {direct}")));
     let out = replay(&[base[0]], &["pi"]);
     let want = h.join(".pi").join("agent").join("sessions");
     assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
     let out = replay(&[base[0], ("CLAUDE_CONFIG_DIR", &agent_s)], &[]);
-    assert!(ok(&out).contains(&format!("transcript root: {}", agent.join("projects").display())));
+    assert!(ok(&out).contains(&format!(
+        "transcript root: {}",
+        agent.join("projects").display()
+    )));
     let out = replay(&[base[0]], &["claude"]);
     let want = h.join(".claude").join("projects");
     assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));

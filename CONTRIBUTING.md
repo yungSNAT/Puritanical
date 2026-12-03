@@ -49,7 +49,7 @@ Numbers in README/docs come from committed raw data. Nothing lands without recei
 bash benchmarks/run-live.sh [model] [fresh-raw-dir]             # Claude live run
 HARNESS=pi bash benchmarks/run-live.sh [model] [fresh-raw-dir]  # Pi live run
 RAW_DIR=<dir> cargo run --quiet --locked --manifest-path tools/Cargo.toml -- aggregate   # tables
-node benchmarks/replay-compress.js [claude|pi] [session-dir]     # input replay
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay [claude|pi] [session-dir]   # input replay
 ```
 
 ## PR checklist
