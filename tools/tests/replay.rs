@@ -9,7 +9,7 @@ mod support;
 use puritanical_tools::Out;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use support::{cmd, ok, repo, write};
 
 fn fixtures() -> PathBuf {
@@ -33,66 +33,67 @@ fn root(sub: &str) -> String {
     fixtures().join("replay").join(sub).display().to_string()
 }
 
+/// A golden's name, its arguments (the last a fixture directory) and its environment.
+type Case = (
+    &'static str,
+    &'static [&'static str],
+    &'static [(&'static str, &'static str)],
+);
+
+const LIMITS: &[(&str, &str)] = &[
+    ("PURITANICAL_COMPRESS_MAX_CHARS", "4000"),
+    ("PURITANICAL_COMPRESS_HEAD_LINES", "10"),
+    ("PURITANICAL_COMPRESS_TAIL_LINES", "5"),
+];
+const BAD_LIMITS: &[(&str, &str)] = &[
+    ("PURITANICAL_COMPRESS_MAX_CHARS", "abc"),
+    ("PURITANICAL_COMPRESS_HEAD_LINES", "-5"),
+    ("PURITANICAL_COMPRESS_TAIL_LINES", "7x"),
+];
+const NO_FILTERS: &[(&str, &str)] = &[
+    ("PURITANICAL_COMPRESS_SCRUB", "0"),
+    ("PURITANICAL_COMPRESS_FILTERS", "0"),
+];
+const CASES: [Case; 10] = [
+    ("claude-default", &["claude", "claude"], &[]),
+    ("claude-implicit", &["claude"], &[]),
+    ("claude-limits", &["claude", "claude"], LIMITS),
+    ("claude-bad-limits", &["claude", "claude"], BAD_LIMITS),
+    (
+        "claude-tools",
+        &["claude", "claude"],
+        &[("PURITANICAL_COMPRESS_TOOLS", " Bash, Read ,Grep")],
+    ),
+    (
+        "claude-nodedup",
+        &["claude", "claude"],
+        &[("PURITANICAL_COMPRESS_DEDUP", "0")],
+    ),
+    ("claude-plain", &["claude", "claude"], NO_FILTERS),
+    ("pi-default", &["pi", "pi"], &[]),
+    (
+        "pi-tools",
+        &["pi", "pi"],
+        &[("PURITANICAL_COMPRESS_TOOLS", "bash,Find")],
+    ),
+    ("missing-root", &["pi", "missing"], &[]),
+];
+
 #[test]
 fn matches_what_the_script_printed() {
-    let limits = [
-        ("PURITANICAL_COMPRESS_MAX_CHARS", "4000"),
-        ("PURITANICAL_COMPRESS_HEAD_LINES", "10"),
-        ("PURITANICAL_COMPRESS_TAIL_LINES", "5"),
-    ];
-    let bad = [
-        ("PURITANICAL_COMPRESS_MAX_CHARS", "abc"),
-        ("PURITANICAL_COMPRESS_HEAD_LINES", "-5"),
-        ("PURITANICAL_COMPRESS_TAIL_LINES", "7x"),
-    ];
-    let cases: [(&str, &[&str], &[(&str, &str)]); 10] = [
-        ("claude-default", &["claude", "claude"], &[]),
-        ("claude-implicit", &["claude"], &[]),
-        ("claude-limits", &["claude", "claude"], &limits),
-        ("claude-bad-limits", &["claude", "claude"], &bad),
-        (
-            "claude-tools",
-            &["claude", "claude"],
-            &[("PURITANICAL_COMPRESS_TOOLS", " Bash, Read ,Grep")],
-        ),
-        (
-            "claude-nodedup",
-            &["claude", "claude"],
-            &[("PURITANICAL_COMPRESS_DEDUP", "0")],
-        ),
-        (
-            "claude-plain",
-            &["claude", "claude"],
-            &[
-                ("PURITANICAL_COMPRESS_SCRUB", "0"),
-                ("PURITANICAL_COMPRESS_FILTERS", "0"),
-            ],
-        ),
-        ("pi-default", &["pi", "pi"], &[]),
-        (
-            "pi-tools",
-            &["pi", "pi"],
-            &[("PURITANICAL_COMPRESS_TOOLS", "bash,Find")],
-        ),
-        ("missing-root", &["pi", "missing"], &[]),
-    ];
-    for (name, args, env) in cases {
-        let args: Vec<String> = args
-            .iter()
-            .enumerate()
-            .map(|(i, a)| {
-                if i + 1 == args.len() {
-                    root(a)
-                } else {
-                    (*a).into()
-                }
-            })
-            .collect();
+    for (name, args, env) in CASES {
+        let (last, lead) = args.split_last().expect("a root");
+        let mut args: Vec<String> = lead.iter().map(|a| (*a).to_string()).collect();
+        args.push(root(last));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = replay(env, &args);
         let want = fs::read_to_string(fixtures().join(format!("replay-golden/{name}.txt")))
             .expect("golden")
-            .replace("\r\n", "\n");
+            .replace(
+                "
+", "
+",
+            );
         assert_eq!(portable(ok(&out)), want, "{name}");
     }
 }
@@ -213,15 +214,12 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
     assert!(text.contains("  Grep                 1 outputs  "));
 }
 
-#[test]
-fn default_roots_follow_the_harness_environment() {
+/// A Pi session of every persisted content shape, under `<home>/agent/sessions`.
+fn pi_home(home: &Path, tool_text: &str) {
     use serde_json::json;
-    let home = tmp();
-    let h = home.path();
-    let (agent, sessions) = (h.join("agent"), h.join("agent/sessions"));
-    let tool_text = output(500);
+    let message = |m: serde_json::Value| json!({"type": "message", "message": m});
     write(
-        &sessions.join("session.jsonl"),
+        &home.join("agent").join("sessions").join("session.jsonl"),
         &jsonl(&[
             json!({"type": "custom_message", "content": "abc"}),
             json!({"type": "custom_message", "content": {"ignored": true}}),
@@ -230,25 +228,25 @@ fn default_roots_follow_the_harness_environment() {
                 {"type": "image", "data": "ignored"}]}),
             json!({"type": "compaction", "summary": "sum"}),
             json!({"type": "branch_summary", "summary": 123}),
-            json!({"type": "message", "message": {"role": "user", "content": "hello"}}),
-            json!({"type": "message", "message": {"role": "user", "content": {"ignored": true}}}),
-            json!({"type": "message", "message": {"role": "assistant", "content": [
-                {"type": "text", "text": "xy"}, {"type": "text"}, {"type": "image", "data": "ignored"}]}}),
-            json!({"type": "message", "message": {"role": "toolResult", "toolName": "bash",
-                "content": [{"type": "text", "text": tool_text}]}}),
+            message(json!({"role": "user", "content": "hello"})),
+            message(json!({"role": "user", "content": {"ignored": true}})),
+            message(json!({"role": "assistant", "content": [
+                {"type": "text", "text": "xy"}, {"type": "text"}, {"type": "image", "data": "ignored"}]})),
+            message(json!({"role": "toolResult", "toolName": "bash",
+                "content": [{"type": "text", "text": tool_text}]})),
         ]),
     );
-    let home_s = h.display().to_string();
-    let base = [
-        ("HOME", home_s.as_str()),
-        ("PURITANICAL_COMPRESS_MAX_CHARS", "8000"),
-    ];
-    let agent_s = agent.display().to_string();
-    let via_dir = replay(
-        &[base[0], base[1], ("PI_CODING_AGENT_DIR", &agent_s)],
-        &["pi"],
-    );
-    let text = ok(&via_dir);
+}
+
+#[test]
+fn pi_replay_counts_every_persisted_content_shape() {
+    let home = tmp();
+    let tool_text = output(500);
+    pi_home(home.path(), &tool_text);
+    let agent = home.path().join("agent").display().to_string();
+    let out = replay(&[("PI_CODING_AGENT_DIR", &agent)], &["pi"]);
+    let text = ok(&out);
+    let sessions = home.path().join("agent").join("sessions");
     assert!(text.contains(&format!("transcript root: {}", sessions.display())));
     assert!(text.contains("tool_results scanned:        1 "));
     assert!(text.contains("baseline: persisted Pi output"));
@@ -269,24 +267,40 @@ fn default_roots_follow_the_harness_environment() {
         text.contains(&format!("{percent}% of all session content")),
         "{text}"
     );
+}
 
-    let direct = h.join("direct").display().to_string();
-    let out = replay(
-        &[base[0], ("PI_CODING_AGENT_SESSION_DIR", &direct)],
-        &["pi"],
+#[test]
+fn default_roots_follow_the_harness_environment() {
+    let home = tmp();
+    let h = home.path().display().to_string();
+    let root_of = |env: &[(&str, &str)], args: &[&str]| {
+        let out = replay(env, args);
+        let text = ok(&out);
+        text.lines()
+            .find_map(|l| l.strip_prefix("transcript root: "))
+            .expect("root line")
+            .to_string()
+    };
+    let direct = home.path().join("direct").display().to_string();
+    assert_eq!(
+        root_of(&[("PI_CODING_AGENT_SESSION_DIR", &direct)], &["pi"]),
+        direct
     );
-    assert!(ok(&out).contains(&format!("transcript root: {direct}")));
-    let out = replay(&[base[0]], &["pi"]);
-    let want = h.join(".pi").join("agent").join("sessions");
-    assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
-    let out = replay(&[base[0], ("CLAUDE_CONFIG_DIR", &agent_s)], &[]);
-    assert!(ok(&out).contains(&format!(
-        "transcript root: {}",
-        agent.join("projects").display()
-    )));
-    let out = replay(&[base[0]], &["claude"]);
-    let want = h.join(".claude").join("projects");
-    assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
+    let pi = home.path().join(".pi").join("agent").join("sessions");
+    assert_eq!(root_of(&[("HOME", &h)], &["pi"]), pi.display().to_string());
+    let projects = home
+        .path()
+        .join("cfg")
+        .join("projects")
+        .display()
+        .to_string();
+    let cfg = home.path().join("cfg").display().to_string();
+    assert_eq!(root_of(&[("CLAUDE_CONFIG_DIR", &cfg)], &[]), projects);
+    let claude = home.path().join(".claude").join("projects");
+    assert_eq!(
+        root_of(&[("HOME", &h)], &["claude"]),
+        claude.display().to_string()
+    );
 }
 
 #[test]
