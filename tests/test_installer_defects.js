@@ -8,7 +8,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
@@ -227,7 +226,7 @@ test('--update replaces a project rule that matches a released copy', () => {
 test('every project rule the repository ships is in the released list', () => {
   for (const rel of ['.cursor/rules/puritanical.mdc', '.windsurf/rules/puritanical.md', '.clinerules/puritanical.md',
     '.kiro/steering/puritanical.md', '.github/copilot-instructions.md', '.agents/rules/puritanical.md']) {
-    const digest = crypto.createHash('sha256').update(fs.readFileSync(repoPath(rel), 'utf8').replace(/\r/g, '')).digest('hex');
+    const digest = crypto.createHash('sha256').update(readText(repoPath(rel)).replace(/\r/g, '')).digest('hex');
     assert.ok(SHIPPED.has(digest), `${rel} is missing from bin/lib/shipped-rules.js (${digest})`);
   }
 });

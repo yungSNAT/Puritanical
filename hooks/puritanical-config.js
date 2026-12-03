@@ -546,6 +546,7 @@ function findProgram(name, pathVar, pathExt, exists) {
 
 // The program a Windows command name resolves to on this machine, or null.
 function findOnPath(name) {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Probes PATH candidates for the user's own MCP server command.
   const isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } }; // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   return findProgram(name, process.env.PATH || '', process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', isFile);
 }
