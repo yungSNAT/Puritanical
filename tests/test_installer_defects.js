@@ -67,3 +67,27 @@ test('Gemini list match needs the extension header, not a substring', () => {
   assert.ok(ENV.GEMINI_OLD_LISTED.test('\u2713 chisle (3.0.0)\n'));
   assert.ok(!ENV.GEMINI_OLD_LISTED.test('\u2713 chisle-extra (1.0.0)\n'));
 });
+
+// ── 3. non-command hooks survive ─────────────────────────────────────────────
+
+test('validateHookFields keeps non-command hooks and drops malformed ones', () => {
+  const prompt = { type: 'prompt', prompt: 'check this' };
+  const s = { hooks: { Stop: [{ hooks: [prompt, { type: 'command' }, null, { prompt: 'no type' }] }] } };
+  S.validateHookFields(s);
+  assert.deepEqual(s.hooks.Stop, [{ hooks: [prompt] }]);
+});
+
+test('removeHooks removes only our hook objects from a shared entry', () => {
+  const mine = { type: 'command', command: 'node /x/puritanical-activate.js' };
+  const theirs = { type: 'command', command: 'node /other/keep.js' };
+  const prompt = { type: 'prompt', prompt: 'keep me' };
+  const s = { hooks: { SessionStart: [{ matcher: 'startup', hooks: [mine, theirs, prompt] }] } };
+  assert.equal(S.removeHooks(s, 'puritanical-'), 1);
+  assert.deepEqual(s.hooks.SessionStart, [{ matcher: 'startup', hooks: [theirs, prompt] }]);
+});
+
+test('removeHooks drops an entry once none of its hooks remain', () => {
+  const s = { hooks: { SessionStart: [{ matcher: 'startup', hooks: [{ type: 'command', command: 'node /x/puritanical-a.js' }] }] } };
+  assert.equal(S.removeHooks(s, 'puritanical-'), 1);
+  assert.equal(s.hooks, undefined);
+});

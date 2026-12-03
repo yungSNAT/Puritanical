@@ -395,12 +395,12 @@ test('Claude uninstall removes an installed plugin through the Claude CLI', (t) 
   assert.match(calls, /plugin uninstall puritanical@puritanical/);
 });
 
-test('hook validation drops unsupported hook types while retaining valid commands', () => {
+test('hook validation retains non-command hook types and valid commands', () => {
   const settings = {
     hooks: {
       PostToolUse: [{
         hooks: [
-          { type: 'prompt', prompt: 'unsupported' },
+          { type: 'prompt', prompt: 'kept' },
           { type: 'command', command: 'node valid-hook.js' },
         ],
       }],
@@ -410,7 +410,7 @@ test('hook validation drops unsupported hook types while retaining valid command
   assert.equal(returned, settings);
   assert.deepEqual(settings, {
     hooks: {
-      PostToolUse: [{ hooks: [{ type: 'command', command: 'node valid-hook.js' }] }],
+      PostToolUse: [{ hooks: [{ type: 'prompt', prompt: 'kept' }, { type: 'command', command: 'node valid-hook.js' }] }],
     },
   });
 });
