@@ -313,6 +313,24 @@ the command ends, not as it streams. `PURITANICAL_COMPRESS_WRAP=1` turns it on i
 permission mode (expect prompts for the wrapped command unless you allow it);
 `PURITANICAL_COMPRESS_WRAP=0` turns it off. Not on Windows.
 
+The same hook can also refuse. It is off by default; `PURITANICAL_GUARD_DEPS=1` makes it deny a Bash
+command that names a package to add or upgrade (`npm`, `pnpm`, `yarn` or `bun` add and install,
+`cargo add`, `pip install`, `uv add`, `go get`) and tell the agent to ask you first. It cannot tell a
+new package from one already installed, an upgrade or a removal (`go get pkg@none`), so all are
+refused. A bare `npm install`, a global install and a `--dry-run` pass. Allow a package with
+`PURITANICAL_GUARD_DEPS_ALLOW=left-pad,serde`; turn the guard off with `PURITANICAL_GUARD_DEPS=0`.
+It keeps refusing after 'stop puritanical'.
+
+It is a heuristic that reads the command text, so it fails open: if the hook errors, the command runs.
+A command line that contains any of these is not inspected at all, for every command on it: a heredoc
+or here-string, `$(...)` or backticks, a subshell, any unquoted brace, a comment, a background job
+(`&`), `|&` or an unclosed quote. These hide only themselves: a command after a pipe, a wrapper
+(`sudo`, `bash -c`, `env`, `time`, `python -m pip`), a tool that is not the first word after
+`VAR=value` prefixes, a flag before the subcommand (`pnpm --filter web add`), a package given as a
+URL, git source or variable, and the names inside a requirements file (`pip install -r`). A flag whose
+value is not in the guard's list is read wrongly when written `--flag value` (the value is taken as a
+package); `--flag=value` is always safe. Not on Windows.
+
 `PURITANICAL_COMPRESS_TOOLS` replaces the allowlist. OpenCode defaults to `bash`,
 `grep`, `glob`, `webfetch`, `websearch`, and `list`; configure read-only MCP
 tools explicitly. The override cannot enable source-bearing or mutating tools
