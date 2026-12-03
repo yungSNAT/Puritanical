@@ -318,7 +318,7 @@ fn rare_shapes_are_counted_and_big_ones_left_alone_are_summed() {
     );
     let text = ok(&out);
     assert!(
-        text.contains("tool_results scanned:        4  (24,"),
+        text.contains("tool_results scanned:        4  (26,788 chars)"),
         "{text}"
     );
     let left: Vec<&str> = text
