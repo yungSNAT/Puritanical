@@ -181,7 +181,8 @@ test('a .cmd shim receives hostile arguments as literal text', { skip: process.p
 test('an .exe server receives hostile arguments as literal text', { skip: process.platform !== 'win32' }, () => {
   const plan = CONFIG.launchPlan([process.execPath, '-e', 'process.stdout.write(JSON.stringify(process.argv.slice(1)))', ...NASTY],
     true, f => f);
-  const r = spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true });
+  assert.equal(plan.shell, false);
+  const r = spawnSync(plan.file, plan.args, { encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), NASTY);
 });
