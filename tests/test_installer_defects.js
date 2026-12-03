@@ -241,6 +241,7 @@ test('findOnPath checks real files with the machine PATHEXT', () => {
 // machine may set it, and it hides the current directory from the search.
 const WRITES_RAN = ['-e', "require('fs').writeFileSync('ran.txt', 'x')"];
 function withLocalExe(name, fn) {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test fixture: copies node.exe into the isolated working directory.
   fs.copyFileSync(process.execPath, path.resolve(name + '.exe')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   const key = 'NoDefaultCurrentDirectoryInExePath';
   const was = process.env[key];
