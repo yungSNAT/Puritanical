@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `replay`: the compressor replayed over session transcripts. The goldens
+//! under `fixtures/replay-golden` are what the retired `replay-compress.js`
+//! printed for `fixtures/replay`.
+
+mod support;
+
+use puritanical_tools::Out;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::PathBuf;
+use support::{cmd, ok, repo, write};
+
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// `text` with every path separator a slash and the fixture root as `{ROOT}`.
+fn portable(text: &str) -> String {
+    let root = fixtures()
+        .join("replay")
+        .to_string_lossy()
+        .replace('\\', "/");
+    text.replace('\\', "/").replace(&root, "{ROOT}")
+}
+
+fn replay(env: &[(&str, &str)], args: &[&str]) -> Out {
+    cmd(&repo(), env, &[&["replay"], args].concat())
+}
+
+fn root(sub: &str) -> String {
+    fixtures().join("replay").join(sub).display().to_string()
+}
+
+#[test]
+fn matches_what_the_script_printed() {
+    let limits = [
+        ("PURITANICAL_COMPRESS_MAX_CHARS", "4000"),
+        ("PURITANICAL_COMPRESS_HEAD_LINES", "10"),
+        ("PURITANICAL_COMPRESS_TAIL_LINES", "5"),
+    ];
+    let bad = [
+        ("PURITANICAL_COMPRESS_MAX_CHARS", "abc"),
+        ("PURITANICAL_COMPRESS_HEAD_LINES", "-5"),
+        ("PURITANICAL_COMPRESS_TAIL_LINES", "7x"),
+    ];
+    let cases: [(&str, &[&str], &[(&str, &str)]); 10] = [
+        ("claude-default", &["claude", "claude"], &[]),
+        ("claude-implicit", &["claude"], &[]),
+        ("claude-limits", &["claude", "claude"], &limits),
+        ("claude-bad-limits", &["claude", "claude"], &bad),
+        (
+            "claude-tools",
+            &["claude", "claude"],
+            &[("PURITANICAL_COMPRESS_TOOLS", " Bash, Read ,Grep")],
+        ),
+        (
+            "claude-nodedup",
+            &["claude", "claude"],
+            &[("PURITANICAL_COMPRESS_DEDUP", "0")],
+        ),
+        (
+            "claude-plain",
+            &["claude", "claude"],
+            &[
+                ("PURITANICAL_COMPRESS_SCRUB", "0"),
+                ("PURITANICAL_COMPRESS_FILTERS", "0"),
+            ],
+        ),
+        ("pi-default", &["pi", "pi"], &[]),
+        (
+            "pi-tools",
+            &["pi", "pi"],
+            &[("PURITANICAL_COMPRESS_TOOLS", "bash,Find")],
+        ),
+        ("missing-root", &["pi", "missing"], &[]),
+    ];
+    for (name, args, env) in cases {
+        let args: Vec<String> = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| if i + 1 == args.len() { root(a) } else { (*a).into() })
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let out = replay(env, &args);
+        let want = fs::read_to_string(fixtures().join(format!("replay-golden/{name}.txt")))
+            .expect("golden")
+            .replace("\r\n", "\n");
+        assert_eq!(portable(ok(&out)), want, "{name}");
+    }
+}
+
+fn output(lines: usize) -> String {
+    let mut text = String::new();
+    for i in 0..lines {
+        if i > 0 {
+            text.push('\n');
+        }
+        write!(text, "line {i} {}", "x".repeat(80)).expect("write");
+    }
+    text
+}
+
+fn jsonl(entries: &[serde_json::Value]) -> String {
+    entries
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn tmp() -> tempfile::TempDir {
+    tempfile::tempdir().expect("tempdir")
+}
+
+#[test]
+fn pi_replay_reads_tool_results_and_reports_marginal_savings() {
+    use serde_json::json;
+    let dir = tmp();
+    let tool = |name: &str| {
+        json!({"type": "message", "message": {
+            "role": "toolResult", "toolName": name,
+            "content": [{"type": "text", "text": output(500)}]}})
+    };
+    write(
+        &dir.path().join("session.jsonl"),
+        &jsonl(&[json!({"type": "session"}), tool("bash"), tool("read")]),
+    );
+    let out = replay(&[], &["pi", &dir.path().display().to_string()]);
+    let text = ok(&out);
+    assert!(text.contains("replay (pi)"));
+    assert!(text.contains("marginal savings"));
+    assert!(text.contains("tool_results scanned:        2 "));
+    let breakdown = text
+        .split("per-tool breakdown (incl. dedup):\n")
+        .nth(1)
+        .and_then(|t| t.split("\n\nbig outputs NOT touched").next())
+        .expect("breakdown");
+    assert!(breakdown.lines().all(|l| l.trim_start().starts_with("bash")));
+    assert!(text.contains("  read                 "));
+    assert!(!text.contains("saved:                       0 chars"));
+}
+
+#[test]
+fn claude_replay_never_counts_a_failed_call_as_compressible() {
+    use serde_json::json;
+    let dir = tmp();
+    let used = |id| json!({"message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}});
+    let result = |id, error| json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": error, "content": output(500)}]}});
+    write(
+        &dir.path().join("session.jsonl"),
+        &jsonl(&[used("ok"), result("ok", false), used("bad"), result("bad", true)]),
+    );
+    let out = replay(&[], &["claude", &dir.path().display().to_string()]);
+    let text = ok(&out);
+    assert!(text.contains("tool_results scanned:        2 "));
+    assert!(text.contains("scrubbed/elided outputs:     1 "));
+    assert!(text.contains("big failed outputs, unreachable: 1 "));
+}
+
+#[test]
+fn claude_replay_reports_per_tool_savings_with_dedup() {
+    use serde_json::json;
+    let dir = tmp();
+    let used = |id, name| json!({"message": {"role": "assistant", "content": [
+        {"type": "tool_use", "id": id, "name": name, "input": {}}]}});
+    let result = |id| json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": output(500)}]}});
+    write(
+        &dir.path().join("session.jsonl"),
+        &jsonl(&[
+            used("b1", "Bash"),
+            result("b1"),
+            used("b2", "Bash"),
+            result("b2"),
+            used("g1", "Grep"),
+            result("g1"),
+        ]),
+    );
+    let out = replay(
+        &[("PURITANICAL_COMPRESS_DEDUP", "1")],
+        &["claude", &dir.path().display().to_string()],
+    );
+    let text = ok(&out);
+    assert!(text.contains("deduped repeat outputs:      1 "));
+    assert!(text.contains("  Bash                 2 outputs  "));
+    assert!(text.contains("  Grep                 1 outputs  "));
+}
+
+#[test]
+fn default_roots_follow_the_harness_environment() {
+    use serde_json::json;
+    let home = tmp();
+    let h = home.path();
+    let (agent, sessions) = (h.join("agent"), h.join("agent/sessions"));
+    let tool_text = output(500);
+    write(
+        &sessions.join("session.jsonl"),
+        &jsonl(&[
+            json!({"type": "custom_message", "content": "abc"}),
+            json!({"type": "custom_message", "content": {"ignored": true}}),
+            json!({"type": "custom_message", "content": [
+                {"type": "text", "text": "four"}, {"type": "text"}, null,
+                {"type": "image", "data": "ignored"}]}),
+            json!({"type": "compaction", "summary": "sum"}),
+            json!({"type": "branch_summary", "summary": 123}),
+            json!({"type": "message", "message": {"role": "user", "content": "hello"}}),
+            json!({"type": "message", "message": {"role": "user", "content": {"ignored": true}}}),
+            json!({"type": "message", "message": {"role": "assistant", "content": [
+                {"type": "text", "text": "xy"}, {"type": "text"}, {"type": "image", "data": "ignored"}]}}),
+            json!({"type": "message", "message": {"role": "toolResult", "toolName": "bash",
+                "content": [{"type": "text", "text": tool_text}]}}),
+        ]),
+    );
+    let home_s = h.display().to_string();
+    let base = [("HOME", home_s.as_str()), ("PURITANICAL_COMPRESS_MAX_CHARS", "8000")];
+    let agent_s = agent.display().to_string();
+    let via_dir = replay(&[base[0], base[1], ("PI_CODING_AGENT_DIR", &agent_s)], &["pi"]);
+    let text = ok(&via_dir);
+    assert!(text.contains(&format!("transcript root: {}", sessions.display())));
+    assert!(text.contains("tool_results scanned:        1 "));
+    assert!(text.contains("baseline: persisted Pi output"));
+    let saved: usize = text
+        .lines()
+        .find_map(|l| l.strip_prefix("saved:"))
+        .and_then(|l| l.split_whitespace().next())
+        .and_then(|n| n.replace(',', "").parse().ok())
+        .expect("saved line");
+    assert!(saved > 0);
+    let ancillary = 3 + 4 + 3 + 3 + 5 + 2;
+    #[allow(clippy::cast_precision_loss)]
+    let percent = format!(
+        "{:.1}",
+        100.0 * saved as f64 / (tool_text.len() + ancillary) as f64
+    );
+    assert!(text.contains(&format!("{percent}% of all session content")), "{text}");
+
+    let direct = h.join("direct").display().to_string();
+    let out = replay(&[base[0], ("PI_CODING_AGENT_SESSION_DIR", &direct)], &["pi"]);
+    assert!(ok(&out).contains(&format!("transcript root: {direct}")));
+    let out = replay(&[base[0]], &["pi"]);
+    let want = h.join(".pi").join("agent").join("sessions");
+    assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
+    let out = replay(&[base[0], ("CLAUDE_CONFIG_DIR", &agent_s)], &[]);
+    assert!(ok(&out).contains(&format!("transcript root: {}", agent.join("projects").display())));
+    let out = replay(&[base[0]], &["claude"]);
+    let want = h.join(".claude").join("projects");
+    assert!(ok(&out).contains(&format!("transcript root: {}", want.display())));
+}

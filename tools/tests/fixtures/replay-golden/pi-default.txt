@@ -1,0 +1,19 @@
+chisle-compress replay (pi) — maxChars=8000, head=60, tail=40
+transcript root: {ROOT}/pi
+baseline: persisted Pi output after native 50KB/2000-line truncation (marginal savings)
+
+tool_results scanned:        7  (83,059 chars)
+scrubbed/elided outputs:     5  (62,281 → 35,005 chars)
+deduped repeat outputs:      0  (0 chars)
+saved:                       27,276 chars (~6,819 tokens)
+  = 32.8% of all tool output, 32.8% of all session content
+outputs with error lines salvaged from the cut: 2
+
+per-tool breakdown (incl. dedup):
+  bash                 3 outputs  37,303 → 21,019 chars  saved 16,284 chars
+  Find                 1 outputs  12,489 → 6,993 chars  saved 5,496 chars
+  mcp__x__y            1 outputs  12,489 → 6,993 chars  saved 5,496 chars
+
+big outputs NOT touched (correctness allowlist):
+  read                 12,489 chars
+  ?                    8,289 chars
