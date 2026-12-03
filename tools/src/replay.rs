@@ -5,21 +5,26 @@
 //!
 //! A repeat is found by comparing a result with the tool's previous one, not
 //! by SHA-256: the same result, no dependency. The report differs from the
-//! script's in 7 ways:
+//! script's in 9 ways:
 //!
 //! 1. A line holding a code point reserved for lone surrogates is skipped, as
 //!    an unparsable line is.
-//! 2. A line nested deeper than 128 levels or holding a number outside the
-//!    double range (`1e999`) is skipped too; `JSON.parse` accepted both. When
+//! 2. A line nested 128 levels or deeper, or holding a number outside the
+//!    double range (`1e999`), is skipped too; `JSON.parse` accepted both. When
 //!    it is a `tool_use`, its result is counted under `?`.
 //! 3. The filters read the user name from `USER` or `USERNAME`, not the OS.
 //! 4. A default root is printed as built, where `path.join` normalised it.
-//! 5. A limit of 2^64 or more prints in full, where the script printed `1e+23`.
-//! 6. A `null` line or content block, a numeric `toolName` and a numeric
-//!    `text` crashed the script or printed `n/a`; they are skipped or
-//!    counted as 0.
+//! 5. A limit above 2^53 prints exactly, and one of 2^64 or more prints as
+//!    `18446744073709551615`; the script printed the nearest double (`1e+23`).
+//! 6. A `null` line or content block and a numeric tool name crashed the
+//!    script, and a numeric `text` made it print `n/a`. The `null` is skipped,
+//!    the result is counted under `?` and the `text` counts as 0.
 //! 7. A directory is read in byte order. The script used the file system's, so
 //!    on Windows tools that tie on characters saved may print in another order.
+//! 8. With `HOME` (`USERPROFILE` on Windows) unset, the default root is under
+//!    `.`; the script asked the operating system.
+//! 9. A transcript too long for one JavaScript string (about 512 MiB) is
+//!    read; the script skipped it silently.
 
 mod helpers;
 
