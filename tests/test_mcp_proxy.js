@@ -82,14 +82,8 @@ test('proxy exits with the server exit code; missing server exits 127', () => {
   const state = process.cwd();
   assert.equal(proxy([rpc(1, 'initialize', {})], { PURITANICAL_STATE_DIR: state, FAKE_MCP_EXIT: '7' }).status, 7);
   const r = spawnSync(process.execPath, [PROXY, '--', 'puritanical-no-such-binary-xyz'], { input: '', encoding: 'utf8' });
-  if (process.platform === 'win32') {
-    // The Windows proxy spawns through cmd.exe, which reports a missing command
-    // itself (localized message, exit 1) instead of raising a spawn error.
-    assert.notEqual(r.status, 0);
-  } else {
-    assert.equal(r.status, 127);
-    assert.match(r.stderr, /cannot start/);
-  }
+  assert.equal(r.status, 127);
+  assert.match(r.stderr, /cannot start/);
 });
 
 test('unit: responses to unknown ids and cancelled calls stay untouched', () => {

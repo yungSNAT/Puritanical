@@ -13,6 +13,7 @@ const { piSources } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
 const OLD_RULES = require('./old-rules');
+const SHIPPED_RULES = require('./shipped-rules');
 
 const COMPRESSOR = ['puritanical-compress-output.js', 'puritanical-command-filters.js', 'puritanical-config.js',
   'puritanical-core-wasm.cjs', 'puritanical-core.wasm'];
@@ -51,13 +52,13 @@ function installGemini(ctx) {
   const { say, note, warn, opts, results } = ctx;
   results.detected++;
   say('→ Gemini CLI detected');
-  if (ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.OLD_LISTED)) {
+  if (ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_OLD_LISTED)) {
     if (!ENV.ranOk(ENV.run('gemini', ['extensions', 'uninstall', OLD_NAME], opts.dryRun))) {
       warn('  could not remove old Gemini CLI extension; leaving Gemini CLI unchanged');
       results.failed.push(['gemini', 'could not remove old extension']); blankLine(); return;
     }
   }
-  if (!opts.force && ENV.listsPuritanical('gemini', ['extensions', 'list'])) {
+  if (!opts.force && ENV.listsPuritanical('gemini', ['extensions', 'list'], ENV.GEMINI_LISTED)) {
     note('  puritanical extension already installed (use --force)');
     results.skipped.push(['gemini', 'already installed']); blankLine(); return;
   }
@@ -251,12 +252,22 @@ function installProjectRule(ctx, prov) {
 
   if (!FENCE.exists(src)) { warn(`  missing source rule ${prov.rule} (run npm run build:rules)`); results.failed.push([prov.id, 'source rule missing']); blankLine(); return; }
 
-  if (opts.dryRun) { note(`  would write ${dst} (project-scoped)`); results.installed.push(prov.id); blankLine(); return; }
+  // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced, unless --force was given too.
+  const keeps = opts.update && !opts.forced && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)));
+  const why = prov.rule + ': it differs from every released copy, so it holds your edits (--force replaces it)';
+  if (opts.dryRun) {
+    if (keeps) { note('  would keep ' + why); results.skipped.push([prov.id, 'edited']); } else { note(`  would write ${dst} (project-scoped)`); results.installed.push(prov.id); }
+    blankLine(); return;
+  }
 
   removeOldRule(note, prov.rule);
   if (FENCE.exists(dst) && !opts.force) {
     note(`  ${prov.rule} already in this project (--force to overwrite)`);
     results.skipped.push([prov.id, 'already in project']); blankLine(); return;
+  }
+  if (keeps) {
+    note('  kept ' + why);
+    results.skipped.push([prov.id, 'edited']); blankLine(); return;
   }
   try {
     FENCE.mkdirp(path.dirname(dst));
@@ -267,6 +278,11 @@ function installProjectRule(ctx, prov) {
   blankLine();
 }
 
+// SHA-256 of a rule file's text, carriage returns removed.
+function digestOf(text) {
+  return crypto.createHash('sha256').update(text.replace(/\r/g, '')).digest('hex');
+}
+
 // The copy of this rule an install before 4.0.0 wrote under the old file name.
 // Removed only while it is byte for byte (line endings aside) a copy some
 // release shipped. Any other content may hold the user's additions, so it moves
@@ -275,8 +291,7 @@ function installProjectRule(ctx, prov) {
 function removeOldRule(note, rule) {
   const old = path.join(process.cwd(), rule.replace(NAME, OLD_NAME)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   if (old === path.join(process.cwd(), rule) || !FENCE.exists(old)) return; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  const digest = crypto.createHash('sha256').update(FENCE.readText(old).replace(/\r/g, '')).digest('hex');
-  if (OLD_RULES.has(digest)) {
+  if (OLD_RULES.has(digestOf(FENCE.readText(old)))) {
     FENCE.removeTree(old);
     note('  removed the pre-4.0.0 rule ' + old + ', an unedited copy');
     return;
