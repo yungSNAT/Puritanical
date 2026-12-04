@@ -491,6 +491,17 @@ mod tests {
         assert_eq!(inside, Ok(root.join("sub/a.txt")));
     }
 
+    #[test]
+    fn a_file_open_failure_names_the_requested_path() {
+        let (_dir, root, _) = tree();
+        let missing = root.join("gone.txt");
+        let cause = std::fs::File::open(&missing).expect_err("missing file");
+        assert_eq!(
+            super::read_checked(&root, &missing, "gone.txt"),
+            Err(format!("gone.txt: {cause}"))
+        );
+    }
+
     // The open file decides, never the name it was opened by: a link swapped
     // in after the check leaves a name inside the root and an open file
     // outside it.
