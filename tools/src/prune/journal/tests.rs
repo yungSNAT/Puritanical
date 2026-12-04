@@ -128,6 +128,52 @@ fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
     assert!(bad.is_empty(), "undo cannot be rerun:\n{}", bad.join("\n"));
 }
 
+/// Safety property: a link swapped for another between the stop and `undo`
+/// is not the link the check left: undo refuses and leaves it alone.
+#[cfg(unix)]
+#[test]
+fn a_link_swapped_after_the_stop_is_refused_and_left_alone() {
+    let (d, mut j) = plain_fixture();
+    let root = d.path();
+    std::os::unix::fs::symlink("made", root.join("n")).expect("link");
+    j.record("n", None, Some((b"made".as_slice(), true)))
+        .expect("record");
+    fs::remove_file(root.join("n")).expect("rm");
+    std::os::unix::fs::symlink("swapped", root.join("n")).expect("swap");
+    let err = undo(root).expect_err("refused");
+    assert!(err.contains("edited since prune wrote them: n"), "{err}");
+    assert_eq!(
+        fs::read_link(root.join("n")).expect("link"),
+        Path::new("swapped")
+    );
+}
+
+/// Safety property: an atomic replace over a link never follows it and never
+/// leaves the path absent: at each step it holds the link or the new bytes.
+#[cfg(unix)]
+#[test]
+fn replacing_a_link_never_follows_it_nor_leaves_the_path_absent() {
+    let mut done = false;
+    for crash_at in 0..20 {
+        let d = tempfile::tempdir().expect("temp dir");
+        let outside = d.path().join("outside.txt");
+        fs::write(&outside, "outside").expect("write");
+        let f = d.path().join("f");
+        std::os::unix::fs::symlink(&outside, &f).expect("link");
+        BUDGET.with(|b| b.set(crash_at));
+        let r = replace(&f, b"new");
+        BUDGET.with(|b| b.set(usize::MAX));
+        assert!(fs::symlink_metadata(&f).is_ok(), "absent at step {crash_at}");
+        assert_eq!(fs::read(&outside).expect("outside"), b"outside");
+        if r.is_ok() {
+            assert_eq!(fs::read(&f).expect("f"), b"new");
+            done = true;
+            break;
+        }
+    }
+    assert!(done);
+}
+
 fn plain_fixture() -> (tempfile::TempDir, Journal) {
     let d = tempfile::tempdir().expect("temp dir");
     let j = Journal::create(d.path()).expect("create");

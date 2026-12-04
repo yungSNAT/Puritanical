@@ -155,6 +155,15 @@ fn a_link_the_check_made_off_unix_is_named_at_the_stop() {
     );
 }
 
+/// Safety property: nothing beneath a link is read through it: the file is
+/// recorded as removed, not as the other folder's bytes.
+#[cfg(unix)]
+#[test]
+fn a_path_beneath_a_link_is_never_read_through_it_when_recorded() {
+    let (d, _) = under_a_link();
+    assert!(!d.path().join(journal::DIR).join("wrote/0").exists());
+}
+
 /// Safety property: when the journal cannot be repaired, the stop message
 /// names every path that was left unrecorded.
 #[test]
