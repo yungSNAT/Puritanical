@@ -479,6 +479,24 @@ mod tests {
         assert!(super::opened_inside(&root, &name, &open(name.clone())).expect("ok"));
     }
 
+    // A path longer than the first buffer (512 UTF-16 units) is returned
+    // whole, not cut: the call is repeated with the length it asked for.
+    #[cfg(windows)]
+    #[test]
+    fn a_final_path_longer_than_the_first_buffer_is_whole() {
+        let (_dir, root, _) = tree();
+        let mut folder = root.clone();
+        for _ in 0..6 {
+            folder.push("d".repeat(100));
+        }
+        std::fs::create_dir_all(&folder).expect("dir");
+        let long = folder.join("a.txt");
+        std::fs::write(&long, "inside").expect("write");
+        let f = std::fs::File::open(&long).expect("open");
+        assert!(long.as_os_str().len() > 512, "the path is long enough");
+        assert_eq!(super::final_path(&f).expect("final path"), long);
+    }
+
     // A directory on the checked path swapped for a junction: the open
     // follows it, and the handle's final path is outside the root.
     #[cfg(windows)]
