@@ -283,6 +283,15 @@ fn orig_before(
     }
 }
 
+/// The warning for a link above `path` that `git status` did not list, so
+/// `undo` will refuse it: `link` is the index of `path`'s first link part.
+fn unjournalled(path: &str, link: Option<usize>, changed: &[(String, bool)]) -> Option<String> {
+    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let above = parts[..=link?].join("/");
+    let listed = changed.iter().any(|(p, _)| *p == above);
+    (!listed).then(|| format!("{path}: passes through a symbolic link"))
+}
+
 /// Notes that recording `path` failed, so the stop message names it.
 fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
     errs.extend(recorded.err().map(|e| format!("{path}: {e}")));
@@ -337,6 +346,7 @@ fn record_stopped(
                 };
                 let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
                 note(&mut errs, path, journal.record(path, before, after));
+                errs.extend(unjournalled(path, link, changed));
             }
             Err(e) => {
                 if before.is_some() {

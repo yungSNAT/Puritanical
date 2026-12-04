@@ -104,6 +104,36 @@ fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
     );
 }
 
+/// Records the tracked `sub/a.txt`, which the check left beneath `sub`, a link
+/// outside Git's view (so it is not among the changed paths), to a folder
+/// holding another `a.txt`.
+#[cfg(unix)]
+fn under_a_link() -> (tempfile::TempDir, Result<(), String>) {
+    let (d, env, mut journal) = stopped_fixture();
+    let outside = d.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside");
+    std::fs::write(outside.join("a.txt"), "outside\n").expect("write");
+    std::os::unix::fs::symlink(&outside, d.path().join("sub")).expect("link");
+    let orig = BTreeMap::from([("sub/a.txt".to_string(), "a\n".to_string())]);
+    let changed = [("sub/a.txt".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let at = (d.path(), &env, EMPTY_TREE);
+    let recorded = record_stopped(at, &mut journal, maps, false, &changed);
+    (d, recorded)
+}
+
+/// Safety property: a link above a changed file that Git does not list is
+/// named at the stop, as `undo` will refuse it.
+#[cfg(unix)]
+#[test]
+fn a_link_git_does_not_list_above_a_changed_file_is_named_at_the_stop() {
+    let (_d, recorded) = under_a_link();
+    assert_eq!(
+        recorded,
+        Err("sub/a.txt: passes through a symbolic link".to_string())
+    );
+}
+
 /// Safety property: when the journal cannot be repaired, the stop message
 /// names every path that was left unrecorded.
 #[test]
