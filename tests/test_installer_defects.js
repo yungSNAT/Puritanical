@@ -242,7 +242,7 @@ test('findOnPath checks real files with the machine PATHEXT', () => {
 const WRITES_RAN = ['-e', "require('fs').writeFileSync('ran.txt', 'x')"];
 function withLocalExe(name, fn) {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test fixture: copies node.exe into the isolated working directory.
-  fs.copyFileSync(process.execPath, path.resolve(name + '.exe')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  fs.copyFileSync(process.execPath, under(process.cwd(), name + '.exe')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   const was = process.env.NoDefaultCurrentDirectoryInExePath;
   delete process.env.NoDefaultCurrentDirectoryInExePath;
   try { fn(); } finally { if (was !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = was; }
@@ -280,7 +280,7 @@ test('the installer does not run a bare command that is only in the current dire
 test('hasCmd finds a command on PATH without the current directory', WIN, () => {
   const dir = path.resolve('bin-dir');
   makeDir(dir);
-  writeText(path.join(dir, 'zzhas.exe'), '');
+  writeText(under(dir, 'zzhas.exe'), '');
   const was = process.env.PATH;
   process.env.PATH = dir;
   try {
@@ -300,10 +300,10 @@ test('quoteWin quotes % and cmd metacharacters', () => {
 // A folder with argv.js (prints its arguments as JSON) and witness.cmd, which
 // leaves witness.txt behind if cmd.exe ever runs it.
 function shimDir(name) {
-  const dir = path.resolve(name);
+  const dir = under(process.cwd(), name);
   makeDir(dir, { recursive: true });
-  writeText(path.join(dir, 'argv.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
-  writeText(path.join(dir, 'witness.cmd'), '@echo off\r\necho ran> "%~dp0witness.txt"\r\n');
+  writeText(under(dir, 'argv.js'), 'process.stdout.write(JSON.stringify(process.argv.slice(2)));');
+  writeText(under(dir, 'witness.cmd'), '@echo off\r\necho ran> "%~dp0witness.txt"\r\n');
   return dir;
 }
 // A shim that forwards its arguments with %*, as npx.cmd and uvx.cmd do.
@@ -317,29 +317,29 @@ const npmShim = () => [
 
 // NASTY plus 2 inputs that cmd.exe expanded through carets: %VAR:a=b% and a
 // replacement that holds `&<command>`.
-const hostile = dir => [...NASTY, '%OS:Windows_NT=x%', `%OS:Windows_NT=&${path.join(dir, 'witness.cmd')} %`];
+const hostile = dir => [...NASTY, '%OS:Windows_NT=x%', `%OS:Windows_NT=&${under(dir, 'witness.cmd')} %`];
 
 function runShim(cmd, find) {
   const plan = CONFIG.launchPlan(cmd, true, find);
   assert.equal(plan.shell, true);
-  return spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true }); // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true
+  return spawnSync(plan.file, plan.args, { shell: plan.shell, encoding: 'utf8', windowsHide: true }); // nosemgrep: javascript.lang.security.audit.spawn-shell-true.spawn-shell-true, javascript.lang.security.detect-child-process.detect-child-process
 }
 function assertLiteral(dir, r, args) {
-  assert.equal(exists(path.join(dir, 'witness.txt')), false, 'cmd.exe ran witness.cmd');
+  assert.equal(exists(under(dir, 'witness.txt')), false, 'cmd.exe ran witness.cmd');
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(r.stdout), args);
 }
 
 test('a .cmd shim given by full path receives hostile arguments as literal text', WIN, () => {
   const dir = shimDir('full');
-  writeText(path.join(dir, 'shim.cmd'), plainShim());
+  writeText(under(dir, 'shim.cmd'), plainShim());
   const args = hostile(dir);
-  assertLiteral(dir, runShim([path.join(dir, 'shim.cmd'), ...args], f => f), args);
+  assertLiteral(dir, runShim([under(dir, 'shim.cmd'), ...args], f => f), args);
 });
 
 test('a .cmd shim found by PATH and PATHEXT receives hostile arguments as literal text', WIN, () => {
   const dir = shimDir('onpath');
-  writeText(path.join(dir, 'pctshim.cmd'), plainShim());
+  writeText(under(dir, 'pctshim.cmd'), plainShim());
   const args = hostile(dir);
   const was = [process.env.PATH, process.env.PATHEXT];
   process.env.PATH = `${dir};${was[0]}`; process.env.PATHEXT = '.COM;.EXE;.BAT;.CMD';
@@ -352,16 +352,16 @@ test('a .cmd shim found by PATH and PATHEXT receives hostile arguments as litera
 
 test('an npm-style .cmd shim receives hostile arguments as literal text', WIN, () => {
   const dir = shimDir('npm');
-  writeText(path.join(dir, 'pkg.cmd'), npmShim());
+  writeText(under(dir, 'pkg.cmd'), npmShim());
   const args = hostile(dir);
-  assertLiteral(dir, runShim([path.join(dir, 'pkg.cmd'), ...args], f => f), args);
+  assertLiteral(dir, runShim([under(dir, 'pkg.cmd'), ...args], f => f), args);
 });
 
 test('a .cmd shim under a folder named with %, & or ^ still runs', WIN, () => {
   for (const name of ['pct%OS%dir', '100%', 'sp ace', 'amp&dir', 'car^et', 'par(en)s']) {
     const dir = shimDir(name);
-    writeText(path.join(dir, 'shim.cmd'), plainShim());
-    assertLiteral(dir, runShim([path.join(dir, 'shim.cmd'), 'a', '%OS%'], f => f), ['a', '%OS%']);
+    writeText(under(dir, 'shim.cmd'), plainShim());
+    assertLiteral(dir, runShim([under(dir, 'shim.cmd'), 'a', '%OS%'], f => f), ['a', '%OS%']);
   }
 });
 
@@ -401,8 +401,8 @@ test('an .exe server receives a line break in an argument', WIN, () => {
 
 test('the MCP proxy exits 127 and says why when a shim argument holds a line break', WIN, () => {
   const dir = shimDir('brk');
-  writeText(path.join(dir, 'shim.cmd'), plainShim());
-  const r = spawnSync(process.execPath, [repoPath('hooks', 'puritanical-mcp-proxy.js'), '--', path.join(dir, 'shim.cmd'), 'a\nb', 'second'],
+  writeText(under(dir, 'shim.cmd'), plainShim());
+  const r = spawnSync(process.execPath, [repoPath('hooks', 'puritanical-mcp-proxy.js'), '--', under(dir, 'shim.cmd'), 'a\nb', 'second'],
     { encoding: 'utf8', input: '', timeout: 15000 });
   assert.equal(r.status, 127);
   assert.match(r.stderr, /cannot start .*shim\.cmd: .*line break/);
@@ -411,8 +411,8 @@ test('the MCP proxy exits 127 and says why when a shim argument holds a line bre
 
 test('the installer reports a shim argument with a line break as an error result', WIN, () => {
   const dir = shimDir('brk2');
-  writeText(path.join(dir, 'shim.cmd'), plainShim());
-  const r = ENV.capture(path.join(dir, 'shim.cmd'), ['a\nb', 'second']);
+  writeText(under(dir, 'shim.cmd'), plainShim());
+  const r = ENV.capture(under(dir, 'shim.cmd'), ['a\nb', 'second']);
   assert.match(String(r.error && r.error.message), /line break/);
   assert.equal(r.status, null);
   assert.equal(ENV.ranOk(r), false);
