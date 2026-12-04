@@ -308,10 +308,18 @@ fn file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
             return Err(format!("{rel}: symbolic links are not followed"));
         }
     }
-    // With no link on the way, this cannot leave the root; kept as a backstop.
-    let path = path.canonicalize().ok().filter(|p| p.starts_with(root));
-    let path = path.ok_or_else(|| format!("{rel}: outside the working root"))?;
-    read_checked(root, &path, rel)
+    read_checked(root, &confined(root, &path, rel)?, rel)
+}
+
+/// `path` resolved, if it lies inside `root`. With no link on the way it
+/// always does; this is a backstop.
+fn confined(root: &Path, path: &Path, rel: &str) -> Result<PathBuf, String> {
+    let path = path.canonicalize().map_err(|e| format!("{rel}: {e}"))?;
+    if path.starts_with(root) {
+        Ok(path)
+    } else {
+        Err(format!("{rel}: outside the working root"))
+    }
 }
 
 /// Reads `path`, which `file` found inside `root`, refusing the bytes unless
@@ -323,8 +331,16 @@ fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> 
     if !opened_inside(root, path, &f).map_err(fail)? {
         return Err(format!("{rel}: outside the working root"));
     }
+    read_capped(f, rel)
+}
+
+/// All of `r` if it is at most `MAX_FILE` bytes. One byte more is read to see
+/// it is longer, and no further.
+fn read_capped(r: impl Read, rel: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
-    f.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(fail)?;
+    r.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{rel}: {e}"))?;
     if bytes.len() as u64 > MAX_FILE {
         return Err(format!("{rel}: larger than {MAX_FILE} bytes"));
     }
@@ -352,24 +368,54 @@ fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result
     Ok(named.starts_with(root) && (opened.dev(), opened.ino()) == (now.dev(), now.ino()))
 }
 
-/// Windows: stable std gives neither a handle's final path nor its file
-/// index, so this only catches a link or junction still in place after the
-/// open; one swapped in for the open and back out before this lookup is
-/// followed.
-#[cfg(not(unix))]
-fn opened_inside(root: &Path, path: &Path, _f: &std::fs::File) -> std::io::Result<bool> {
-    Ok(path.canonicalize()?.starts_with(root))
+/// Windows: the handle's final path, with every link and junction resolved
+/// and no name looked up again, so no swap can mislead it. Like Linux, the
+/// check is by path.
+#[cfg(windows)]
+fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    Ok(final_path(f)?.starts_with(root))
 }
 
-#[cfg(all(test, unix))]
-mod tests {
-    use std::os::unix::fs::symlink;
+/// `GetFinalPathNameByHandleW` for `f`, in the `\\?\` form `canonicalize` gives
+/// `root`. Stable std has no safe call for it.
+#[cfg(windows)]
+fn final_path(f: &std::fs::File) -> std::io::Result<PathBuf> {
+    use std::ffi::{OsString, c_void};
+    use std::os::windows::{ffi::OsStringExt, io::AsRawHandle};
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFinalPathNameByHandleW(
+            file: *mut c_void,
+            path: *mut u16,
+            len: u32,
+            flags: u32,
+        ) -> u32;
+    }
+    let mut buf = vec![0u16; 512];
+    loop {
+        // SAFETY: `f` owns a live handle, and `buf` is `buf.len()` u16s long.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+        let n = unsafe {
+            GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0)
+        } as usize;
+        match n {
+            0 => return Err(std::io::Error::last_os_error()),
+            // Success: the length without the NUL, which fits the buffer.
+            n if n < buf.len() => return Ok(OsString::from_wide(&buf[..n]).into()),
+            // Too small: the length the path needs, NUL included.
+            n => buf.resize(n, 0),
+        }
+    }
+}
 
-    // `file` checked the path; a link swapped in before the open must not
-    // lead the read outside the root, whether it replaces the file or a
-    // directory on its path.
-    #[test]
-    fn a_link_swapped_in_after_the_check_is_refused() {
+#[cfg(test)]
+mod tests {
+    use super::MAX_FILE;
+    use std::io::Read;
+    use std::path::PathBuf;
+
+    /// `work/sub/a.txt` and `outside/a.txt`, canonical, with a different text each.
+    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let base = dir.path().canonicalize().expect("canonical");
         let (root, outside) = (base.join("work"), base.join("outside"));
@@ -377,6 +423,111 @@ mod tests {
         std::fs::create_dir(&outside).expect("dir");
         std::fs::write(root.join("sub/a.txt"), "inside").expect("write");
         std::fs::write(outside.join("a.txt"), "secret").expect("write");
+        (dir, root, outside)
+    }
+
+    /// An endless reader that fails the test when read past `MAX_FILE + 1` bytes.
+    struct Endless(u64);
+
+    impl Read for Endless {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += buf.len() as u64;
+            assert!(self.0 <= MAX_FILE + 1, "read past the cap");
+            buf.fill(b'x');
+            Ok(buf.len())
+        }
+    }
+
+    // The cap reads one byte past `MAX_FILE`, to refuse a longer file, and
+    // never more: a file of exactly `MAX_FILE` bytes is read whole.
+    #[test]
+    fn a_read_stops_one_byte_past_the_cap() {
+        let mut endless = Endless(0);
+        let big = super::read_capped(&mut endless, "big.log");
+        assert_eq!(big, Err(format!("big.log: larger than {MAX_FILE} bytes")));
+        assert_eq!(endless.0, MAX_FILE + 1);
+        let full = super::read_capped(std::io::repeat(b'x').take(MAX_FILE), "full.log");
+        assert_eq!(full.map(|b| b.len() as u64), Ok(MAX_FILE));
+    }
+
+    // A path that will not resolve says so; only a path that resolves
+    // elsewhere is outside the root.
+    #[test]
+    fn a_path_that_will_not_resolve_is_not_called_outside_the_root() {
+        let (_dir, root, outside) = tree();
+        let gone = super::confined(&root, &root.join("gone.txt"), "gone.txt");
+        let msg = gone.expect_err("missing");
+        assert!(
+            msg.starts_with("gone.txt: ") && !msg.contains("outside"),
+            "{msg}"
+        );
+        let elsewhere = super::confined(&root, &outside.join("a.txt"), "a.txt");
+        assert_eq!(elsewhere, Err("a.txt: outside the working root".to_owned()));
+        let inside = super::confined(&root, &root.join("sub/a.txt"), "a.txt");
+        assert_eq!(inside, Ok(root.join("sub/a.txt")));
+    }
+
+    // The open file decides, never the name it was opened by: a link swapped
+    // in after the check leaves a name inside the root and an open file
+    // outside it.
+    #[test]
+    fn the_open_file_decides_not_the_checked_name() {
+        let (_dir, root, outside) = tree();
+        let name = root.join("sub/a.txt");
+        let open = |p: PathBuf| std::fs::File::open(p).expect("open");
+        assert!(!super::opened_inside(&root, &name, &open(outside.join("a.txt"))).expect("ok"));
+        assert!(super::opened_inside(&root, &name, &open(name.clone())).expect("ok"));
+    }
+
+    // A path longer than the first buffer (512 UTF-16 units) is returned
+    // whole, not cut: the call is repeated with the length it asked for.
+    #[cfg(windows)]
+    #[test]
+    fn a_final_path_longer_than_the_first_buffer_is_whole() {
+        let (_dir, root, _) = tree();
+        let mut folder = root.clone();
+        for _ in 0..6 {
+            folder.push("d".repeat(100));
+        }
+        std::fs::create_dir_all(&folder).expect("dir");
+        let long = folder.join("a.txt");
+        std::fs::write(&long, "inside").expect("write");
+        let f = std::fs::File::open(&long).expect("open");
+        assert!(long.as_os_str().len() > 512, "the path is long enough");
+        assert_eq!(super::final_path(&f).expect("final path"), long);
+    }
+
+    // A directory on the checked path swapped for a junction: the open
+    // follows it, and the handle's final path is outside the root.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_swapped_in_after_the_check_is_refused() {
+        let (_dir, root, outside) = tree();
+        let checked = root.join("sub/a.txt");
+        let read = || super::read_checked(&root, &checked, "sub/a.txt");
+        assert_eq!(read(), Ok(b"inside".to_vec()));
+        std::fs::remove_dir_all(root.join("sub")).expect("remove");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(root.join("sub"))
+            .arg(&outside)
+            .output()
+            .expect("mklink");
+        assert!(made.status.success(), "{made:?}");
+        assert_eq!(
+            read(),
+            Err("sub/a.txt: outside the working root".to_owned())
+        );
+    }
+
+    // `file` checked the path; a link swapped in before the open must not
+    // lead the read outside the root, whether it replaces the file or a
+    // directory on its path.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_swapped_in_after_the_check_is_refused() {
+        use std::os::unix::fs::symlink;
+        let (_dir, root, outside) = tree();
         let checked = root.join("sub/a.txt");
         let read = || super::read_checked(&root, &checked, "sub/a.txt");
         assert_eq!(read(), Ok(b"inside".to_vec()));
