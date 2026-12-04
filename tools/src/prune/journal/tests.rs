@@ -74,6 +74,60 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
     assert!(steps > 30, "only {steps} steps");
 }
 
+/// Safety property: `undo` stopped at any of its steps and run again finishes
+/// with every file back, whichever links the check made, changed or removed.
+#[cfg(unix)]
+#[test]
+fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
+    use std::os::unix::fs::symlink;
+    let link = |t: &'static str| -> Copy<'static> { (t.as_bytes(), true) };
+    let want = "f=file:f before l=link:t1 m=link:t1 n=absent k=link:t1 sub=dir sub/a.txt=file:sub a";
+    let mut bad = Vec::new();
+    let mut steps = 0;
+    for crash_at in 0..400 {
+        let d = tempfile::tempdir().expect("temp dir");
+        let root = d.path();
+        symlink("elsewhere", root.join("f")).expect("f");
+        symlink("t2", root.join("l")).expect("l");
+        symlink("made", root.join("n")).expect("n");
+        fs::write(root.join("k"), "k file").expect("k");
+        symlink("outside", root.join("sub")).expect("sub");
+        let mut j = Journal::create(root).expect("create");
+        j.record("f", Some(file(b"f before")), Some(link("elsewhere")))
+            .expect("f");
+        j.record("l", Some(link("t1")), Some(link("t2"))).expect("l");
+        j.record("m", Some(link("t1")), None).expect("m");
+        j.record("n", None, Some(link("made"))).expect("n");
+        j.record("k", Some(link("t1")), Some(file(b"k file")))
+            .expect("k");
+        j.record("sub/a.txt", Some(file(b"sub a")), None)
+            .expect("sub a");
+        j.record("sub", None, Some(link("outside"))).expect("sub");
+        BUDGET.with(|b| b.set(crash_at));
+        let first = undo(root);
+        BUDGET.with(|b| b.set(usize::MAX));
+        let second = if exists(root) { undo(root) } else { Ok(0) };
+        let node = |n: &str| match fs::symlink_metadata(root.join(n)) {
+            Err(_) => format!("{n}=absent"),
+            Ok(m) if m.file_type().is_symlink() => {
+                format!("{n}=link:{}", fs::read_link(root.join(n)).expect("link").display())
+            }
+            Ok(m) if m.is_dir() => format!("{n}=dir"),
+            Ok(_) => format!("{n}=file:{}", fs::read_to_string(root.join(n)).expect("read")),
+        };
+        let state = ["f", "l", "m", "n", "k", "sub", "sub/a.txt"].map(node).join(" ");
+        if second.is_err() || state != want || exists(root) || !stray_temp_files(root).is_empty() {
+            bad.push(format!("step {crash_at}: {second:?} {state}"));
+        }
+        steps = crash_at;
+        if first.is_ok() {
+            break;
+        }
+    }
+    assert!(steps > 10, "only {steps} steps");
+    assert!(bad.is_empty(), "undo cannot be rerun:\n{}", bad.join("\n"));
+}
+
 fn plain_fixture() -> (tempfile::TempDir, Journal) {
     let d = tempfile::tempdir().expect("temp dir");
     let j = Journal::create(d.path()).expect("create");

@@ -175,6 +175,8 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(p) = perms {
         fs::set_permissions(&tmp, p).map_err(io(&tmp))?;
     }
+    // Elsewhere a rename replaces a link in one step, without following it.
+    #[cfg(windows)]
     if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
         remove_entry(path, &m)?;
     }
@@ -507,6 +509,15 @@ pub fn undo(root: &Path) -> Result<usize, String> {
     for (n, rel) in e.files.iter().enumerate() {
         let (path, link) = walk(root, rel)?;
         let orig = original(&dir, &e, n)?;
+        // A check-made entry that an earlier, interrupted `undo` replaced with
+        // the folder holding other listed paths is done.
+        let inside = format!("{rel}/");
+        if orig == Node::Absent
+            && is_plain_dir(&path)
+            && e.files.iter().any(|f| f.starts_with(&inside))
+        {
+            continue;
+        }
         let parts: Vec<&str> = rel.split(['/', '\\']).collect();
         // Beneath a link the check made (journalled as made, and removed first
         // below), the file is not there to read: it must be recorded absent. A
