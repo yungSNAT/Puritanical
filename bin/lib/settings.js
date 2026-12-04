@@ -200,8 +200,9 @@ function addCommandHook(settings, event, opts) {
 // A hook is ours when its command runs a hook file the installer writes, named
 // <marker><name>.js|sh|ps1; a folder or other file that merely holds the marker,
 // such as ~/puritanical-notes/hook.js, is the user's.
+const HOOK_FILE = /[\\/]([\w-]+)\.(?:js|sh|ps1)(?=["'\s]|$)/g;
 function isOurs(h, marker) {
-  return !!h && typeof h.command === 'string' && new RegExp(`[\\\\/]${marker}[\\w-]+\\.(?:js|sh|ps1)(?=["'\\s]|$)`).test(h.command);
+  return !!h && typeof h.command === 'string' && [...h.command.matchAll(HOOK_FILE)].some(m => m[1].startsWith(marker));
 }
 
 // Takes out only the hook objects that run one of our hook files; an entry

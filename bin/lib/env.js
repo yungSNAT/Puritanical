@@ -93,8 +93,8 @@ const OLD_LISTED = /\bchisle\b/i; // formerly Chisle
 // mark (possibly inside colour codes) then the name (`✓ puritanical (4.0.0)`).
 // A longer name, a path, or a name on an indented detail line (`MCP servers:`,
 // `Excluded tools:`) is not ours.
-const GEMINI_LISTED = /^(?:\S+ )?puritanical(?= \(|$)/im;
-const GEMINI_OLD_LISTED = /^(?:\S+ )?chisle(?= \(|$)/im; // formerly Chisle
+const GEMINI_LISTED = /^(?:puritanical|\S+ puritanical)(?= \(|$)/im;
+const GEMINI_OLD_LISTED = /^(?:chisle|\S+ chisle)(?= \(|$)/im; // formerly Chisle
 
 function claudeDir(opts) {
   if (opts.configDir) return opts.configDir;

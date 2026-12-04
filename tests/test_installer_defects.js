@@ -243,10 +243,9 @@ const WRITES_RAN = ['-e', "require('fs').writeFileSync('ran.txt', 'x')"];
 function withLocalExe(name, fn) {
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Test fixture: copies node.exe into the isolated working directory.
   fs.copyFileSync(process.execPath, path.resolve(name + '.exe')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-  const key = 'NoDefaultCurrentDirectoryInExePath';
-  const was = process.env[key];
-  delete process.env[key];
-  try { fn(); } finally { if (was !== undefined) process.env[key] = was; }
+  const was = process.env.NoDefaultCurrentDirectoryInExePath;
+  delete process.env.NoDefaultCurrentDirectoryInExePath;
+  try { fn(); } finally { if (was !== undefined) process.env.NoDefaultCurrentDirectoryInExePath = was; }
   assert.equal(exists('ran.txt'), false, 'the file in the current directory ran');
 }
 
@@ -257,6 +256,16 @@ test('the MCP proxy exits 127 for a bare name that is only in the current direct
     assert.equal(r.status, 127);
     assert.match(r.stderr, /cannot start zzsrv-not-on-path: not found on PATH/);
   });
+});
+
+test('the MCP proxy, started as on Windows, exits 127 for a bare name that PATH does not hold', () => {
+  const proxy = JSON.stringify(repoPath('hooks', 'puritanical-mcp-proxy.js'));
+  const boot = `Object.defineProperty(process, 'platform', { value: 'win32' });
+    process.argv = [process.execPath, ${proxy}, '--', 'zzsrv-not-on-path', 'a'];
+    require('module')._load(${proxy}, null, true);`;
+  const r = spawnSync(process.execPath, ['-e', boot], { encoding: 'utf8', input: '', timeout: 15000 });
+  assert.equal(r.status, 127);
+  assert.match(r.stderr, /cannot start zzsrv-not-on-path: not found on PATH/);
 });
 
 test('the installer does not run a bare command that is only in the current directory', WIN, () => {
