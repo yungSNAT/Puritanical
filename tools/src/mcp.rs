@@ -440,7 +440,7 @@ mod tests {
     use std::path::PathBuf;
 
     /// `work/sub/a.txt` and `outside/a.txt`, canonical, with a different text each.
-    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    pub(super) fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let base = dir.path().canonicalize().expect("canonical");
         let (root, outside) = (base.join("work"), base.join("outside"));
@@ -566,78 +566,8 @@ mod tests {
         symlink(&outside, root.join("sub")).expect("symlink");
         assert_eq!(read(), refused, "a directory swapped for a link");
     }
-
-    // The reviewer's sequence: the file is opened through a link to a folder
-    // outside the root, the real folder is put back, and the link comes back.
-    // Whatever the name resolves to at each step, the open file is outside.
-    #[cfg(unix)]
-    #[test]
-    fn a_link_swapped_in_out_and_in_again_is_still_refused() {
-        use std::os::unix::fs::symlink;
-        let (_dir, root, outside) = tree();
-        let (sub, held) = (root.join("sub"), root.join("held"));
-        let checked = sub.join("a.txt");
-        std::fs::rename(&sub, &held).expect("hold the folder");
-        symlink(&outside, &sub).expect("link in");
-        let f = std::fs::File::open(&checked).expect("open through the link");
-        std::fs::remove_file(&sub).expect("link out");
-        std::fs::rename(&held, &sub).expect("folder back");
-        assert!(!super::opened_inside(&root, &checked, &f).expect("ok"));
-        std::fs::rename(&sub, &held).expect("hold the folder");
-        symlink(&outside, &sub).expect("link in again");
-        assert!(!super::opened_inside(&root, &checked, &f).expect("ok"));
-    }
-
-    // The same swap whilst the check runs: a thread flips the folder and the
-    // link as fast as it can, and the check, on a file opened outside the
-    // root, must never say inside. A refusal or an error is fine.
-    #[cfg(unix)]
-    #[test]
-    fn a_link_flipped_during_the_check_is_never_inside() {
-        use std::os::unix::fs::symlink;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        let (_dir, root, outside) = tree();
-        let (sub, held) = (root.join("sub"), root.join("held"));
-        let checked = sub.join("a.txt");
-        std::fs::rename(&sub, &held).expect("hold the folder");
-        symlink(&outside, &sub).expect("link in");
-        let f = std::fs::File::open(&checked).expect("open through the link");
-        std::fs::remove_file(&sub).expect("link out");
-        std::fs::rename(&held, &sub).expect("folder back");
-        let stop = AtomicBool::new(false);
-        let mut inside = false;
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                while !stop.load(Ordering::Relaxed) {
-                    let _ = std::fs::rename(&sub, &held);
-                    let _ = symlink(&outside, &sub);
-                    let _ = std::fs::remove_file(&sub);
-                    let _ = std::fs::rename(&held, &sub);
-                }
-            });
-            for _ in 0..20_000 {
-                if super::opened_inside(&root, &checked, &f).unwrap_or(false) {
-                    inside = true;
-                    break;
-                }
-            }
-            stop.store(true, Ordering::Relaxed);
-        });
-        assert!(!inside, "the open file is outside the root");
-    }
-
-    // A root reached through a symbolic link (macOS puts its temporary
-    // folders under `/var`, a link to `/private/var`) reads its own files:
-    // `serve` resolves the root, and the open file's path is compared to it.
-    #[cfg(unix)]
-    #[test]
-    fn a_root_under_a_linked_folder_reads_its_own_files() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let real = dir.path().join("real");
-        std::fs::create_dir_all(real.join("work/sub")).expect("dir");
-        std::fs::write(real.join("work/sub/a.txt"), "inside").expect("write");
-        std::os::unix::fs::symlink(&real, dir.path().join("link")).expect("symlink");
-        let root = dir.path().join("link/work").canonicalize().expect("root");
-        assert_eq!(super::file(&root, "sub/a.txt"), Ok(b"inside".to_vec()));
-    }
 }
+
+#[cfg(all(test, unix))]
+#[path = "mcp_link_tests.rs"]
+mod link_tests;
