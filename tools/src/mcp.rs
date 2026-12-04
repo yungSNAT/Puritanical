@@ -356,11 +356,36 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(std::fs::read_link(format!("/proc/self/fd/{fd}"))?.starts_with(root))
 }
 
-/// Other Unix: the checked path, resolved again after the open, must lie
-/// inside `root` and name the open file (same device and inode). A link
-/// swapped in for the open, out for the resolution and in again for the
-/// identity lookup is not caught.
-#[cfg(all(unix, not(target_os = "linux")))]
+/// macOS: the kernel's path for the open file (`F_GETPATH`), with every link
+/// resolved and no name looked up again, so no swap can mislead it. `root` is
+/// canonical, which on macOS includes `/private` for `/var` and `/tmp`. Like
+/// Linux, the check is by path.
+#[cfg(target_os = "macos")]
+fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    use std::ffi::{CStr, c_char, c_int};
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    const F_GETPATH: c_int = 50;
+    unsafe extern "C" {
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    }
+    // `MAXPATHLEN`, the least size `F_GETPATH` accepts.
+    let mut buf = [0u8; 1024];
+    // SAFETY: `f` owns a live descriptor, and `buf` is `MAXPATHLEN` bytes.
+    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    if unsafe { fcntl(f.as_raw_fd(), F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: on success the kernel wrote a NUL-terminated path into `buf`.
+    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    let path = unsafe { CStr::from_ptr(buf.as_ptr().cast::<c_char>()) };
+    Ok(Path::new(std::ffi::OsStr::from_bytes(path.to_bytes())).starts_with(root))
+}
+
+/// Other Unix (the BSDs, iOS and the rest): the checked path, resolved again
+/// after the open, must lie inside `root` and name the open file (same device
+/// and inode). A link swapped in for the open, out for the resolution and in
+/// again for the identity lookup is not caught.
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let named = path.canonicalize()?;
