@@ -22,6 +22,16 @@ pub(super) enum Node {
 /// A copy the journal keeps: bytes, and whether they are a link's target.
 pub type Saved<'a> = (&'a [u8], bool);
 
+/// Refuses `rel` when a folder above it is a link now.
+pub(super) fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
+    match crate::prune::walk(root, rel)?.1 {
+        Some(i) if i + 1 < rel.split(['/', '\\']).count() => {
+            Err(format!("{rel}: passes through a symbolic link"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// The target of the symbolic link at `path`, as bytes (Unix only).
 #[cfg(unix)]
 #[must_use]

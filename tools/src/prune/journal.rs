@@ -7,7 +7,7 @@
 mod link;
 
 use super::{io, safe_path, walk};
-use link::{Node, look, make_link};
+use link::{Node, beneath_no_link, look, make_link};
 pub use link::{Saved, read_link_bytes};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -512,16 +512,6 @@ fn done_earlier(e: &Entries, rel: &str, orig: &Node, path: &Path) -> bool {
 fn made_by_check(e: &Entries, above: &str) -> bool {
     let at = e.files.iter().position(|f| f == above);
     at.is_some_and(|m| e.created.contains(&m))
-}
-
-/// Refuses `rel` when a folder above it is a link now.
-fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
-    match walk(root, rel)?.1 {
-        Some(i) if i + 1 < rel.split(['/', '\\']).count() => {
-            Err(format!("{rel}: passes through a symbolic link"))
-        }
-        _ => Ok(()),
-    }
 }
 
 /// Restores every file the journal lists to its bytes before the run (or
