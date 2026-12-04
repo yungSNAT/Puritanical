@@ -169,27 +169,26 @@ fn group(body: impl Iterator<Item = char>, comma: bool) -> String {
 /// `text` without its string literals, escapes honoured.
 fn drop_literals(text: &str) -> impl Iterator<Item = char> + '_ {
     let (mut inside, mut escaped) = (false, false);
-    text.chars()
-        .filter(move |&c| match (inside, escaped, c) {
-            (true, true, _) => {
-                escaped = false;
-                false
-            }
-            (true, false, '\\') => {
-                escaped = true;
-                false
-            }
-            (true, false, '"') => {
-                inside = false;
-                false
-            }
-            (true, false, _) => false,
-            (false, _, '"') => {
-                inside = true;
-                false
-            }
-            (false, _, _) => true,
-        })
+    text.chars().filter(move |&c| match (inside, escaped, c) {
+        (true, true, _) => {
+            escaped = false;
+            false
+        }
+        (true, false, '\\') => {
+            escaped = true;
+            false
+        }
+        (true, false, '"') => {
+            inside = false;
+            false
+        }
+        (true, false, _) => false,
+        (false, _, '"') => {
+            inside = true;
+            false
+        }
+        (false, _, _) => true,
+    })
 }
 
 /// Whether `text` has a `cfg` prune's 4 builds do not cover: one naming

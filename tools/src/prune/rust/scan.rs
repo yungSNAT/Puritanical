@@ -325,8 +325,8 @@ impl<'ast> Visit<'ast> for CrateScan {
         }
         let segs = path_segs(p);
         // `default` is a derive's helper: an import can take the name.
-        let prelude = segs == ["default"]
-            || segs.last().is_some_and(|n| n == "test" || n == "bench");
+        let prelude =
+            segs == ["default"] || segs.last().is_some_and(|n| n == "test" || n == "bench");
         if prelude || items::tool_attr(a) {
             self.attr_macros.push((p.leading_colon.is_some(), segs));
         } else {

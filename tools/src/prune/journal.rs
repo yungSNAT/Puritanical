@@ -5,8 +5,8 @@
 //! restore the original bytes after a finished, failed or crashed run.
 
 use super::{io, safe_path, walk};
-pub use link::{Saved, read_link_bytes};
 use link::{Node, look, make_link};
+pub use link::{Saved, read_link_bytes};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};

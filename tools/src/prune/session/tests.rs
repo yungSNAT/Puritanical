@@ -147,8 +147,8 @@ fn a_link_the_check_made_off_unix_is_named_at_the_stop() {
     let empty = BTreeMap::new();
     let changed = [("l.txt".to_string(), false)];
     let at = (d.path(), &env, EMPTY_TREE);
-    let err = record_stopped(at, &mut journal, (&empty, &empty), false, &changed)
-        .expect_err("named");
+    let err =
+        record_stopped(at, &mut journal, (&empty, &empty), false, &changed).expect_err("named");
     assert!(
         err.starts_with("l.txt: a symbolic link, which prune cannot journal on this system"),
         "{err}"
