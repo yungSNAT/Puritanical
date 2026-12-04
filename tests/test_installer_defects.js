@@ -478,6 +478,20 @@ test('an explicit --force replaces an edited project rule even with --update, in
   }
 });
 
+test('--update --dry-run says it would keep an edited project rule, and --force --dry-run says it would write it', () => {
+  const cline = '.clinerules/puritanical.md';
+  const home = path.resolve('home');
+  const env = { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home };
+  makeDir('.clinerules', { recursive: true });
+  writeText(cline, 'my own rule\n');
+  const keep = runCLI(['--only', 'cline', '--update', '--dry-run'], env);
+  assert.match(keep.out, /would keep .*puritanical\.md/);
+  assert.doesNotMatch(keep.out, /would write/);
+  const write = runCLI(['--only', 'cline', '--update', '--force', '--dry-run'], env);
+  assert.match(write.out, /would write/);
+  assert.equal(readText(cline), 'my own rule\n');
+});
+
 test('--update replaces a project rule that matches a released copy', () => {
   const stale = 'a released rule\r\n';
   SHIPPED.add(crypto.createHash('sha256').update(stale.replace(/\r/g, '')).digest('hex'));
