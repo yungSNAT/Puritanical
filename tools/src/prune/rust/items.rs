@@ -89,8 +89,7 @@ pub(super) fn compiler_attr(a: &syn::Attribute) -> bool {
             "recursion_limit",
             "macro_export",
             "automatically_derived",
-            // Inert: a derive's helper and a nightly crate's feature gates.
-            "default",
+            // Inert: a nightly crate's feature gates.
             "feature",
         ]
         .iter()

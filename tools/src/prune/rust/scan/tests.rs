@@ -25,6 +25,19 @@ fn inert_attributes_leave_the_tree_followable() {
     assert!(!ok("#[derive(Default)]\nenum E { #[evil] A, B }\n"));
 }
 
+/// Safety property: `#[default]` is a derive helper, not a built-in, so an
+/// attribute macro an import names `default` makes the package unfollowable
+/// whilst a plain `#[default]` on a variant stays inert.
+#[test]
+fn an_attribute_macro_named_default_is_not_read_as_inert() {
+    let live = "#[default]\npub fn live() {}\n";
+    assert!(!ok(&format!("use pm::default;\n{live}")));
+    assert!(!ok(&format!("use pm::attr as default;\n{live}")));
+    assert!(!ok(&format!("use pm::*;\n{live}")));
+    assert!(!ok(&format!("fn default() {{}}\n{live}")));
+    assert!(ok("#[derive(Default)]\nenum E { #[default] A }\n"));
+}
+
 /// Safety property: the cause prune gives for a package it cannot follow
 /// is the one it found, with the path as written.
 #[test]

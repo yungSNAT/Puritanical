@@ -294,7 +294,7 @@ impl CrateScan {
                     && !self.has_ext_glob()
                     && !self.shadowed.contains(name)
                     && !self.defined.contains(name)
-                    && ["test", "bench"].contains(&name.as_str())
+                    && ["test", "bench", "default"].contains(&name.as_str())
             }
             [root, _, ..] if root == "rustfmt" || root == "clippy" => {
                 !leading && !self.has_ext_glob() && !self.shadowed.contains(root)
@@ -324,7 +324,9 @@ impl<'ast> Visit<'ast> for CrateScan {
             return;
         }
         let segs = path_segs(p);
-        let prelude = segs.last().is_some_and(|n| n == "test" || n == "bench");
+        // `default` is a derive's helper: an import can take the name.
+        let prelude = segs == ["default"]
+            || segs.last().is_some_and(|n| n == "test" || n == "bench");
         if prelude || items::tool_attr(a) {
             self.attr_macros.push((p.leading_colon.is_some(), segs));
         } else {
