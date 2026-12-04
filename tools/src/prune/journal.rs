@@ -574,10 +574,10 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         // below), the file is not there to read: it must be recorded absent.
         let beneath = link.filter(|&i| i + 1 < parts.len());
         let covered = |i: usize| e.files.contains(&parts[..=i].join("/"));
-        if let Some(i) = beneath {
-            if !covered(i) {
-                return Err(format!("{rel}: passes through a symbolic link"));
-            }
+        if let Some(i) = beneath
+            && !covered(i)
+        {
+            return Err(format!("{rel}: passes through a symbolic link"));
         }
         if beneath.map_or_else(
             || ours(&dir, &e, n, &orig, &path),

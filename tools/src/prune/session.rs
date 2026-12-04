@@ -235,6 +235,9 @@ fn search(
     }
 }
 
+/// Bytes and whether they are a symbolic link's target, or nothing.
+type Before = Option<(Vec<u8>, bool)>;
+
 /// The state of `path` before the run, as bytes and whether they are a
 /// symbolic link's target: prune's copy when `ours`, else Git's checkout from
 /// `tree` (the index can hold the check's own staging), or none if that tree
@@ -245,7 +248,7 @@ fn orig_before(
     orig: &BTreeMap<String, String>,
     path: &str,
     ours: bool,
-) -> Result<Result<Option<(Vec<u8>, bool)>, String>, String> {
+) -> Result<Result<Before, String>, String> {
     if ours {
         return Ok(Ok(Some((orig[path].clone().into_bytes(), false))));
     }
@@ -326,10 +329,10 @@ fn record_stopped(
             Ok((full, link)) => {
                 // A link the check made or left is recorded as a link, and
                 // nothing is read beneath one.
-                let last = path.split(['/', '\\']).count() - 1;
+                let leaf = path.split(['/', '\\']).count() - 1;
                 let now = match link {
                     None => std::fs::read(&full).ok().map(|b| (b, false)),
-                    Some(i) if i == last => journal::read_link_bytes(&full).map(|b| (b, true)),
+                    Some(i) if i == leaf => journal::read_link_bytes(&full).map(|b| (b, true)),
                     Some(_) => None,
                 };
                 let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));

@@ -7,14 +7,14 @@ fn run(root: &Path) -> Result<(), String> {
     let mut j = Journal::create(root)?;
     j.write("a.rs", b"cut once")?;
     j.write("a.rs", b"cut twice")?;
-    j.record("b.rs", file(b"b before"), file(b"b after"))?;
-    j.record("c.rs", None, file(b"c made"))?;
-    j.record("b.rs", file(b"b before"), file(b"b after"))?;
+    j.record("b.rs", Some(file(b"b before")), Some(file(b"b after")))?;
+    j.record("c.rs", None, Some(file(b"c made")))?;
+    j.record("b.rs", Some(file(b"b before")), Some(file(b"b after")))?;
     j.finish()
 }
 
-fn file(bytes: &[u8]) -> Option<Copy<'_>> {
-    Some((bytes, false))
+fn file(bytes: &[u8]) -> Copy<'_> {
+    (bytes, false)
 }
 
 fn stray_temp_files(root: &Path) -> Vec<String> {
@@ -50,7 +50,7 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
         let at = format!("crash at step {crash_at}: {ran:?}");
 
         // The restart: only what is on disk.
-        let listed = listed(&root.join(DIR)).map(|e| e.files).unwrap_or_default();
+        let listed = listed(&root.join(DIR)).map_or_else(|_| Vec::new(), |e| e.files);
         if exists(root) {
             assert!(undo(root).is_ok(), "{at}: undo");
         }

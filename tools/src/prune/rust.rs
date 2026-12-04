@@ -263,6 +263,17 @@ struct Owners {
 }
 
 impl Owners {
+    /// Every cause recorded for any package, once each.
+    fn every_cause(&self) -> String {
+        let all: BTreeSet<&str> = self
+            .unknown
+            .values()
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        all.into_iter().collect::<Vec<_>>().join(" and ")
+    }
+
     /// The causes recorded for `dir`, as a phrase for `package has ...`.
     fn why(&self, dir: &Path) -> Option<String> {
         self.unknown
@@ -376,15 +387,7 @@ pub fn find(root: &Path, env: &HashMap<String, String>) -> Result<Found, String>
     let mut platform: BTreeMap<PathBuf, bool> = BTreeMap::new();
     // A tree prune cannot follow may reach another package's file by `#[path]`
     // or `include!`.
-    let elsewhere = owners
-        .unknown
-        .values()
-        .flatten()
-        .cloned()
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>()
-        .join(" and ");
+    let elsewhere = owners.every_cause();
     for (file, names) in dead_by_file(&reports, &ws, &owners) {
         let Some(rel) = relative(root, &ws, file) else {
             found
