@@ -552,8 +552,9 @@ function findProgram(name, pathVar, pathExt, exists) {
 
 // The program a Windows command name resolves to on this machine, or null.
 function findOnPath(name) {
+  // A Store app execution alias exists but fails stat with EACCES; it still starts.
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Probes PATH candidates for the user's own MCP server command.
-  const isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } }; // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  const isFile = f => { try { return fs.statSync(f).isFile(); } catch (e) { return e.code === 'EACCES'; } }; // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   return findProgram(name, process.env.PATH || '', process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', isFile);
 }
 

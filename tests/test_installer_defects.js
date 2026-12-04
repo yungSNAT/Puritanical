@@ -236,6 +236,23 @@ test('findOnPath checks real files with the machine PATHEXT', () => {
   }
 });
 
+test('findOnPath counts a Store app alias, which stat refuses with EACCES, as present', (t) => {
+  const realStat = fs.statSync;
+  t.mock.method(fs, 'statSync', (p, ...rest) => {
+    if (/zzalias\.exe$/i.test(String(p))) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    if (/zzbroken\.exe$/i.test(String(p))) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return realStat(p, ...rest); // eslint-disable-line security/detect-non-literal-fs-filename -- Passes the stubbed call through to the real stat.
+  });
+  const was = [process.env.PATH, process.env.PATHEXT];
+  process.env.PATH = 'C:\\WindowsApps'; process.env.PATHEXT = '.exe';
+  try {
+    assert.equal(CONFIG.findOnPath('zzalias'), 'C:\\WindowsApps\\zzalias.exe');
+    assert.equal(CONFIG.findOnPath('zzbroken'), null);
+  } finally {
+    [process.env.PATH, process.env.PATHEXT] = was;
+  }
+});
+
 // A copy of node.exe in the current directory that leaves ran.txt behind when it
 // runs, with NoDefaultCurrentDirectoryInExePath unset whilst `fn` runs: this
 // machine may set it, and it hides the current directory from the search.
