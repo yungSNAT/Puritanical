@@ -193,6 +193,63 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
     assert_eq!(back, source);
 }
 
+/// Safety property: a journal step that fails as an error, whichever step of
+/// a first write it is, loses nothing: the file is back as it was, or the
+/// journal is kept and `undo` puts it back.
+#[test]
+fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
+    let source = "fn a() {}\nfn b() {}\n";
+    let mut failed = 0;
+    let mut bad = Vec::new();
+    for step in 0..60 {
+        let (d, env, journal) = stopped_fixture();
+        let a = d.path().join("a.rs");
+        std::fs::write(&a, source).expect("write");
+        let cuts = [Cut {
+            path: "a.rs".into(),
+            ranges: vec![(0, 10)],
+            kind: "function",
+            name: "a".into(),
+            line: 1,
+            risky: None,
+        }];
+        let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
+        let mut s = Session {
+            root: d.path(),
+            env: &env,
+            check: &[],
+            cuts: &cuts,
+            journal,
+            base: Counts::new(),
+            limit: Duration::ZERO,
+            disk: orig.clone(),
+            orig,
+            runs: 0,
+            stopped: Vec::new(),
+            tree: String::new(),
+            all_features: true,
+        };
+        journal::BUDGET.with(|b| b.set(step));
+        journal::ONE_SHOT.with(|o| o.set(true));
+        let set = s.set(&[0]);
+        journal::BUDGET.with(|b| b.set(usize::MAX));
+        journal::ONE_SHOT.with(|o| o.set(false));
+        if set.is_ok() {
+            break;
+        }
+        failed += 1;
+        let said = s.abandon();
+        // Whatever the journal still holds is what `undo` would put back.
+        let undone = !journal::exists(d.path()) || journal::undo(d.path()).is_ok();
+        let text = std::fs::read_to_string(&a).ok();
+        if !undone || text.as_deref() != Some(source) {
+            bad.push(format!("step {step}: {said}"));
+        }
+    }
+    assert!(failed > 10, "only {failed} steps failed");
+    assert!(bad.is_empty(), "lost the file:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
     let d = tempfile::tempdir().expect("temp dir");

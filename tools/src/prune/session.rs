@@ -57,8 +57,11 @@ impl Session<'_> {
         }
         for (path, text) in want {
             if self.disk[&path] != text {
-                self.journal.write(&path, text.as_bytes())?;
+                // Noted before the error is passed on: the file may be replaced
+                // already, and `abandon` must put it back.
+                let wrote = self.journal.write(&path, text.as_bytes());
                 self.disk.insert(path, text);
+                wrote?;
             }
         }
         Ok(true)

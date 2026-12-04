@@ -34,15 +34,23 @@ pub struct Journal {
 #[cfg(test)]
 thread_local! {
     /// Journal steps left before a test's injected crash (see `step`).
-    static BUDGET: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+    pub(crate) static BUDGET: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+    /// Whether the injected failure is one error, not a crash that lasts.
+    pub(crate) static ONE_SHOT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// One journal write step. A test sets `BUDGET`: once it is spent, this and
-/// every later step fails, as if the process had died there.
+/// every later step fails, as if the process had died there; with `ONE_SHOT`
+/// only this one fails, as an error the run goes on from.
 #[cfg(test)]
 fn step() -> Result<(), String> {
     BUDGET.with(|b| match b.get() {
-        0 => Err("injected crash".into()),
+        0 => {
+            if ONE_SHOT.with(std::cell::Cell::get) {
+                b.set(usize::MAX);
+            }
+            Err("injected crash".into())
+        }
         n => {
             b.set(n - 1);
             Ok(())
