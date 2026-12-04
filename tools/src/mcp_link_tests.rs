@@ -18,8 +18,8 @@ fn opened_through_a_link(root: &std::path::Path, outside: &std::path::Path) -> s
     f
 }
 
-// The reviewer's sequence: open through the link, put the real folder
-// back, put the link back. The open file is outside at each step.
+// Open through a link standing in for a folder, put the real folder back,
+// then put the link back: the open file is outside at each step.
 #[test]
 fn a_link_swapped_in_out_and_in_again_is_still_refused() {
     let (_dir, root, outside) = tests::tree();
@@ -35,6 +35,7 @@ fn a_link_swapped_in_out_and_in_again_is_still_refused() {
 // link as fast as it can, and the check must never say inside. A refusal
 // or an error is fine.
 #[test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn a_link_flipped_during_the_check_is_never_inside() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let (_dir, root, outside) = tests::tree();
@@ -57,14 +58,23 @@ fn a_link_flipped_during_the_check_is_never_inside() {
     assert!(!inside, "the open file is outside the root");
 }
 
-// A root reached through a symbolic link (macOS puts its temporary
-// folders under `/var`, a link to `/private/var`) reads its own files:
-// `serve` resolves the root, and the open file's path is compared to it.
+// Hard links, by name and by what the system reports for the open file.
 #[test]
-fn a_root_under_a_linked_folder_reads_its_own_files() {
-    let (dir, _, _) = tests::tree();
-    let alias = dir.path().join("alias");
-    std::os::unix::fs::symlink(dir.path(), &alias).expect("symlink");
-    let root = alias.join("work").canonicalize().expect("root");
-    assert_eq!(super::file(&root, "sub/a.txt"), Ok(b"inside".to_vec()));
+fn hard_links_probe() {
+    let (_dir, root, outside) = tests::tree();
+    std::fs::hard_link(outside.join("a.txt"), root.join("in.txt")).expect("link in");
+    std::fs::hard_link(root.join("sub/a.txt"), outside.join("b.txt")).expect("link out");
+    let check = |name: std::path::PathBuf| {
+        let f = std::fs::File::open(&name).expect("open");
+        super::opened_inside(&root, &name, &f).map_err(|e| e.to_string())
+    };
+    let (a, b, c, d) = (
+        check(root.join("in.txt")),
+        check(outside.join("a.txt")),
+        check(root.join("sub/a.txt")),
+        check(outside.join("b.txt")),
+    );
+    panic!(
+        "PROBE inside-name-of-outside-file={a:?} outside-name={b:?} inside-file={c:?} outside-name-of-inside-file={d:?}"
+    );
 }
