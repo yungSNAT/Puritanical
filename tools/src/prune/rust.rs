@@ -156,24 +156,21 @@ pub(super) fn compiles(
 }
 
 /// `body` (the text after an open `(`) up to its closing `)`, or up to the
-/// first comma at that level when `comma`.
-fn group(body: &str, comma: bool) -> &str {
+/// first comma at that level when `comma`. Reads no further than that.
+fn group(body: impl Iterator<Item = char>, comma: bool) -> String {
     let mut depth = 1;
-    let end = body
-        .char_indices()
-        .find(|&(_, c)| {
-            depth += i32::from(c == '(') - i32::from(c == ')');
-            depth == 0 || comma && depth == 1 && c == ','
-        })
-        .map_or(body.len(), |(j, _)| j);
-    &body[..end]
+    body.take_while(|&c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth != 0 && !(comma && depth == 1 && c == ',')
+    })
+    .collect()
 }
 
 /// `text` without its string literals, escapes honoured.
-fn drop_literals(text: &str) -> String {
+fn drop_literals(text: &str) -> impl Iterator<Item = char> + '_ {
     let (mut inside, mut escaped) = (false, false);
     text.chars()
-        .filter(|&c| match (inside, escaped, c) {
+        .filter(move |&c| match (inside, escaped, c) {
             (true, true, _) => {
                 escaped = false;
                 false
@@ -193,7 +190,6 @@ fn drop_literals(text: &str) -> String {
             }
             (false, _, _) => true,
         })
-        .collect()
 }
 
 /// Whether `text` has a `cfg` prune's 4 builds do not cover: one naming
@@ -211,8 +207,7 @@ fn uncovered_cfg(text: &str) -> bool {
             || rest.strip_prefix('(').is_some_and(|body| {
                 // String literals (feature names) go first: a bracket in one
                 // would end the predicate early.
-                let body = drop_literals(body);
-                let pred = group(&body, attr);
+                let pred = group(drop_literals(body), attr);
                 let other = pred
                     .split(|c: char| !(c.is_alphanumeric() || c == '_'))
                     .any(|w| !["", "test", "feature", "all", "any", "not"].contains(&w));
@@ -220,7 +215,7 @@ fn uncovered_cfg(text: &str) -> bool {
                     let after = pred[j + 3..].trim_start();
                     after
                         .strip_prefix('(')
-                        .is_some_and(|b| group(b, false).contains("feature"))
+                        .is_some_and(|b| group(b.chars(), false).contains("feature"))
                 });
                 // A comment can hide `not` from this scan.
                 let comment = pred.contains('/');
