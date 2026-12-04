@@ -1,0 +1,31 @@
+# Puritanical
+
+> Puritanical guides AI coding agents towards the smallest correct change: read the code and its callers, check that a reported bug still exists, reuse what is there and keep the behaviour callers rely on. It also sets plain, answer-first Australian English prose rules. Install with Node.js 18 or later: `npx github:yungSNAT/Puritanical --only codex` (swap `codex` for another agent id, drop `--only` to install for every detected agent, add `--dry-run` to preview). It supports 13 agents: Claude Code, Pi, Gemini CLI, Codex, Copilot CLI, OpenCode, Hermes Agent, and Cursor, Windsurf, Cline, Kiro, GitHub Copilot and Antigravity as project-scoped rule files. Licence: Apache-2.0 and MIT.
+
+## Start here
+
+- [README](https://github.com/yungSNAT/Puritanical/blob/main/README.md): what it does, the one-line install and the five rules
+- [Installation](https://github.com/yungSNAT/Puritanical/blob/main/INSTALL.md): every install route, the agent table and uninstall steps
+- [Installing on Windows](https://github.com/yungSNAT/Puritanical/blob/main/docs/install-windows.md): the Claude Code plugin and statusline on Windows
+- [Usage, config and FAQ](https://github.com/yungSNAT/Puritanical/blob/main/docs/usage.md): commands, settings and common questions
+
+## Rules and skills
+
+- [Canonical skill](https://github.com/yungSNAT/Puritanical/blob/main/skills/puritanical/SKILL.md): the full rules, the source every agent copy is built from
+- [Review skill](https://github.com/yungSNAT/Puritanical/blob/main/skills/puritanical-review/SKILL.md): finds unnecessary code in a diff
+- [Project rules](https://github.com/yungSNAT/Puritanical/blob/main/AGENTS.md): the rules for any project that reads AGENTS.md
+- [Agent portability](https://github.com/yungSNAT/Puritanical/blob/main/docs/agent-portability.md): how the rules reach each supported agent
+
+## Tools and evidence
+
+- [Prune](https://github.com/yungSNAT/Puritanical/blob/main/docs/prune.md): `puritanical-tools prune` removes dead Rust code and keeps a cut only if your own check still passes
+- [Benchmarks](https://github.com/yungSNAT/Puritanical/blob/main/docs/benchmarks.md): every published result, recomputed from the committed raw cells
+- [FAQ](https://github.com/yungSNAT/Puritanical/blob/main/docs/comparison.md): what the rules do and do not do
+
+## Project
+
+- [Contributing](https://github.com/yungSNAT/Puritanical/blob/main/CONTRIBUTING.md)
+- [Security policy](https://github.com/yungSNAT/Puritanical/blob/main/SECURITY.md)
+- [Support](https://github.com/yungSNAT/Puritanical/blob/main/SUPPORT.md)
+- [Changelog](https://github.com/yungSNAT/Puritanical/blob/main/CHANGELOG.md)
+- [Licence](https://github.com/yungSNAT/Puritanical/blob/main/LICENSE)
