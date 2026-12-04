@@ -253,6 +253,18 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
     assert_eq!(back, source);
 }
 
+/// The cut of `fn a() {}` (the first 10 bytes) in `a.rs`.
+fn cut_of_first_function() -> Cut {
+    Cut {
+        path: "a.rs".into(),
+        ranges: vec![(0, 10)],
+        kind: "function",
+        name: "a".into(),
+        line: 1,
+        risky: None,
+    }
+}
+
 /// Safety property: a journal step that fails as an error, whichever step of
 /// a first write it is, loses nothing: the file is back as it was, or the
 /// journal is kept and `undo` puts it back.
@@ -265,14 +277,7 @@ fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
         let (d, env, journal) = stopped_fixture();
         let a = d.path().join("a.rs");
         std::fs::write(&a, source).expect("write");
-        let cuts = [Cut {
-            path: "a.rs".into(),
-            ranges: vec![(0, 10)],
-            kind: "function",
-            name: "a".into(),
-            line: 1,
-            risky: None,
-        }];
+        let cuts = [cut_of_first_function()];
         let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
         let mut s = Session {
             root: d.path(),

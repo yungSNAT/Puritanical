@@ -303,6 +303,17 @@ fn unjournalled(path: &str, link: Option<usize>, changed: &[(String, bool)]) -> 
     (!listed).then(|| format!("{path}: passes through a symbolic link"))
 }
 
+/// What the check left at `path`: a file's bytes, or a link's target. A link
+/// the check made or left is recorded as a link, and nothing is read beneath one.
+fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
+    let leaf = path.split(['/', '\\']).count() - 1;
+    match link {
+        None => std::fs::read(full).ok().map(|b| (b, false)),
+        Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
+        Some(_) => None,
+    }
+}
+
 /// Notes that recording `path` failed, so the stop message names it.
 fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
     errs.extend(recorded.err().map(|e| format!("{path}: {e}")));
@@ -347,14 +358,7 @@ fn record_stopped(
         let before = orig.as_ref().map(|(b, link)| (b.as_slice(), *link));
         match walk(repo.0, path) {
             Ok((full, link)) => {
-                // A link the check made or left is recorded as a link, and
-                // nothing is read beneath one.
-                let leaf = path.split(['/', '\\']).count() - 1;
-                let now = match link {
-                    None => std::fs::read(&full).ok().map(|b| (b, false)),
-                    Some(i) if i == leaf => journal::read_link_bytes(&full).map(|b| (b, true)),
-                    Some(_) => None,
-                };
+                let now = left_at(&full, path, link);
                 let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
                 note(&mut errs, path, journal.record(path, before, after));
                 errs.extend(unjournalled(path, link, changed));
