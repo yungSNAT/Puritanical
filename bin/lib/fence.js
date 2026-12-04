@@ -136,8 +136,17 @@ function separator(existing) {
 function withoutFence(txt) {
   const { b, e, end } = fenceSpan(txt);
   if (e === -1) return null;
-  const tail = txt.slice(end).replace(/^\n/, '');
-  return (txt.slice(0, b) + tail).replace(/\n{3,}/g, '\n\n');
+  return closeGap(txt.slice(0, b), txt.slice(end).replace(/^\n/, ''));
+}
+
+// head + tail, with a run of 3 or more newlines where they meet cut to one blank
+// line. Blank runs elsewhere in the user's file stay as they were.
+function closeGap(head, tail) {
+  let h = head.length;
+  while (h > 0 && head.charAt(h - 1) === '\n') h--;
+  let t = 0;
+  while (tail.charAt(t) === '\n') t++;
+  return head.length - h + t < 3 ? head + tail : head.slice(0, h) + '\n\n' + tail.slice(t);
 }
 
 // Skills-root helpers for Agent-Skills hosts (OpenCode, Hermes). Both load
@@ -202,5 +211,5 @@ function pruneSkills(dstRoot, dryRun, names = ownedSkillNames().concat(oldSkillN
 
 module.exports = {
   FENCE_BEGIN, FENCE_END, fenceSpan, readText, writeText, exists, mkdirp, removeTree,
-  copyFile, writeFencedRuleset, withoutFence, withoutOldFence, copySkills, pruneSkills, oldSkillNames,
+  copyFile, writeFencedRuleset, withoutFence, closeGap, withoutOldFence, copySkills, pruneSkills, oldSkillNames,
 };

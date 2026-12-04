@@ -233,9 +233,9 @@ function installClaudeHooks(ctx) {
     return 'ok';
   }
 
-  copyHookFiles(hooksDst);
   const settings = SETTINGS.readSettings(settingsPath);
   if (settings === null) { warn('  settings.json unparseable; not touching it.'); return 'settings.json unparseable'; }
+  copyHookFiles(hooksDst);
   backupSettings(settingsPath);
   noteOldStatusLine(note, settings.statusLine, settingsPath);
   dropOldStandalone(ctx, settings);

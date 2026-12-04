@@ -504,7 +504,78 @@ function safeAtomicWrite(p, content, root) {
   }
 }
 
+// ── starting a program on Windows ───────────────────────────────────────────
+// Windows argv quoting in one pass: inside the quotes, n backslashes before a
+// quote become 2n+1 plus the quote, n at the end become 2n, others stay.
+function quoteWin(a) {
+  if (a !== '' && !/[\s"&|<>^()%!]/.test(a)) return a;
+  let out = '"';
+  let run = 0;
+  for (const ch of String(a)) {
+    if (ch === '\\') { run++; continue; }
+    out += '\\'.repeat(ch === '"' ? 2 * run + 1 : run) + ch;
+    run = 0;
+  }
+  return out + '\\'.repeat(2 * run) + '"';
+}
+
+// cmd.exe expands %...% before it reads a caret, and in %VAR:a=b% the name ends
+// at the colon, so a caret cannot stop the expansion. Each % is written as
+// %%cd:~,%: the second % opens a zero-length substring of CD, and the whole
+// reads as one literal %, in the line cmd.exe reads and again through %*.
+const pct = s => s.replace(/%/g, '%%cd:~,%');
+
+// An argument for a line cmd.exe reads, then a batch file reads again through
+// %*: argv quoting, then every other cmd metacharacter caret-escaped once for
+// each reading, and % written by pct, so cmd expands and splits nothing.
+function shellArg(a) {
+  const caret = s => s.replace(/[()!^"<>&|]/g, '^$&');
+  return pct(caret(caret(quoteWin(a))));
+}
+
+// The file `name` resolves to as Windows would run it: PATH directories in
+// order (just its own folder when it has a path), a PATHEXT suffix added unless
+// the name already ends in one, or null. `exists` tests one candidate path.
+function findProgram(name, pathVar, pathExt, exists) {
+  const w = path.win32;
+  const exts = pathExt.split(';').filter(Boolean);
+  const dirs = /[\\/]/.test(name) ? [''] : pathVar.replace(/"/g, '').split(';').filter(Boolean);
+  const suffixes = exts.some(e => e.toUpperCase() === w.extname(name).toUpperCase()) ? [''] : exts;
+  for (const dir of dirs) {
+    for (const ext of suffixes) {
+      const file = dir ? w.join(dir, name + ext) : name + ext;
+      if (exists(file)) return file;
+    }
+  }
+  return null;
+}
+
+// The program a Windows command name resolves to on this machine, or null.
+function findOnPath(name) {
+  // A Store app execution alias exists but fails stat with EACCES; it still starts.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Probes PATH candidates for the user's own MCP server command.
+  const isFile = f => { try { return fs.statSync(f).isFile(); } catch (e) { return e.code === 'EACCES'; } }; // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  return findProgram(name, process.env.PATH || '', process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD', isFile);
+}
+
+// How to start a server or agent command: { file, args, shell } for child_process.spawn,
+// or { error } when it cannot be started as asked.
+// An executable is spawned directly, so no shell reads its arguments. Only a
+// .cmd or .bat shim needs cmd.exe, and then its arguments go through shellArg.
+function launchPlan(cmd, isWin, find) {
+  const file = isWin ? find(cmd[0]) : null;
+  // A bare name that PATH does not hold is not found: handed to the spawn as it
+  // stands, Windows would also try <name>.exe in the current directory.
+  if (isWin && !file && !/[\\/]/.test(cmd[0])) return { error: 'not found on PATH' };
+  if (!file) return { file: cmd[0], args: cmd.slice(1), shell: false };
+  if (!/\.(cmd|bat)$/i.test(file)) return { file, args: cmd.slice(1), shell: false };
+  // cmd.exe ends its line at a CR or LF and drops the rest, so refuse rather than start the shim short.
+  if (cmd.slice(1).some(a => /[\r\n]/.test(a))) return { error: 'a .cmd or .bat shim cannot take an argument with a line break' };
+  return { file: [pct(`"${file}"`), ...cmd.slice(1).map(shellArg)].join(' '), args: [], shell: true };
+}
+
 module.exports = {
+  quoteWin, findProgram, findOnPath, launchPlan,
   NAME, OLD_NAME, aliasOldEnv, getOldConfigDir, isLink, moveIfAbsent, migrateOldState, migrateOldConfig, isOldStatusLine, isOwnedStatusLine,
   LEGACY_MODES, legacySetting, getDefaultMode, getClaudeDir, getCopilotDir, getOpencodeDir, getOpencodeStateDir, getConfigDir,
   VALID_MODES, safeWriteFlag, readFlag, readJsonFile, readRegularFile, readSettingsText, secureDirectory, safeAtomicWrite,

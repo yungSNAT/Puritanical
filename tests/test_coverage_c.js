@@ -157,7 +157,7 @@ test('MCP proxy prints usage and exits with status 2 when no command is supplied
   assert.equal(run.stderr, 'usage: puritanical-mcp-proxy -- <command> [args...]\n');
 });
 
-test('MCP proxy Windows branch quotes special arguments and leaves plain arguments unquoted', (t) => {
+test('MCP proxy Windows branch spawns a command it cannot resolve directly with literal arguments', (t) => {
   const { env } = isolatedEnv(t, 'puritanical-proxy-win-', {
     PURITANICAL_COMPRESS: '0',
     PURITANICAL_DEFAULT_MODE: 'on',
@@ -201,7 +201,7 @@ test('MCP proxy Windows branch quotes special arguments and leaves plain argumen
       process.execPath,
       proxy,
       '--',
-      'plain',
+      'tools/plain',
       '',
       'has space',
       'a"b',
@@ -227,18 +227,10 @@ test('MCP proxy Windows branch quotes special arguments and leaves plain argumen
   assert.equal(run.stderr, '');
 
   const captured = JSON.parse(run.stdout);
-  const expectedCommand = [
-    'plain',
-    '""',
-    '"has space"',
-    '"a\\"b"',
-    '"tail \\\\"',
-  ].join(' ');
-
-  assert.equal(captured.file, expectedCommand);
-  assert.deepEqual(captured.args, []);
+  assert.equal(captured.file, 'tools/plain');
+  assert.deepEqual(captured.args, ['', 'has space', 'a"b', 'tail \\']);
   assert.deepEqual(captured.options.stdio, ['pipe', 'pipe', 'inherit']);
-  assert.equal(captured.options.shell, true);
+  assert.equal(captured.options.shell, false);
   assert.equal(captured.options.windowsHide, true);
 });
 
@@ -283,7 +275,7 @@ test('MCP proxy pauses server output on backpressure and resumes it after drain'
     };
 
     clearModule(proxy);
-    process.argv = [process.execPath, proxy, '--', 'fake-server'];
+    process.argv = [process.execPath, proxy, '--', 'tools/fake-server'];
     Module._load(proxy, null, true);
 
     const request = JSON.stringify({
