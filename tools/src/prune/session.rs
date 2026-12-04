@@ -283,11 +283,22 @@ fn orig_before(
     }
 }
 
-/// The warning for a link above `path` that `git status` did not list, so
-/// `undo` will refuse it: `link` is the index of `path`'s first link part.
+/// The warning for a link prune did not journal: above `path`, where `git
+/// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
+/// it: `link` is the index of `path`'s first link part.
 fn unjournalled(path: &str, link: Option<usize>, changed: &[(String, bool)]) -> Option<String> {
     let parts: Vec<&str> = path.split(['/', '\\']).collect();
-    let above = parts[..=link?].join("/");
+    let i = link?;
+    if i + 1 == parts.len() {
+        // The link at `path` itself, which prune journals on Unix only.
+        #[cfg(not(unix))]
+        return Some(format!(
+            "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
+        ));
+        #[cfg(unix)]
+        return None;
+    }
+    let above = parts[..=i].join("/");
     let listed = changed.iter().any(|(p, _)| *p == above);
     (!listed).then(|| format!("{path}: passes through a symbolic link"))
 }

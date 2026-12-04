@@ -134,6 +134,27 @@ fn a_link_git_does_not_list_above_a_changed_file_is_named_at_the_stop() {
     );
 }
 
+/// Safety property: off Unix a link the check made cannot be journalled, so
+/// the stop names it instead of recording it as made and removed.
+#[cfg(windows)]
+#[test]
+fn a_link_the_check_made_off_unix_is_named_at_the_stop() {
+    let (d, env, mut journal) = stopped_fixture();
+    std::fs::write(d.path().join("t.txt"), "t").expect("write");
+    if std::os::windows::fs::symlink_file("t.txt", d.path().join("l.txt")).is_err() {
+        return; // This account cannot make links.
+    }
+    let empty = BTreeMap::new();
+    let changed = [("l.txt".to_string(), false)];
+    let at = (d.path(), &env, EMPTY_TREE);
+    let err = record_stopped(at, &mut journal, (&empty, &empty), false, &changed)
+        .expect_err("named");
+    assert!(
+        err.starts_with("l.txt: a symbolic link, which prune cannot journal on this system"),
+        "{err}"
+    );
+}
+
 /// Safety property: when the journal cannot be repaired, the stop message
 /// names every path that was left unrecorded.
 #[test]
