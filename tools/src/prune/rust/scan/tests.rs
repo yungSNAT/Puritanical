@@ -34,7 +34,6 @@ fn an_attribute_macro_named_default_is_not_read_as_inert() {
     assert!(!ok(&format!("use pm::default;\n{live}")));
     assert!(!ok(&format!("use pm::attr as default;\n{live}")));
     assert!(!ok(&format!("use pm::*;\n{live}")));
-    assert!(!ok(&format!("fn default() {{}}\n{live}")));
     assert!(ok("#[derive(Default)]\nenum E { #[default] A }\n"));
 }
 

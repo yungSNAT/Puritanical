@@ -499,6 +499,19 @@ fn original(dir: &Path, e: &Entries, n: usize) -> Result<Node, String> {
     })
 }
 
+/// Whether the entry `rel`, a check-made one, is done: an earlier, interrupted
+/// `undo` replaced it with the folder holding other listed paths.
+fn done_earlier(e: &Entries, rel: &str, orig: &Node, path: &Path) -> bool {
+    let inside = format!("{rel}/");
+    *orig == Node::Absent && is_plain_dir(path) && e.files.iter().any(|f| f.starts_with(&inside))
+}
+
+/// Whether the journal lists `above` as made by the check.
+fn made_by_check(e: &Entries, above: &str) -> bool {
+    let at = e.files.iter().position(|f| f == above);
+    at.is_some_and(|m| e.created.contains(&m))
+}
+
 /// Restores every file the journal lists to its bytes before the run (or
 /// removes it when it did not exist), then removes the journal. Refuses,
 /// changing nothing, when a file holds bytes neither prune nor its stopped
@@ -517,13 +530,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
     for (n, rel) in e.files.iter().enumerate() {
         let (path, link) = walk(root, rel)?;
         let orig = original(&dir, &e, n)?;
-        // A check-made entry that an earlier, interrupted `undo` replaced with
-        // the folder holding other listed paths is done.
-        let inside = format!("{rel}/");
-        if orig == Node::Absent
-            && is_plain_dir(&path)
-            && e.files.iter().any(|f| f.starts_with(&inside))
-        {
+        if done_earlier(&e, rel, &orig, &path) {
             continue;
         }
         let parts: Vec<&str> = rel.split(['/', '\\']).collect();
@@ -531,13 +538,8 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         // below), the file is not there to read: it must be recorded absent. A
         // link that was there before the run is never written through.
         let beneath = link.filter(|&i| i + 1 < parts.len());
-        let covered = |i: usize| {
-            let above = parts[..=i].join("/");
-            let at = e.files.iter().position(|f| *f == above);
-            at.is_some_and(|m| e.created.contains(&m))
-        };
         if let Some(i) = beneath
-            && !covered(i)
+            && !made_by_check(&e, &parts[..=i].join("/"))
         {
             return Err(format!("{rel}: passes through a symbolic link"));
         }
