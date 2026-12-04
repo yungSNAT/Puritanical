@@ -105,7 +105,7 @@ fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
 }
 
 /// Records the tracked `sub/a.txt`, which the check left beneath `sub`, a link
-/// outside Git's view (so it is not among the changed paths), to a folder
+/// outside Git's view (so it is not amongst the changed paths), to a folder
 /// holding another `a.txt`.
 #[cfg(unix)]
 fn under_a_link() -> (tempfile::TempDir, Result<(), String>) {

@@ -4,6 +4,8 @@
 //! first edits it, and every write is an atomic replace, so `undo` can
 //! restore the original bytes after a finished, failed or crashed run.
 
+mod link;
+
 use super::{io, safe_path, walk};
 use link::{Node, look, make_link};
 pub use link::{Saved, read_link_bytes};
@@ -659,8 +661,6 @@ pub fn clear(root: &Path) -> Result<(), String> {
     absent_ok(fs::remove_dir_all(&dir)).map_err(io(&dir))?;
     sync_dir(root)
 }
-
-mod link;
 
 #[cfg(test)]
 mod tests;
