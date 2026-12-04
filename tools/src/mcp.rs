@@ -394,6 +394,7 @@ fn final_path(f: &std::fs::File) -> std::io::Result<PathBuf> {
     let mut buf = vec![0u16; 512];
     loop {
         // SAFETY: `f` owns a live handle, and `buf` is `buf.len()` u16s long.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
         let n = unsafe {
             GetFinalPathNameByHandleW(f.as_raw_handle(), buf.as_mut_ptr(), buf.len() as u32, 0)
         } as usize;
