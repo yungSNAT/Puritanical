@@ -171,44 +171,40 @@ fn undo_restores_what_the_run_began_with_whatever_the_check_staged() {
     }
 }
 
+/// Safety property: a symbolic link a check makes is journalled as a link
+/// (never followed), and `undo` removes it, leaving the tree as it began.
 #[cfg(unix)]
 #[test]
-fn a_file_prune_cannot_record_is_named_and_the_journal_kept() {
+fn a_link_the_check_makes_is_journalled_and_undo_removes_it() {
     let d = repo_d();
     let dir = d.path();
     let out = once_cut(dir, "ln -s other.txt link.txt");
-    assert!(
-        out.stderr
-            .contains("; recording them failed: link.txt: passes through a symbolic link"),
-        "{}",
-        out.stderr
-    );
-    assert!(dir.join(journal::DIR).exists());
-    fs::remove_file(dir.join("link.txt")).expect("rm");
-    assert_eq!(prune(dir, &["undo"]).code, 0);
+    assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO));
+    let undo = prune(dir, &["undo"]);
+    assert_eq!(undo.code, 0, "{}", undo.stderr);
+    assert!(fs::symlink_metadata(dir.join("link.txt")).is_err());
     clean(dir);
 }
 
-const NOT_JOURNALLED: &str = "a symbolic link or submodule in Git, which prune does not journal";
+const NOT_JOURNALLED: &str = "a submodule in Git, which prune does not journal";
 
+/// Safety property: a tracked symbolic link the check removes or retargets
+/// comes back as the same link (its target from Git), never as a file holding
+/// the target's bytes, and `undo` leaves nothing for `git status`.
 #[cfg(unix)]
 #[test]
-fn a_tracked_link_the_check_changes_is_named_and_never_restored_as_a_file() {
+fn a_tracked_link_the_check_changes_is_put_back_as_a_link() {
     let d = repo_d();
     let dir = d.path();
     std::os::unix::fs::symlink("other.txt", dir.join("link.txt")).expect("symlink");
     commit(dir);
     for script in ["rm link.txt", "ln -sfn src/lib.rs link.txt"] {
         let out = once_cut(dir, script);
-        let tail = format!("recording them failed: link.txt: {NOT_JOURNALLED}; {FOR_UNDO}");
-        assert_eq!(out.stderr, stopped("link.txt", &tail), "{script}");
+        assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO), "{script}");
         let undo = prune(dir, &["undo"]);
         assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
-        // Undo leaves the link as the check left it, never a file holding its target.
-        let file =
-            fs::symlink_metadata(dir.join("link.txt")).is_ok_and(|m| !m.file_type().is_symlink());
-        assert!(!file, "{script}");
-        git(dir, &["checkout", "--", "link.txt"]);
+        let target = fs::read_link(dir.join("link.txt")).expect("still a link");
+        assert_eq!(target, Path::new("other.txt"), "{script}");
         clean(dir);
     }
 }
@@ -420,7 +416,7 @@ fn undo_refuses_a_symlinked_journal_file() {
 
 #[cfg(unix)]
 #[test]
-fn replacing_an_existing_file_with_a_symlink_still_restores_it_after_removal() {
+fn replacing_an_existing_file_with_a_symlink_restores_it_and_removes_the_link() {
     let d = repo_d();
     let dir = d.path();
     for (script, target, expect) in [
@@ -436,17 +432,10 @@ fn replacing_an_existing_file_with_a_symlink_still_restores_it_after_removal() {
         ),
     ] {
         let out = once_cut(dir, script);
-        assert!(
-            out.stderr.contains(&format!(
-                "; recording them failed: {target}: passes through a symbolic link"
-            )),
-            "{script}: {}",
-            out.stderr
-        );
-        // Refuses whilst the link is still there.
-        assert_eq!(prune(dir, &["undo"]).code, 1, "{script}");
-        fs::remove_file(dir.join(target)).expect("rm link");
-        assert_eq!(prune(dir, &["undo"]).code, 0, "{script}");
+        assert_eq!(out.stderr, stopped(target, FOR_UNDO), "{script}");
+        // The link goes and the file beneath it returns.
+        let undo = prune(dir, &["undo"]);
+        assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
         assert_eq!(read(dir, target), expect, "{script}");
         clean(dir);
     }
@@ -465,12 +454,7 @@ fn replacing_a_tracked_directory_with_a_symlink_or_file_restores_it() {
     let dir = d.path();
 
     let out = once_cut(dir, "rm -rf sub && ln -s src sub");
-    assert!(
-        out.stderr.contains("passes through a symbolic link"),
-        "{}",
-        out.stderr
-    );
-    fs::remove_file(dir.join("sub")).expect("rm link");
+    assert_eq!(out.stderr, stopped("sub/a.txt, sub", FOR_UNDO));
     let undo = prune(dir, &["undo"]);
     assert_eq!(undo.code, 0, "{}", undo.stderr);
     assert_eq!(read(dir, "sub/a.txt"), "a\n");

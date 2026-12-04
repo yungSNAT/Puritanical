@@ -79,22 +79,41 @@ pub fn outermost(cuts: Vec<Cut>) -> Vec<Cut> {
 /// # Errors
 /// The path is not a plain path inside the root.
 pub fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    match walk(root, rel)? {
+        (path, None) => Ok(path),
+        (_, Some(_)) => Err(format!("{rel}: passes through a symbolic link")),
+    }
+}
+
+/// Whether Windows resolves `part` to `.git`: other case, trailing dots and
+/// spaces, or its short name. Refused on every system, so a journal reads alike.
+fn is_dot_git(part: &str) -> bool {
+    let name = part.trim_end_matches(['.', ' ']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
+}
+
+/// `rel` inside `root` and the index of its first component that is a
+/// symbolic link (never followed), if any.
+///
+/// # Errors
+/// The path is not a plain path inside the root.
+pub fn walk(root: &Path, rel: &str) -> Result<(PathBuf, Option<usize>), String> {
     let mut path = root.to_path_buf();
+    let (mut link, mut i) = (None, 0);
     for part in rel.split(['/', '\\']) {
-        if part.is_empty()
-            || part == "."
-            || part == ".."
-            || part.contains(':')
-            || part.eq_ignore_ascii_case(".git")
+        if part.is_empty() || part == "." || part == ".." || part.contains(':') || is_dot_git(part)
         {
             return Err(format!("{rel}: not a plain path inside the repository"));
         }
         path.push(part);
-        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(format!("{rel}: passes through a symbolic link"));
+        if link.is_none()
+            && std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink())
+        {
+            link = Some(i);
         }
+        i += 1;
     }
-    Ok(path)
+    Ok((path, link))
 }
 
 #[derive(Default)]

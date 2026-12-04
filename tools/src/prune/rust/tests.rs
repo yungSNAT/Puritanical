@@ -18,6 +18,33 @@ fn cfgs_the_builds_cover_are_told_from_the_rest() {
     assert!(uncovered_cfg("cfg!(not (any(test, feature = \"y\")))"));
 }
 
+/// Safety property: a bracket or the word `not` inside a string literal in a
+/// cfg never changes where the predicate ends, so a later `not(feature)` is
+/// still found and the package stays risky.
+#[test]
+fn brackets_in_a_cfg_string_do_not_hide_a_later_not_feature() {
+    assert!(uncovered_cfg(
+        "#[cfg(all(feature = \"a))\", not(feature = \"b\")))]"
+    ));
+    // An escaped quote does not end the string early.
+    assert!(uncovered_cfg(
+        "#[cfg(all(feature = \"a\\\"))\", not(feature = \"b\")))]"
+    ));
+    assert!(!uncovered_cfg("#[cfg(all(feature = \"a))\", test))]"));
+    assert!(!uncovered_cfg("#[cfg(feature = \"not(feature)\")]"));
+}
+
+/// A large generated file of feature-only cfgs is scanned in time linear in
+/// its size (the old scan copied the rest of the file for every cfg).
+#[test]
+fn many_cfgs_are_scanned_in_linear_time() {
+    let text = "#[cfg(feature = \"a\")]\nfn f() {}\n".repeat(32_000);
+    let start = std::time::Instant::now();
+    assert!(!uncovered_cfg(&text));
+    let took = start.elapsed();
+    assert!(took.as_secs() < 5, "32,000 cfgs took {took:?}");
+}
+
 #[test]
 fn a_comment_in_a_cfg_or_a_macro_call_among_items_is_not_followed() {
     // A comment can hide `not` from the scan: prune does not read through one.
@@ -36,11 +63,11 @@ fn a_comment_in_a_cfg_or_a_macro_call_among_items_is_not_followed() {
     let lib = d.path().join("lib.rs");
     // A macro call can expand to `mod util;`; a macro definition loads nothing.
     std::fs::write(&lib, "macro_rules! m { () => { mod util; } }\n").expect("lib");
-    assert!(scan::tree(&lib).is_some());
+    assert!(scan::tree(&lib).is_ok());
     std::fs::write(&lib, "macro_rules! m { () => { mod util; } }\nm!();\n").expect("lib");
-    assert!(scan::tree(&lib).is_none());
+    assert!(scan::tree(&lib).is_err());
     std::fs::write(&lib, "mod inner { thread_local! {} }\n").expect("lib");
-    assert!(scan::tree(&lib).is_none());
+    assert!(scan::tree(&lib).is_err());
 }
 
 #[cfg(unix)]

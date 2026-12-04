@@ -4,7 +4,11 @@
 //! first edits it, and every write is an atomic replace, so `undo` can
 //! restore the original bytes after a finished, failed or crashed run.
 
-use super::{io, safe_path};
+mod link;
+
+use super::{io, safe_path, walk};
+use link::{Node, beneath_no_link, look, make_link, under_link};
+pub use link::{Saved, read_link_bytes};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -23,6 +27,52 @@ pub struct Journal {
     created: Vec<usize>,
     /// Entries whose file the check removed.
     deleted: Vec<usize>,
+    /// Entries whose `orig` copy is a symbolic link's target, not file bytes.
+    orig_links: Vec<usize>,
+    /// Entries whose `wrote` copy is a symbolic link's target.
+    now_links: Vec<usize>,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Journal steps left before a test's injected crash (see `step`).
+    pub(crate) static BUDGET: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+    /// Whether the injected failure is one error, not a crash that lasts.
+    pub(crate) static ONE_SHOT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// One journal write step. A test sets `BUDGET`: once it is spent, this and
+/// every later step fails, as if the process had died there; with `ONE_SHOT`
+/// only this one fails, as an error the run goes on from.
+#[cfg(test)]
+fn step() -> Result<(), String> {
+    BUDGET.with(|b| match b.get() {
+        0 => {
+            if ONE_SHOT.with(std::cell::Cell::get) {
+                b.set(usize::MAX);
+            }
+            Err("injected crash".into())
+        }
+        n => {
+            b.set(n - 1);
+            Ok(())
+        }
+    })
+}
+
+#[cfg(not(test))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the test build injects crashes here"
+)]
+fn step() -> Result<(), String> {
+    Ok(())
+}
+
+/// Renames `from` over `to`, as one journal step.
+fn rename(from: &Path, to: &Path) -> Result<(), String> {
+    step()?;
+    fs::rename(from, to).map_err(io(to))
 }
 
 /// Whether `path` is a plain folder (never following a symbolic link).
@@ -89,19 +139,22 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Ok(m) = fs::symlink_metadata(path) {
         remove_entry(path, &m)?;
     }
+    step()?;
     let mut f = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(io(path))?;
-    f.write_all(bytes)
-        .and_then(|()| f.sync_all())
-        .map_err(io(path))
+    step()?;
+    f.write_all(bytes).map_err(io(path))?;
+    step()?;
+    f.sync_all().map_err(io(path))
 }
 
 /// Flushes a directory entry change (a rename) to disk where the OS allows it.
 #[cfg_attr(not(unix), allow(clippy::unnecessary_wraps))]
 fn sync_dir(dir: &Path) -> Result<(), String> {
+    step()?;
     #[cfg(unix)]
     fs::File::open(dir)
         .and_then(|d| d.sync_all())
@@ -132,10 +185,12 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(p) = perms {
         fs::set_permissions(&tmp, p).map_err(io(&tmp))?;
     }
+    // Elsewhere a rename replaces a link in one step, without following it.
+    #[cfg(windows)]
     if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
         remove_entry(path, &m)?;
     }
-    fs::rename(&tmp, path).map_err(io(path))?;
+    rename(&tmp, path)?;
     sync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 
@@ -175,6 +230,8 @@ impl Journal {
             files: Vec::new(),
             created: Vec::new(),
             deleted: Vec::new(),
+            orig_links: Vec::new(),
+            now_links: Vec::new(),
         };
         j.save(false)?;
         Ok(j)
@@ -187,6 +244,8 @@ impl Journal {
             "files": self.files,
             "created": self.created,
             "deleted": self.deleted,
+            "orig_links": self.orig_links,
+            "now_links": self.now_links,
         })
         .to_string()
     }
@@ -240,45 +299,66 @@ impl Journal {
         let wrote = self.dir.join("wrote");
         let next = wrote.join(format!("{n}.new"));
         write_synced(&next, bytes)?;
-        fs::rename(&next, wrote.join(n.to_string())).map_err(io(&next))?;
+        rename(&next, &wrote.join(n.to_string()))?;
         sync_dir(&wrote)
     }
 
-    fn record_now(&mut self, n: usize, now: Option<&[u8]>) -> Result<(), String> {
-        if let Some(bytes) = now {
-            self.write_wrote(n, bytes)
-        } else {
+    fn record_now(&mut self, n: usize, now: Option<Saved<'_>>) -> Result<(), String> {
+        if let Some((bytes, _)) = now {
+            self.write_wrote(n, bytes)?;
+        }
+        let link = now.is_some_and(|(_, link)| link);
+        let was = self.now_links.contains(&n);
+        self.now_links.retain(|&m| m != n);
+        if link {
+            self.now_links.push(n);
+        }
+        if now.is_none() {
             self.deleted.push(n);
+        }
+        if now.is_none() || link != was {
             self.save(false)
+        } else {
+            Ok(())
         }
     }
 
-    /// Records a file a check changed: its bytes before the run (`orig`, `None`
+    /// Records a path a check changed: its state before the run (`orig`, `None`
     /// if the check created it) and what the check left (`now`, `None` if
-    /// removed or replaced by a symlink). For a new entry, both copies hit disk
-    /// before `journal.json` publishes it.
+    /// removed), each a file's bytes or a symbolic link's target. For a new
+    /// entry, both copies hit disk before `journal.json` publishes it.
     ///
     /// # Errors
     /// The journal cannot be written.
     pub fn record(
         &mut self,
         rel: &str,
-        orig: Option<&[u8]>,
-        now: Option<&[u8]>,
+        orig: Option<Saved<'_>>,
+        now: Option<Saved<'_>>,
     ) -> Result<(), String> {
         if let Some(n) = self.files.iter().position(|f| f == rel) {
             return self.record_now(n, now);
         }
         let n = self.files.len();
-        if let Some(bytes) = orig {
+        if let Some((bytes, _)) = orig {
             self.write_orig(n, bytes)?;
-        } else {
+        }
+        if let Some((bytes, _)) = now {
+            self.write_wrote(n, bytes)?;
+        }
+        // Listed only once both copies are down: a write that fails leaves
+        // the index as it was, so the next entry takes this number cleanly.
+        if orig.is_none() {
             self.created.push(n);
         }
-        if let Some(bytes) = now {
-            self.write_wrote(n, bytes)?;
-        } else {
+        if now.is_none() {
             self.deleted.push(n);
+        }
+        if orig.is_some_and(|(_, link)| link) {
+            self.orig_links.push(n);
+        }
+        if now.is_some_and(|(_, link)| link) {
+            self.now_links.push(n);
         }
         self.files.push(rel.to_string());
         self.save(false)
@@ -305,7 +385,7 @@ impl Journal {
         let next = wrote.join(format!("{n}.new"));
         write_synced(&next, bytes)?;
         replace(&path, bytes)?;
-        fs::rename(&next, wrote.join(n.to_string())).map_err(io(&next))?;
+        rename(&next, &wrote.join(n.to_string()))?;
         sync_dir(&wrote)
     }
 
@@ -366,6 +446,8 @@ struct Entries {
     files: Vec<String>,
     created: Vec<usize>,
     deleted: Vec<usize>,
+    orig_links: Vec<usize>,
+    now_links: Vec<usize>,
     complete: bool,
 }
 
@@ -398,18 +480,32 @@ fn listed(dir: &Path) -> Result<Entries, String> {
         files,
         created: nums("created"),
         deleted: nums("deleted"),
+        orig_links: nums("orig_links"),
+        now_links: nums("now_links"),
         complete: v["complete"] == true,
     })
 }
 
-/// Entry `n`'s bytes before the run, `None` when the file did not exist.
-fn original(dir: &Path, e: &Entries, n: usize) -> Result<Option<Vec<u8>>, String> {
+/// Entry `n`'s state before the run.
+fn original(dir: &Path, e: &Entries, n: usize) -> Result<Node, String> {
     if e.created.contains(&n) {
-        return Ok(None);
+        return Ok(Node::Absent);
     }
     let path = dir.join("orig").join(n.to_string());
     plain_file(&path)?;
-    fs::read(&path).map(Some).map_err(io(&path))
+    let bytes = fs::read(&path).map_err(io(&path))?;
+    Ok(if e.orig_links.contains(&n) {
+        Node::Link(bytes)
+    } else {
+        Node::File(bytes)
+    })
+}
+
+/// Whether the entry `rel`, a check-made one, is done: an earlier, interrupted
+/// `undo` replaced it with the folder holding other listed paths.
+fn done_earlier(e: &Entries, rel: &str, orig: &Node, path: &Path) -> bool {
+    let inside = format!("{rel}/");
+    *orig == Node::Absent && is_plain_dir(path) && e.files.iter().any(|f| f.starts_with(&inside))
 }
 
 /// Restores every file the journal lists to its bytes before the run (or
@@ -428,9 +524,25 @@ pub fn undo(root: &Path) -> Result<usize, String> {
     let mut plan = Vec::new();
     let mut edited = Vec::new();
     for (n, rel) in e.files.iter().enumerate() {
-        let path = safe_path(root, rel)?;
+        let (path, link) = walk(root, rel)?;
         let orig = original(&dir, &e, n)?;
-        if ours(&dir, &e, n, orig.as_deref(), &path) {
+        if done_earlier(&e, rel, &orig, &path) {
+            continue;
+        }
+        let parts: Vec<&str> = rel.split(['/', '\\']).collect();
+        // Beneath a link the check made (journalled as made, and removed first
+        // below), the file is not there to read: it must be recorded absent. A
+        // link that was there before the run is never written through.
+        let beneath = link.filter(|&i| i + 1 < parts.len());
+        if let Some(i) = beneath
+            && under_link(root, &dir, &e, &parts[..=i].join("/"), &orig, rel)?
+        {
+            continue;
+        }
+        if beneath.map_or_else(
+            || ours(&dir, &e, n, &orig, &path),
+            |_| e.deleted.contains(&n),
+        ) {
             plan.push((n, path, orig));
         } else {
             edited.push(rel.as_str());
@@ -444,54 +556,64 @@ pub fn undo(root: &Path) -> Result<usize, String> {
     }
     // Remove check-created files first, so a file that replaced a tracked
     // directory is gone before its children are restored.
-    plan.sort_by_key(|(_, _, orig)| orig.is_some());
+    plan.sort_by_key(|(_, _, orig)| *orig != Node::Absent);
     for (n, path, orig) in &plan {
         // Checked again just before the replace, to narrow the window for an
         // edit made whilst undo runs.
-        let same = ours(&dir, &e, *n, orig.as_deref(), path);
+        let same = ours(&dir, &e, *n, orig, path);
         same.then_some(()).ok_or(format!(
             "undo stopped: {} changed whilst undo ran",
             path.display()
         ))?;
-        put_back(path, orig.as_deref())?;
+        // A link put back by an earlier step is not written through either.
+        beneath_no_link(root, &e.files[*n])?;
+        put_back(path, orig)?;
     }
     remove(&dir)?;
     Ok(plan.len())
 }
 
-/// Gives `path` the bytes `orig`, or removes it when `orig` is `None`.
-fn put_back(path: &Path, orig: Option<&[u8]>) -> Result<(), String> {
+/// Gives `path` its state `orig`: a file's bytes, a symbolic link's target,
+/// or nothing. A link in the way is replaced, never followed.
+fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
+    let parent = path.parent().unwrap_or(Path::new("."));
     match orig {
-        Some(o) if fs::read(path).ok().as_deref() != Some(o) => {
-            fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).map_err(io(path))?;
+        Node::File(o) if !matches!(look(path), Node::File(b) if b == *o) => {
+            fs::create_dir_all(parent).map_err(io(path))?;
             replace(path, o)?;
         }
-        Some(_) => {}
+        Node::Link(t) if !matches!(look(path), Node::Link(b) if b == *t) => {
+            fs::create_dir_all(parent).map_err(io(path))?;
+            make_link(path, t)?;
+        }
+        Node::File(_) | Node::Link(_) | Node::Other => {}
         // Flushed before the journal goes, so a crash never brings the file back without it.
-        None => {
-            absent_ok(fs::remove_file(path)).map_err(io(path))?;
-            sync_dir(path.parent().unwrap_or(Path::new(".")))?;
+        Node::Absent => {
+            if let Ok(m) = fs::symlink_metadata(path) {
+                remove_entry(path, &m)?;
+            }
+            // The folder is gone when the check's folder was removed by hand.
+            if parent.exists() {
+                sync_dir(parent)?;
+            }
         }
     }
     let _ = fs::remove_file(temp_of(path));
     Ok(())
 }
 
-/// Whether `path` holds its original bytes, bytes prune wrote to it, or what
-/// the stopped check left there (absence included).
-fn ours(dir: &Path, e: &Entries, n: usize, orig: Option<&[u8]>, path: &Path) -> bool {
-    let wrote = |name: String| read_plain(&dir.join("wrote").join(name));
-    match fs::read(path) {
-        Ok(b) => {
-            Some(&b[..]) == orig
-                || wrote(n.to_string()).as_ref() == Some(&b)
-                || wrote(format!("{n}.new")).as_ref() == Some(&b)
-        }
-        Err(err) => {
-            matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-                && (orig.is_none() || e.deleted.contains(&n))
-        }
-    }
+/// Whether `path` holds its original state, what prune wrote to it, or what
+/// the stopped check left there (absence included), never following a link.
+fn ours(dir: &Path, e: &Entries, n: usize, orig: &Node, path: &Path) -> bool {
+    let now = look(path);
+    let wrote = |name: String, link: bool| {
+        read_plain(&dir.join("wrote").join(name))
+            .map(|b| if link { Node::Link(b) } else { Node::File(b) })
+    };
+    now == *orig
+        || wrote(n.to_string(), e.now_links.contains(&n)).as_ref() == Some(&now)
+        || wrote(format!("{n}.new"), false).as_ref() == Some(&now)
+        || (now == Node::Absent && e.deleted.contains(&n))
 }
 
 /// Accepts the last run's cuts by removing its journal.
@@ -523,3 +645,6 @@ pub fn clear(root: &Path) -> Result<(), String> {
     absent_ok(fs::remove_dir_all(&dir)).map_err(io(&dir))?;
     sync_dir(root)
 }
+
+#[cfg(test)]
+mod tests;

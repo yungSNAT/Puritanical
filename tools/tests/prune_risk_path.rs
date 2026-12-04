@@ -42,7 +42,7 @@ fn a_file_only_its_own_bench_reaches_by_path_is_risky() {
         ("src/util.rs", UTIL_U),
         ("benches/b.rs", bench("../src/util.rs").as_str()),
     ]);
-    let why = "package has a #[path] module, attribute macro or macro call";
+    let why = "package has a module attributed `#[path]`";
     helper_risky(&prune(own.path(), &[]).stdout, "src/util.rs", why);
 }
 
@@ -64,6 +64,6 @@ fn a_file_another_members_bench_reaches_by_path_is_risky() {
         ("b/src/lib.rs", ""),
         ("b/benches/b.rs", bench("../../a/src/util.rs").as_str()),
     ]);
-    let why = "another package has a #[path] module, attribute macro or macro call";
+    let why = "another package has a module attributed `#[path]`";
     helper_risky(&prune(other.path(), &[]).stdout, "a/src/util.rs", why);
 }

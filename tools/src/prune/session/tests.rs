@@ -60,6 +60,261 @@ fn a_path_git_cannot_look_up_is_named_and_the_next_still_recorded() {
     assert!(!root.join("b.txt").exists());
 }
 
+/// A fixture repository, its journal and the empty tree, for `record_stopped`.
+fn stopped_fixture() -> (tempfile::TempDir, HashMap<String, String>, Journal) {
+    let d = tempfile::tempdir().expect("temp dir");
+    let env: HashMap<String, String> = std::env::vars().collect();
+    git(d.path(), &env, &["init", "-q"]).expect("git init");
+    let journal = Journal::create(d.path()).expect("journal");
+    (d, env, journal)
+}
+
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+/// Safety property: a journal write that fails for one changed file never
+/// stops prune recording the others, names the file it could not record, and
+/// leaves the journal's index as it was, so no later entry inherits its number.
+#[test]
+fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    std::fs::write(root.join("x"), "made by the check\n").expect("write");
+    // The check deleted `y`; prune's copy of it holds the original.
+    let orig = BTreeMap::from([("y".to_string(), "keep\n".to_string())]);
+    // `wrote/0` is a folder, so recording the first entry fails at the rename.
+    std::fs::create_dir(root.join(journal::DIR).join("wrote/0")).expect("block");
+    let changed = [("x".to_string(), false), ("y".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let err = record_stopped(
+        (root, &env, EMPTY_TREE),
+        &mut journal,
+        maps,
+        false,
+        &changed,
+    )
+    .expect_err("x cannot be recorded");
+    assert!(err.starts_with("x: "), "{err}");
+    assert!(!err.contains("y: "), "{err}");
+    // `y` was recorded as it was before the run and as removed since, so
+    // undo puts it back (a stale entry for `x` would have it removed).
+    assert_eq!(journal::undo(root), Ok(1));
+    assert_eq!(
+        std::fs::read_to_string(root.join("y")).expect("y"),
+        "keep\n"
+    );
+}
+
+/// Records the tracked `sub/a.txt`, which the check left beneath `sub`, a link
+/// outside Git's view (so it is not amongst the changed paths), to a folder
+/// holding another `a.txt`.
+#[cfg(unix)]
+fn under_a_link() -> (tempfile::TempDir, Result<(), String>) {
+    let (d, env, mut journal) = stopped_fixture();
+    let outside = d.path().join("outside");
+    std::fs::create_dir(&outside).expect("outside");
+    std::fs::write(outside.join("a.txt"), "outside\n").expect("write");
+    std::os::unix::fs::symlink(&outside, d.path().join("sub")).expect("link");
+    let orig = BTreeMap::from([("sub/a.txt".to_string(), "a\n".to_string())]);
+    let changed = [("sub/a.txt".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let at = (d.path(), &env, EMPTY_TREE);
+    let recorded = record_stopped(at, &mut journal, maps, false, &changed);
+    (d, recorded)
+}
+
+/// Safety property: a link above a changed file that Git does not list is
+/// named at the stop, as `undo` will refuse it.
+#[cfg(unix)]
+#[test]
+fn a_link_git_does_not_list_above_a_changed_file_is_named_at_the_stop() {
+    let (_d, recorded) = under_a_link();
+    assert_eq!(
+        recorded,
+        Err("sub/a.txt: passes through a symbolic link".to_string())
+    );
+}
+
+/// Safety property: off Unix a link the check made cannot be journalled, so
+/// the stop names it instead of recording it as made and removed.
+#[cfg(windows)]
+#[test]
+fn a_link_the_check_made_off_unix_is_named_at_the_stop() {
+    let (d, env, mut journal) = stopped_fixture();
+    std::fs::write(d.path().join("t.txt"), "t").expect("write");
+    if std::os::windows::fs::symlink_file("t.txt", d.path().join("l.txt")).is_err() {
+        return; // This account cannot make links.
+    }
+    let empty = BTreeMap::new();
+    let changed = [("l.txt".to_string(), false)];
+    let at = (d.path(), &env, EMPTY_TREE);
+    let err =
+        record_stopped(at, &mut journal, (&empty, &empty), false, &changed).expect_err("named");
+    assert!(
+        err.starts_with("l.txt: a symbolic link, which prune cannot journal on this system"),
+        "{err}"
+    );
+}
+
+/// Safety property: nothing beneath a link is read through it: the file is
+/// recorded as removed, not as the other folder's bytes.
+#[cfg(unix)]
+#[test]
+fn a_path_beneath_a_link_is_never_read_through_it_when_recorded() {
+    let (d, _) = under_a_link();
+    assert!(!d.path().join(journal::DIR).join("wrote/0").exists());
+}
+
+/// Safety property: when the journal cannot be repaired, the stop message
+/// names every path that was left unrecorded.
+#[test]
+fn a_journal_that_cannot_be_repaired_names_every_unrecorded_path() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    let ignore = root.join(journal::DIR).join(".gitignore");
+    std::fs::remove_file(&ignore).expect("rm");
+    std::fs::create_dir(&ignore).expect("block");
+    let changed = [("x".to_string(), false), ("y".to_string(), false)];
+    let empty = BTreeMap::new();
+    let maps = (&empty, &empty);
+    let err = record_stopped((root, &env, EMPTY_TREE), &mut journal, maps, true, &changed)
+        .expect_err("repair fails");
+    assert!(err.ends_with("; not recorded: x, y"), "{err}");
+}
+
+/// Safety property: a path that is not a plain path inside the repository is
+/// named in the error, and the original prune holds for it is still kept.
+#[test]
+fn a_path_that_is_not_plain_is_named_and_its_original_kept() {
+    let (d, env, mut journal) = stopped_fixture();
+    let orig = BTreeMap::from([(
+        "a/./b".to_string(),
+        "keep
+"
+        .to_string(),
+    )]);
+    let changed = [("a/./b".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let err = record_stopped(
+        (d.path(), &env, EMPTY_TREE),
+        &mut journal,
+        maps,
+        false,
+        &changed,
+    )
+    .expect_err("not plain");
+    assert_eq!(err, "a/./b: not a plain path inside the repository");
+    let kept = std::fs::read(d.path().join(journal::DIR).join("orig/0")).expect("orig copy");
+    assert_eq!(
+        kept,
+        b"keep
+"
+    );
+}
+
+/// Safety property: a trial check killed for running past its limit is never
+/// read as 'the check failed without the cut': the run stops with the limit
+/// named and prune's edit is put back.
+#[test]
+fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
+    let (d, env, journal) = stopped_fixture();
+    let source = "fn a() {}
+";
+    std::fs::write(d.path().join("a.rs"), source).expect("write");
+    let cuts = [Cut {
+        path: "a.rs".into(),
+        ranges: vec![(0, 10)],
+        kind: "function",
+        name: "a".into(),
+        line: 1,
+        risky: None,
+    }];
+    let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
+    let check = ["git", "--version"].map(str::to_string);
+    let mut s = Session {
+        root: d.path(),
+        env: &env,
+        check: &check,
+        cuts: &cuts,
+        journal,
+        base: Counts::new(),
+        limit: Duration::ZERO,
+        disk: orig.clone(),
+        orig,
+        runs: 0,
+        stopped: Vec::new(),
+        tree: String::new(),
+        all_features: true,
+    };
+    let err = s.pass(&[0]).expect_err("a timeout is not a verdict");
+    assert!(err.starts_with("a trial check ran past 0 s"), "{err}");
+    assert_eq!(s.runs, 1);
+    assert!(s.abandon().ends_with("prune's edits were undone"));
+    let back = std::fs::read_to_string(d.path().join("a.rs")).expect("read");
+    assert_eq!(back, source);
+}
+
+/// The cut of `fn a() {}` (the first 10 bytes) in `a.rs`.
+fn cut_of_first_function() -> Cut {
+    Cut {
+        path: "a.rs".into(),
+        ranges: vec![(0, 10)],
+        kind: "function",
+        name: "a".into(),
+        line: 1,
+        risky: None,
+    }
+}
+
+/// Safety property: a journal step that fails as an error, whichever step of
+/// a first write it is, loses nothing: the file is back as it was, or the
+/// journal is kept and `undo` puts it back.
+#[test]
+fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
+    let source = "fn a() {}\nfn b() {}\n";
+    let mut failed = 0;
+    let mut bad = Vec::new();
+    for step in 0..60 {
+        let (d, env, journal) = stopped_fixture();
+        let a = d.path().join("a.rs");
+        std::fs::write(&a, source).expect("write");
+        let cuts = [cut_of_first_function()];
+        let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
+        let mut s = Session {
+            root: d.path(),
+            env: &env,
+            check: &[],
+            cuts: &cuts,
+            journal,
+            base: Counts::new(),
+            limit: Duration::ZERO,
+            disk: orig.clone(),
+            orig,
+            runs: 0,
+            stopped: Vec::new(),
+            tree: String::new(),
+            all_features: true,
+        };
+        journal::BUDGET.with(|b| b.set(step));
+        journal::ONE_SHOT.with(|o| o.set(true));
+        let set = s.set(&[0]);
+        journal::BUDGET.with(|b| b.set(usize::MAX));
+        journal::ONE_SHOT.with(|o| o.set(false));
+        if set.is_ok() {
+            break;
+        }
+        failed += 1;
+        let said = s.abandon();
+        // Whatever the journal still holds is what `undo` would put back.
+        let undone = !journal::exists(d.path()) || journal::undo(d.path()).is_ok();
+        let text = std::fs::read_to_string(&a).ok();
+        if !undone || text.as_deref() != Some(source) {
+            bad.push(format!("step {step}: {said}"));
+        }
+    }
+    assert!(failed > 10, "only {failed} steps failed");
+    assert!(bad.is_empty(), "lost the file:\n{}", bad.join("\n"));
+}
+
 #[test]
 fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
     let d = tempfile::tempdir().expect("temp dir");
@@ -94,5 +349,40 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
     assert_eq!(
         std::fs::read_to_string(d.path().join("a.rs")).expect("read"),
         "fn a() {}\n"
+    );
+}
+
+/// Safety property: a tracked link the check replaced with a folder is named at
+/// the stop, and once the folder is removed `undo` puts the tree back.
+#[cfg(unix)]
+#[test]
+fn a_tracked_link_replaced_by_a_folder_is_named_and_then_undone() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    std::os::unix::fs::symlink("target", root.join("m")).expect("link");
+    std::fs::write(root.join("keep.rs"), "before\n").expect("keep");
+    git(root, &env, &["add", "-A"]).expect("add");
+    let tree = git(root, &env, &["write-tree"]).expect("tree");
+    std::fs::remove_file(root.join("m")).expect("rm");
+    std::fs::create_dir(root.join("m")).expect("folder");
+    std::fs::write(root.join("m/x.txt"), "x").expect("x");
+    std::fs::write(root.join("keep.rs"), "after\n").expect("after");
+    let changed = ["m", "m/x.txt", "keep.rs"].map(|p| (p.to_string(), false));
+    let none = BTreeMap::new();
+    let at = (root, &env, tree.trim());
+    let err = record_stopped(at, &mut journal, (&none, &none), false, &changed).expect_err("named");
+    assert_eq!(
+        err,
+        "m: a folder where a file or link was: remove it, then run `prune undo`"
+    );
+    std::fs::remove_dir_all(root.join("m")).expect("remove the folder");
+    assert_eq!(journal::undo(root), Ok(3));
+    assert_eq!(
+        std::fs::read_link(root.join("m")).expect("link"),
+        Path::new("target")
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("keep.rs")).expect("keep"),
+        "before\n"
     );
 }

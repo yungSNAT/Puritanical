@@ -16,6 +16,8 @@ pub type Counts = BTreeMap<&'static str, u64>;
 #[derive(Debug)]
 pub struct Run {
     pub ok: bool,
+    /// The limit ended it: it was killed, so `ok` says nothing about the cut.
+    pub timed_out: bool,
     pub counts: Counts,
     pub took: Duration,
     /// The last 20 lines of its output.
@@ -126,6 +128,7 @@ pub fn run(
     let lines: Vec<&str> = text.lines().collect();
     Ok(Run {
         ok: status.success() && !timed_out,
+        timed_out,
         counts: counts(&text),
         took: start.elapsed(),
         tail: lines[lines.len().saturating_sub(20)..].join("\n"),
@@ -179,9 +182,9 @@ mod tests {
         let git = ["git".to_string(), "--version".to_string()];
         let r = run(d.path(), &git, &env, &log, Duration::ZERO).expect("run");
         // git --version passes unless it is killed.
-        assert!(!r.ok);
+        assert!(!r.ok && r.timed_out);
         let r = run(d.path(), &git, &env, &log, Duration::from_secs(60)).expect("run");
-        assert!(r.ok && r.took < Duration::from_secs(60));
+        assert!(r.ok && !r.timed_out && r.took < Duration::from_secs(60));
         let missing = run(
             d.path(),
             &["no-such-program-x".to_string()],
