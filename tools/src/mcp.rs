@@ -356,11 +356,35 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(std::fs::read_link(format!("/proc/self/fd/{fd}"))?.starts_with(root))
 }
 
-/// Other Unix: the checked path, resolved again after the open, must lie
-/// inside `root` and name the open file (same device and inode). A link
-/// swapped in for the open, out for the resolution and in again for the
-/// identity lookup is not caught.
-#[cfg(all(unix, not(target_os = "linux")))]
+/// macOS: the kernel's path for the open file (`F_GETPATH`), with every link
+/// resolved and no name looked up again, so no swap can mislead it. `root` is
+/// canonical, which on macOS includes `/private` for `/var` and `/tmp`. Like
+/// Linux, the check is by path, and a hard link by the name it was opened by:
+/// an outside file linked into `root` counts as inside it.
+#[cfg(target_os = "macos")]
+fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+    use std::ffi::c_int;
+    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    const F_GETPATH: c_int = 50;
+    unsafe extern "C" {
+        fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    }
+    // `MAXPATHLEN`, the least size `F_GETPATH` accepts.
+    let mut buf = [0u8; 1024];
+    // SAFETY: `f` owns a live descriptor, and `buf` is `MAXPATHLEN` bytes.
+    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    if unsafe { fcntl(f.as_raw_fd(), F_GETPATH, buf.as_mut_ptr()) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    Ok(Path::new(std::ffi::OsStr::from_bytes(&buf[..len])).starts_with(root))
+}
+
+/// Other Unix (the BSDs, iOS and the rest): the checked path, resolved again
+/// after the open, must lie inside `root` and name the open file (same device
+/// and inode). A link swapped in for the open, out for the resolution and in
+/// again for the identity lookup is not caught.
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
 fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
     let named = path.canonicalize()?;
@@ -415,7 +439,7 @@ mod tests {
     use std::path::PathBuf;
 
     /// `work/sub/a.txt` and `outside/a.txt`, canonical, with a different text each.
-    fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    pub(super) fn tree() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().expect("tempdir");
         let base = dir.path().canonicalize().expect("canonical");
         let (root, outside) = (base.join("work"), base.join("outside"));
@@ -477,6 +501,14 @@ mod tests {
         let open = |p: PathBuf| std::fs::File::open(p).expect("open");
         assert!(!super::opened_inside(&root, &name, &open(outside.join("a.txt"))).expect("ok"));
         assert!(super::opened_inside(&root, &name, &open(name.clone())).expect("ok"));
+        // A folder whose name only starts with the root's is outside it.
+        let sibling = root.with_file_name("work2");
+        std::fs::create_dir(&sibling).expect("dir");
+        std::fs::write(sibling.join("a.txt"), "secret").expect("write");
+        assert!(!super::opened_inside(&root, &name, &open(sibling.join("a.txt"))).expect("ok"));
+        // Where the system gives the open file's path, the name is not consulted.
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        assert!(super::opened_inside(&root, &root.join("gone"), &open(name)).expect("ok"));
     }
 
     // A path longer than the first buffer (512 UTF-16 units) is returned
@@ -542,3 +574,7 @@ mod tests {
         assert_eq!(read(), refused, "a directory swapped for a link");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "mcp_link_tests.rs"]
+mod link_tests;
