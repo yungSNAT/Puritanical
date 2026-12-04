@@ -148,3 +148,24 @@ fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
     );
     assert!(fs::symlink_metadata(root.join(".l.puritanical-prune.tmp")).is_err());
 }
+
+/// Safety property: undo never writes through a link, even one the journal
+/// lists as there before the run: a file beneath it is refused, and nothing
+/// outside the repository is touched.
+#[cfg(unix)]
+#[test]
+fn a_kept_link_above_a_recorded_file_is_never_written_through() {
+    let (d, mut j) = plain_fixture();
+    let outside = tempfile::tempdir().expect("outside");
+    let target = outside.path().to_str().expect("utf8").as_bytes().to_vec();
+    std::os::unix::fs::symlink(outside.path(), d.path().join("l")).expect("link");
+    j.record("l", Some((&target, true)), Some((&target, true)))
+        .expect("link");
+    j.record("l/planted.txt", Some(file(b"planted")), None)
+        .expect("file");
+    assert_eq!(
+        undo(d.path()),
+        Err("l/planted.txt: passes through a symbolic link".to_string())
+    );
+    assert!(!outside.path().join("planted.txt").exists());
+}

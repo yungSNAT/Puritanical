@@ -508,10 +508,15 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         let (path, link) = walk(root, rel)?;
         let orig = original(&dir, &e, n)?;
         let parts: Vec<&str> = rel.split(['/', '\\']).collect();
-        // Beneath a link the check made (itself journalled, and removed first
-        // below), the file is not there to read: it must be recorded absent.
+        // Beneath a link the check made (journalled as made, and removed first
+        // below), the file is not there to read: it must be recorded absent. A
+        // link that was there before the run is never written through.
         let beneath = link.filter(|&i| i + 1 < parts.len());
-        let covered = |i: usize| e.files.contains(&parts[..=i].join("/"));
+        let covered = |i: usize| {
+            let above = parts[..=i].join("/");
+            let at = e.files.iter().position(|f| *f == above);
+            at.is_some_and(|m| e.created.contains(&m))
+        };
         if let Some(i) = beneath
             && !covered(i)
         {
