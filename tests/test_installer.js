@@ -368,18 +368,22 @@ test('--update installs nothing new and says why', { skip: process.platform === 
   assert.doesNotMatch(readText('home/pi.log'), /install/, '--update installed an absent agent');
 });
 
-test('--update refreshes a project rule file in place', () => {
+test('--update keeps an edited project rule file; --force replaces it', () => {
   const proj = absolutePath('project');
   makeDir('project');
   const rule = under(proj, '.clinerules', 'puritanical.md');
 
   runCLI(['--only', 'cline'], { cwd: proj });
   assert.ok(exists(rule));
-  writeText(rule, 'stale copy from an older release\n');
+  writeText(rule, 'my own additions\n');
 
   const r = runCLI(['--only', 'cline', '--update'], { cwd: proj });
   assert.match(r.out, /Puritanical updater/);
-  assert.doesNotMatch(readText(rule), /stale copy/, '--update left a stale rule file');
+  assert.match(r.out, /kept .*puritanical\.md/);
+  assert.equal(readText(rule), 'my own additions\n', '--update overwrote an edited rule file');
+
+  runCLI(['--only', 'cline', '--force'], { cwd: proj });
+  assert.doesNotMatch(readText(rule), /my own additions/);
 });
 
 test('--update is read-only under --dry-run', { skip: process.platform === 'win32' }, () => {

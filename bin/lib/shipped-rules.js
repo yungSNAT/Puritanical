@@ -1,0 +1,34 @@
+/* global module -- Node.js runtime */
+'use strict';
+
+// SHA-256 of every version of the project rule files this repository has shipped
+// (.cursor/rules/puritanical.mdc and the rest), carriage returns removed. `--update`
+// replaces a project's rule file only when it hashes to one of these; any other
+// content holds the user's edits. Add the new digest whenever a rule file changes:
+// tests/test_installer_defects.js fails until you do.
+module.exports = new Set([
+  '01e28424536c3da7282af0b943400862dc444e6b97ca70508650a150fe339b25',
+  '07343d88ad1f544b477e4dc62ef55a739c2f0fdba2ab5ce985dc12745b9c0079',
+  '0c7ddc06dcbd40bfc295352bd531f5f79af4e8354b02b814e84165857fd36e36',
+  '185004568c473223a3372050a01cc83efeb80ac81d4c980e4b1f62d9520e58de',
+  '2bb02b8b060d9fa362e250928c04f9bdc23a5ebcdff52d20414fe5c6bcdb479a',
+  '32d38e5186c29bc16752b24dda06e478f7bd82306a1b1abf4a53734cd02e58aa',
+  '338631fcd40ef07547b6cff36470512bcb8953d70f6ab5c3c2e3b5c1b27ec176',
+  '36b353a42d5dddb1bcd395c0ccad4d6197728db4b1a21ab45fdbbdd5e8fa024d',
+  '3d37d30929376ed6ef1da3750ea2dd4da99bb2f8f3263cc5664905f2a465bd1b',
+  '414c3c28f35305ee1c55f9bb84734b74fb6012f5293eaf2358ba3fc792b2e834',
+  '45eca2b0901ba245bc4925e4c014925d6056c72d1f0b8cca654f6ef591788670',
+  '4d4819110a0e0ec9b8c94b9f70cb75a234a8274112be9b01f4d758003bdcfe67',
+  '50e40addf374a937eadd7dce2cabc802b479c59a84df02594b5f0a337c91f860',
+  '535e12181b7a3f14bf4d5ebe65ae29e5adbda36453294870d2b30452f2d09b52',
+  '6aa3f8bbb896638455723e7c4a1deb952fa21a6616b158b266ee0c30aea8e0bc',
+  '6abb56233e3307b0ebfdab8ec4a8e3b61818d820e19315a47b45ee3640e7c024',
+  'b67ff18d2f98c446249e175a5df0fa7eb78ce5969914d4981cc9fbc169d23326',
+  'ba939c341f049b46e6e2b3fd3bd6120edd6d9d4644038a82701267137b73e23a',
+  'dbf0feef78427749cf5a8be0ef4e18e0b70e930bd0952190651ab2720f4628f1',
+  'dc7a5bb3868d61aee82f01dc02d387e19131b281a04903c86ede309f37d5a59a',
+  'e0bf581c0d7e055096c31edb1230569e2998a21133cdbc4d27228c021dca4f13',
+  'e6c4ae953869efb306618ccc3b5e95982309e313cf39c05aaba550007556715e',
+  'e889cf3ac0a4cce0853218d364c40786c42b5cae7dce66ec00b280c8eb875d7d',
+  'e8f40ae5d7f1867d18b6a88ced88554cf70091d544e122ee170f149027774d3c',
+]);

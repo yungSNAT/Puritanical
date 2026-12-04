@@ -17,11 +17,19 @@
 
 </div>
 
-Puritanical guides coding agents towards the smallest correct change. It asks the agent to read the code and its callers, check whether a reported bug still exists and preserve the behaviour callers rely on. The name comes from the Puritan practice of stripping away what scripture did not warrant.
+Puritanical guides coding agents towards the smallest correct change. It is for anyone who uses an AI coding agent (13 are supported, including Claude Code, Codex and Gemini CLI) and wants fewer needless edits. Install it with Node.js 18 or later:
+
+```bash
+npx github:yungSNAT/Puritanical --only codex
+```
+
+Swap `codex` for another agent id, or drop `--only` to install for every agent it detects; add `--dry-run` to preview. [All install routes](INSTALL.md)
+
+It asks the agent to read the code and its callers, check whether a reported bug still exists and preserve the behaviour callers rely on. The name comes from the Puritan practice of stripping away what scripture did not warrant.
 
 ## Install
 
-Clone the repository:
+The command at the top installs for one agent without a clone. For the full agent list and other routes, see [INSTALL.md](INSTALL.md). To install from a clone instead, clone the repository:
 
 ```powershell
 git clone https://github.com/yungSNAT/Puritanical.git

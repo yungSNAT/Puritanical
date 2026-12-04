@@ -152,8 +152,9 @@ function validateHookFields(settings) {
 
 function validEntry(entry) {
   if (!entry || typeof entry !== 'object' || !Array.isArray(entry.hooks)) return false;
-  entry.hooks = entry.hooks.filter(h => !!h && typeof h === 'object' && h.type === 'command'
-    && typeof h.command === 'string' && h.command.length > 0);
+  // Only a command hook has a field to check; prompt, agent and http hooks are the user's.
+  entry.hooks = entry.hooks.filter(h => !!h && typeof h === 'object' && typeof h.type === 'string' && h.type !== ''
+    && (h.type !== 'command' || (typeof h.command === 'string' && h.command.length > 0)));
   return entry.hooks.length > 0;
 }
 
@@ -196,6 +197,16 @@ function addCommandHook(settings, event, opts) {
 }
 
 // ── removeHooks (uninstall) ────────────────────────────────────────────────
+// A hook is ours when its command runs a hook file the installer writes, named
+// <marker><name>.js|sh|ps1; a folder or other file that merely holds the marker,
+// such as ~/puritanical-notes/hook.js, is the user's.
+const HOOK_FILE = /[\\/]([\w-]+)\.(?:js|sh|ps1)(?=["'\s]|$)/g;
+function isOurs(h, marker) {
+  return !!h && typeof h.command === 'string' && [...h.command.matchAll(HOOK_FILE)].some(m => m[1].startsWith(marker));
+}
+
+// Takes out only the hook objects that run one of our hook files; an entry
+// keeps the user's other hooks, and goes once it has none.
 function removeHooks(settings, marker) {
   if (!settings || !settings.hooks) return 0;
   validateHookFields(settings);
@@ -204,9 +215,15 @@ function removeHooks(settings, marker) {
   const kept = [];
   for (const [ev, arr] of Object.entries(settings.hooks)) {
     if (!Array.isArray(arr)) continue;
-    const left = arr.filter(entry => !entry || !Array.isArray(entry.hooks)
-      || !entry.hooks.some(h => h && typeof h.command === 'string' && h.command.includes(marker)));
-    removed += arr.length - left.length;
+    const left = [];
+    for (const entry of arr) {
+      const rest = entry.hooks.filter(h => !isOurs(h, marker)); // validateHookFields left only entries with a hooks array
+      if (rest.length === entry.hooks.length) left.push(entry);
+      else {
+        removed++;
+        if (rest.length) left.push({ ...entry, hooks: rest });
+      }
+    }
     if (left.length) kept.push([ev, left]);
   }
   setHooks(settings, kept);

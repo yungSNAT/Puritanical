@@ -105,9 +105,9 @@ function uninstallCodex(ctx) {
     const start = b > 0 && txt.charAt(b - 1) === '\n' ? b - 1 : b;
     let end = after;
     if (txt.charAt(end) === '\n') end++;
-    stripped = txt.slice(0, start) + '\n' + txt.slice(end);
+    stripped = FENCE.closeGap(txt.slice(0, start), '\n' + txt.slice(end));
   }
-  if (!ctx.opts.dryRun) FENCE.writeText(codexMd, stripped.replace(/\n{3,}/g, '\n\n'));
+  if (!ctx.opts.dryRun) FENCE.writeText(codexMd, stripped);
   ctx.note(`  removed puritanical block from ${codexMd}`);
   return 1;
 }

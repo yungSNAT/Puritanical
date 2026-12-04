@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const cp = require('child_process');
-const { getOpencodeDir, getOpencodeStateDir } = require('../../hooks/puritanical-config');
+const { getOpencodeDir, getOpencodeStateDir, launchPlan, findOnPath } = require('../../hooks/puritanical-config');
 
 // This fork. The Claude marketplace, Gemini extension and pi package all come
 // from it, not from the upstream Chisle repository or npm package.
@@ -37,9 +37,8 @@ function onPath(cmd) {
 
 function hasCmd(cmd) {
   try {
-    // Detection asks where.exe to search the user's PATH by design (Sonar S4036).
-    if (IS_WIN) return cp.spawnSync('where', [cmd], { stdio: 'ignore' }).status === 0; // NOSONAR
-    return onPath(cmd);
+    // where.exe would also search the current directory; findOnPath reads PATH alone.
+    return IS_WIN ? findOnPath(cmd) !== null : onPath(cmd);
   } catch { return false; }
 }
 
@@ -50,27 +49,12 @@ function statOf(p) {
 function isDir(p) { const st = statOf(p); return !!st && st.isDirectory(); }
 function isFile(p) { const st = statOf(p); return !!st && st.isFile(); }
 
-// Windows command-line quoting: backslashes before a quote or the closing
-// quote are doubled, and each quote gets one more backslash.
-function quoteWin(a) {
-  if (!IS_WIN) return a;
-  if (a !== '' && !/[\s"]/.test(a)) return a;
-  let out = '"';
-  let slashes = 0;
-  for (const ch of String(a)) {
-    if (ch === '\\') { slashes++; continue; }
-    out += ch === '"' ? '\\'.repeat(slashes * 2 + 1) + ch : '\\'.repeat(slashes) + ch;
-    slashes = 0;
-  }
-  return out + '\\'.repeat(slashes * 2) + '"';
-}
 function spawnX(cmd, args, o) {
-  // .cmd shims (npm-installed agent CLIs) need cmd.exe on Windows. The command
-  // is one of the installer's fixed agent CLIs; arguments are installer
-  // constants or package sources limited to package-spec characters
-  // (uninstall.js piSources), so cmd.exe sees no metacharacters.
-  if (IS_WIN) return cp.spawnSync(`${cmd} ${args.map(quoteWin).join(' ')}`, [], Object.assign({ shell: true }, o || {})); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
-  return cp.spawnSync(cmd, args, o || {}); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
+  // .cmd shims (npm-installed agent CLIs) need cmd.exe on Windows; launchPlan
+  // escapes their arguments and runs anything else without a shell.
+  const plan = launchPlan([cmd, ...args], IS_WIN, findOnPath);
+  if (plan.error) return { status: null, error: new Error(plan.error) };
+  return cp.spawnSync(plan.file, plan.args, Object.assign({ shell: plan.shell }, o || {})); // nosemgrep: javascript_exec_rule-child-process, javascript.lang.security.detect-child-process.detect-child-process
 }
 function run(cmd, args, dry) {
   if (dry) { process.stdout.write(`  would run: ${cmd} ${args.join(' ')}\n`); return { status: 0 }; }
@@ -105,6 +89,12 @@ function listsPuritanical(cmd, args, pattern = /puritanical/i) {
 // The Claude plugin and Gemini extension as installs before 4.0.0 named them.
 const OLD_PLUGIN = 'chisle@chisle'; // formerly Chisle
 const OLD_LISTED = /\bchisle\b/i; // formerly Chisle
+// `gemini extensions list` opens each extension with a header line, a status
+// mark (possibly inside colour codes) then the name (`✓ puritanical (4.0.0)`).
+// A longer name, a path, or a name on an indented detail line (`MCP servers:`,
+// `Excluded tools:`) is not ours.
+const GEMINI_LISTED = /^(?:puritanical|\S+ puritanical)(?= \(|$)/im;
+const GEMINI_OLD_LISTED = /^(?:chisle|\S+ chisle)(?= \(|$)/im; // formerly Chisle
 
 function claudeDir(opts) {
   if (opts.configDir) return opts.configDir;
@@ -128,7 +118,7 @@ function opencodeMajor() {
 }
 
 module.exports = {
-  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile, quoteWin,
+  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile,
   run, ranOk, capture, listsPuritanical, claudeDir, homeDir, opencodeDir, copilotDir,
   opencodeStateDir, opencodeMajor,
 };
