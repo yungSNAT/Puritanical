@@ -346,6 +346,37 @@ fn a_folder_removed_by_hand_does_not_stop_undo() {
     );
 }
 
+/// Safety property: once the folder a check left where a tracked link was is
+/// removed, an `undo` stopped after the link is back finishes on the next run
+/// and puts every file back.
+#[cfg(unix)]
+#[test]
+fn an_undo_stopped_after_the_link_is_back_can_be_run_again() {
+    let mut bad = Vec::new();
+    for crash_at in 0..400 {
+        let (d, mut j) = plain_fixture();
+        let root = d.path();
+        fs::write(root.join("keep.rs"), "after").expect("keep");
+        j.record("m", Some((b"target".as_slice(), true)), None)
+            .expect("link");
+        j.record("m/x.txt", None, Some(file(b"x"))).expect("made");
+        j.record("keep.rs", Some(file(b"before")), Some(file(b"after")))
+            .expect("keep");
+        BUDGET.with(|b| b.set(crash_at));
+        let first = undo(root);
+        BUDGET.with(|b| b.set(usize::MAX));
+        let second = if exists(root) { undo(root) } else { Ok(0) };
+        let state = ["m", "keep.rs"].map(|n| node(root, n)).join(" ");
+        if second.is_err() || exists(root) || state != "m=link:target keep.rs=file:before" {
+            bad.push(format!("step {crash_at}: {first:?} {second:?} {state}"));
+        }
+        if first.is_ok() {
+            break;
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
 /// Safety property: a path part that Windows resolves to `.git` (a trailing
 /// dot or space, other case, or the short name) is refused, so `undo` never
 /// writes into the repository's metadata.
