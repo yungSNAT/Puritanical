@@ -7,7 +7,7 @@
 mod link;
 
 use super::{io, safe_path, walk};
-use link::{Node, beneath_no_link, look, make_link};
+use link::{Node, beneath_no_link, look, make_link, under_link};
 pub use link::{Saved, read_link_bytes};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -508,12 +508,6 @@ fn done_earlier(e: &Entries, rel: &str, orig: &Node, path: &Path) -> bool {
     *orig == Node::Absent && is_plain_dir(path) && e.files.iter().any(|f| f.starts_with(&inside))
 }
 
-/// Whether the journal lists `above` as made by the check.
-fn made_by_check(e: &Entries, above: &str) -> bool {
-    let at = e.files.iter().position(|f| f == above);
-    at.is_some_and(|m| e.created.contains(&m))
-}
-
 /// Restores every file the journal lists to its bytes before the run (or
 /// removes it when it did not exist), then removes the journal. Refuses,
 /// changing nothing, when a file holds bytes neither prune nor its stopped
@@ -541,9 +535,9 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         // link that was there before the run is never written through.
         let beneath = link.filter(|&i| i + 1 < parts.len());
         if let Some(i) = beneath
-            && !made_by_check(&e, &parts[..=i].join("/"))
+            && under_link(root, &dir, &e, &parts[..=i].join("/"), &orig, rel)?
         {
-            return Err(format!("{rel}: passes through a symbolic link"));
+            continue;
         }
         if beneath.map_or_else(
             || ours(&dir, &e, n, &orig, &path),

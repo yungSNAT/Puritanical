@@ -3,6 +3,7 @@
 //! The journal's view of a path: its bytes or a symbolic link's target, read
 //! and put back without ever following a link.
 
+use super::{Entries, original};
 #[cfg(unix)]
 use super::{io, remove_entry, sync_dir, temp_of};
 use std::fs;
@@ -81,4 +82,28 @@ pub(super) fn look(path: &Path) -> Node {
         Ok(m) if m.is_file() => fs::read(path).map_or(Node::Other, Node::File),
         _ => Node::Other,
     }
+}
+
+/// For `rel` beneath the link `above`: `Ok(true)` when it is one the check
+/// made and the journalled link is back (nothing is there to remove), an error
+/// when the link is not one the check made, else `Ok(false)`.
+pub(super) fn under_link(
+    root: &Path,
+    dir: &Path,
+    e: &Entries,
+    above: &str,
+    orig: &Node,
+    rel: &str,
+) -> Result<bool, String> {
+    let at = e.files.iter().position(|f| f == above);
+    let back = at.is_some_and(
+        |m| matches!(original(dir, e, m), Ok(o @ Node::Link(_)) if o == look(&root.join(above))),
+    );
+    if *orig == Node::Absent && back {
+        return Ok(true);
+    }
+    if at.is_some_and(|m| e.created.contains(&m)) {
+        return Ok(false);
+    }
+    Err(format!("{rel}: passes through a symbolic link"))
 }
