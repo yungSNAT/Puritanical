@@ -222,6 +222,9 @@ test('findProgram applies PATHEXT and skips the extensionless npm script', () =>
   assert.equal(CONFIG.findProgram('tool.exe', 'C:\\b', ext, exists1), 'C:\\b\\tool.exe');
   assert.equal(CONFIG.findProgram('C:\\b\\tool', '', ext, exists1), 'C:\\b\\tool.exe');
   assert.equal(CONFIG.findProgram('absent', 'C:\\b', ext, exists1), null);
+  // Windows lets a PATH entry be quoted, which is how a folder holding a semicolon is written.
+  assert.equal(CONFIG.findProgram('tool', '"C:\\b";C:\\x', ext, exists1), 'C:\\b\\tool.exe');
+  assert.equal(CONFIG.findProgram('tool', 'C:\\x;"C:\\b"', ext, exists1), 'C:\\b\\tool.exe');
 });
 
 test('findOnPath checks real files with the machine PATHEXT', () => {

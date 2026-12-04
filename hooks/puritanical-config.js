@@ -539,7 +539,7 @@ function shellArg(a) {
 function findProgram(name, pathVar, pathExt, exists) {
   const w = path.win32;
   const exts = pathExt.split(';').filter(Boolean);
-  const dirs = /[\\/]/.test(name) ? [''] : pathVar.split(';').filter(Boolean);
+  const dirs = /[\\/]/.test(name) ? [''] : pathVar.replace(/"/g, '').split(';').filter(Boolean);
   const suffixes = exts.some(e => e.toUpperCase() === w.extname(name).toUpperCase()) ? [''] : exts;
   for (const dir of dirs) {
     for (const ext of suffixes) {
