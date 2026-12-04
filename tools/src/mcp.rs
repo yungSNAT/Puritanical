@@ -359,7 +359,8 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
 /// macOS: the kernel's path for the open file (`F_GETPATH`), with every link
 /// resolved and no name looked up again, so no swap can mislead it. `root` is
 /// canonical, which on macOS includes `/private` for `/var` and `/tmp`. Like
-/// Linux, the check is by path.
+/// Linux, the check is by path, and a hard link by the name it was opened by:
+/// an outside file linked into `root` counts as inside it.
 #[cfg(target_os = "macos")]
 fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     use std::ffi::c_int;

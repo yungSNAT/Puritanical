@@ -58,23 +58,25 @@ fn a_link_flipped_during_the_check_is_never_inside() {
     assert!(!inside, "the open file is outside the root");
 }
 
-// Hard links, by name and by what the system reports for the open file.
+// A hard link is judged by the name the file was opened by, on Linux and
+// macOS alike: an outside file linked into the root counts as inside it, and
+// a file inside the root with a second name outside is inside when opened by
+// its inside name and outside when opened by the other.
 #[test]
-fn hard_links_probe() {
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn a_hard_link_is_judged_by_the_name_it_was_opened_by() {
     let (_dir, root, outside) = tests::tree();
     std::fs::hard_link(outside.join("a.txt"), root.join("in.txt")).expect("link in");
     std::fs::hard_link(root.join("sub/a.txt"), outside.join("b.txt")).expect("link out");
     let check = |name: std::path::PathBuf| {
         let f = std::fs::File::open(&name).expect("open");
-        super::opened_inside(&root, &name, &f).map_err(|e| e.to_string())
+        super::opened_inside(&root, &name, &f).expect("ok")
     };
-    let (a, b, c, d) = (
-        check(root.join("in.txt")),
-        check(outside.join("a.txt")),
-        check(root.join("sub/a.txt")),
-        check(outside.join("b.txt")),
-    );
-    panic!(
-        "PROBE inside-name-of-outside-file={a:?} outside-name={b:?} inside-file={c:?} outside-name-of-inside-file={d:?}"
+    assert!(check(root.join("in.txt")), "an outside file linked in");
+    assert!(!check(outside.join("a.txt")), "that file by its own name");
+    assert!(check(root.join("sub/a.txt")), "an inside file by its name");
+    assert!(
+        !check(outside.join("b.txt")),
+        "that file by its outside name"
     );
 }
