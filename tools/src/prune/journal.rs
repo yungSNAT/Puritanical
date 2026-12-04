@@ -5,7 +5,7 @@
 //! restore the original bytes after a finished, failed or crashed run.
 
 use super::{io, safe_path, walk};
-pub use link::{Copy, read_link_bytes};
+pub use link::{Saved, read_link_bytes};
 use link::{Node, look, make_link};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -301,7 +301,7 @@ impl Journal {
         sync_dir(&wrote)
     }
 
-    fn record_now(&mut self, n: usize, now: Option<Copy<'_>>) -> Result<(), String> {
+    fn record_now(&mut self, n: usize, now: Option<Saved<'_>>) -> Result<(), String> {
         if let Some((bytes, _)) = now {
             self.write_wrote(n, bytes)?;
         }
@@ -331,8 +331,8 @@ impl Journal {
     pub fn record(
         &mut self,
         rel: &str,
-        orig: Option<Copy<'_>>,
-        now: Option<Copy<'_>>,
+        orig: Option<Saved<'_>>,
+        now: Option<Saved<'_>>,
     ) -> Result<(), String> {
         if let Some(n) = self.files.iter().position(|f| f == rel) {
             return self.record_now(n, now);
@@ -578,11 +578,11 @@ pub fn undo(root: &Path) -> Result<usize, String> {
 fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
     let parent = path.parent().unwrap_or(Path::new("."));
     match orig {
-        Node::File(o) if look(path) != Node::File(o.clone()) => {
+        Node::File(o) if !matches!(look(path), Node::File(b) if b == *o) => {
             fs::create_dir_all(parent).map_err(io(path))?;
             replace(path, o)?;
         }
-        Node::Link(t) if look(path) != Node::Link(t.clone()) => {
+        Node::Link(t) if !matches!(look(path), Node::Link(b) if b == *t) => {
             fs::create_dir_all(parent).map_err(io(path))?;
             make_link(path, t)?;
         }

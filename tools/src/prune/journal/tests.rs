@@ -13,7 +13,7 @@ fn run(root: &Path) -> Result<(), String> {
     j.finish()
 }
 
-fn file(bytes: &[u8]) -> Copy<'_> {
+fn file(bytes: &[u8]) -> Saved<'_> {
     (bytes, false)
 }
 
@@ -80,7 +80,7 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
 #[test]
 fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
     use std::os::unix::fs::symlink;
-    let link = |t: &'static str| -> Copy<'static> { (t.as_bytes(), true) };
+    let link = |t: &'static str| -> Saved<'static> { (t.as_bytes(), true) };
     let want = "f=file:f before l=link:t1 m=link:t1 n=absent k=link:t1 sub=dir sub/a.txt=file:sub a";
     let mut bad = Vec::new();
     let mut steps = 0;

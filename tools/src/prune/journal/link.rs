@@ -20,7 +20,7 @@ pub(super) enum Node {
 }
 
 /// A copy the journal keeps: bytes, and whether they are a link's target.
-pub type Copy<'a> = (&'a [u8], bool);
+pub type Saved<'a> = (&'a [u8], bool);
 
 /// The target of the symbolic link at `path`, as bytes (Unix only).
 #[cfg(unix)]
