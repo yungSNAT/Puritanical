@@ -291,3 +291,83 @@ fn a_kept_link_above_a_recorded_file_is_never_written_through() {
     );
     assert!(!outside.path().join("planted.txt").exists());
 }
+
+/// Writes a journal by hand: its index and the copies of the files' originals.
+fn handmade(root: &Path, index: &str, origs: &[(&str, &[u8])]) {
+    let dir = root.join(DIR);
+    fs::create_dir_all(dir.join("orig")).expect("orig");
+    fs::create_dir_all(dir.join("wrote")).expect("wrote");
+    for (n, bytes) in origs {
+        fs::write(dir.join("orig").join(n), bytes).expect("copy");
+    }
+    fs::write(dir.join("journal.json"), index).expect("index");
+}
+
+/// Safety property: a link `undo` has just put back is never written through
+/// either, so a journal that lists a file beneath a link it removed leaves the
+/// outside of the repository alone.
+#[cfg(unix)]
+#[test]
+fn a_link_put_back_by_undo_is_never_written_through() {
+    let (d, mut j) = plain_fixture();
+    let outside = tempfile::tempdir().expect("outside");
+    let target = outside.path().to_str().expect("utf8").as_bytes().to_vec();
+    j.record("m", Some((&target, true)), None).expect("link");
+    j.record("m/planted.txt", Some(file(b"planted")), None)
+        .expect("file");
+    assert_eq!(
+        undo(d.path()),
+        Err("m/planted.txt: passes through a symbolic link".to_string())
+    );
+    assert!(!outside.path().join("planted.txt").exists());
+}
+
+/// Safety property: a file the check made in a folder that is gone does not
+/// stop `undo`; the rest of the tree is put back.
+#[cfg(unix)]
+#[test]
+fn a_folder_removed_by_hand_does_not_stop_undo() {
+    let (d, mut j) = plain_fixture();
+    let root = d.path();
+    fs::write(root.join("keep.rs"), "after").expect("keep");
+    j.record("m", Some((b"target".as_slice(), true)), None)
+        .expect("link");
+    j.record("m/x.txt", None, Some(file(b"x"))).expect("made");
+    j.record("keep.rs", Some(file(b"before")), Some(file(b"after")))
+        .expect("keep");
+    assert_eq!(undo(root), Ok(3));
+    assert_eq!(
+        fs::read_link(root.join("m")).expect("link"),
+        Path::new("target")
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("keep.rs")).expect("keep"),
+        "before"
+    );
+}
+
+/// Safety property: a path part that Windows resolves to `.git` (a trailing
+/// dot or space, other case, or the short name) is refused, so `undo` never
+/// writes into the repository's metadata.
+#[test]
+fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
+    for rel in [
+        ".git./hooks/p",
+        ".GIT./hooks/p",
+        ".git /p",
+        "GIT~1/p",
+        "git~1./p",
+    ] {
+        let d = tempfile::tempdir().expect("temp dir");
+        fs::create_dir_all(d.path().join(".git/hooks")).expect(".git");
+        let index = format!(
+            r#"{{"complete":false,"files":["{rel}"],"created":[],"deleted":[0],"orig_links":[],"now_links":[]}}"#
+        );
+        handmade(d.path(), &index, &[("0", b"planted")]);
+        assert_eq!(
+            undo(d.path()),
+            Err(format!("{rel}: not a plain path inside the repository"))
+        );
+        assert!(!d.path().join(".git/p").exists() && !d.path().join(".git/hooks/p").exists());
+    }
+}

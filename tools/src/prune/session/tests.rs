@@ -351,3 +351,38 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
         "fn a() {}\n"
     );
 }
+
+/// Safety property: a tracked link the check replaced with a folder is named at
+/// the stop, and once the folder is removed `undo` puts the tree back.
+#[cfg(unix)]
+#[test]
+fn a_tracked_link_replaced_by_a_folder_is_named_and_then_undone() {
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    std::os::unix::fs::symlink("target", root.join("m")).expect("link");
+    std::fs::write(root.join("keep.rs"), "before\n").expect("keep");
+    git(root, &env, &["add", "-A"]).expect("add");
+    let tree = git(root, &env, &["write-tree"]).expect("tree");
+    std::fs::remove_file(root.join("m")).expect("rm");
+    std::fs::create_dir(root.join("m")).expect("folder");
+    std::fs::write(root.join("m/x.txt"), "x").expect("x");
+    std::fs::write(root.join("keep.rs"), "after\n").expect("after");
+    let changed = ["m", "m/x.txt", "keep.rs"].map(|p| (p.to_string(), false));
+    let none = BTreeMap::new();
+    let at = (root, &env, tree.trim());
+    let err = record_stopped(at, &mut journal, (&none, &none), false, &changed).expect_err("named");
+    assert_eq!(
+        err,
+        "m: a folder where a file or link was: remove it, then run `prune undo`"
+    );
+    std::fs::remove_dir_all(root.join("m")).expect("remove the folder");
+    assert_eq!(journal::undo(root), Ok(3));
+    assert_eq!(
+        std::fs::read_link(root.join("m")).expect("link"),
+        Path::new("target")
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("keep.rs")).expect("keep"),
+        "before\n"
+    );
+}
