@@ -24,13 +24,13 @@ fn cfgs_the_builds_cover_are_told_from_the_rest() {
 #[test]
 fn brackets_in_a_cfg_string_do_not_hide_a_later_not_feature() {
     assert!(uncovered_cfg(
-        "#[cfg(all(feature = \"a)\", not(feature = \"b\")))]"
+        "#[cfg(all(feature = \"a))\", not(feature = \"b\")))]"
     ));
     // An escaped quote does not end the string early.
     assert!(uncovered_cfg(
-        "#[cfg(all(feature = \"a\\\")\", not(feature = \"b\")))]"
+        "#[cfg(all(feature = \"a\\\"))\", not(feature = \"b\")))]"
     ));
-    assert!(!uncovered_cfg("#[cfg(all(feature = \"a)\", test))]"));
+    assert!(!uncovered_cfg("#[cfg(all(feature = \"a))\", test))]"));
     assert!(!uncovered_cfg("#[cfg(feature = \"not(feature)\")]"));
 }
 
