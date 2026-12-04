@@ -73,3 +73,78 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
     // The run completed within the loop, and had many steps to crash at.
     assert!(steps > 30, "only {steps} steps");
 }
+
+fn plain_fixture() -> (tempfile::TempDir, Journal) {
+    let d = tempfile::tempdir().expect("temp dir");
+    let j = Journal::create(d.path()).expect("create");
+    (d, j)
+}
+
+/// Safety property: a file prune wrote and the check then removed is recorded
+/// as removed, and `undo` puts the original bytes back.
+#[test]
+fn a_file_the_check_removes_after_prune_cut_it_is_put_back() {
+    let (d, mut j) = plain_fixture();
+    let a = d.path().join("a.rs");
+    fs::write(&a, "orig").expect("write");
+    j.write("a.rs", b"cut").expect("write");
+    fs::remove_file(&a).expect("rm");
+    j.record("a.rs", Some(file(b"orig")), None).expect("record");
+    assert_eq!(undo(d.path()), Ok(1));
+    assert_eq!(fs::read_to_string(&a).expect("a"), "orig");
+}
+
+/// Safety property: undo never replaces what is not a file or link it knows:
+/// a folder where the check left a file is refused, nothing changed.
+#[test]
+fn a_folder_where_a_file_was_is_refused_and_left_alone() {
+    let (d, mut j) = plain_fixture();
+    let b = d.path().join("b.rs");
+    fs::write(&b, "b after").expect("write");
+    j.record("b.rs", Some(file(b"b before")), Some(file(b"b after")))
+        .expect("record");
+    fs::remove_file(&b).expect("rm");
+    fs::create_dir(&b).expect("dir");
+    let err = undo(d.path()).expect_err("refused");
+    assert!(err.contains("edited since prune wrote them: b.rs"), "{err}");
+    assert!(b.is_dir());
+}
+
+/// Safety property: undo never reads or writes beneath a symbolic link it did
+/// not journal: it refuses, naming the file, and changes nothing.
+#[cfg(unix)]
+#[test]
+fn a_link_above_a_recorded_file_that_is_not_journalled_stops_undo() {
+    let (d, mut j) = plain_fixture();
+    let root = d.path();
+    j.record("sub/a.txt", Some(file(b"a")), None)
+        .expect("record");
+    std::os::unix::fs::symlink("elsewhere", root.join("sub")).expect("link");
+    assert_eq!(
+        undo(root),
+        Err("sub/a.txt: passes through a symbolic link".to_string())
+    );
+    assert!(
+        fs::symlink_metadata(root.join("sub"))
+            .expect("link")
+            .is_symlink()
+    );
+}
+
+/// Safety property: a leftover temporary link from a crashed `undo` never
+/// stops a link being put back.
+#[cfg(unix)]
+#[test]
+fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
+    let (d, mut j) = plain_fixture();
+    let root = d.path();
+    j.record("l", Some((b"target".as_slice(), true)), None)
+        .expect("record");
+    std::os::unix::fs::symlink("stale", root.join(".l.puritanical-prune.tmp")).expect("tmp");
+    assert_eq!(undo(root), Ok(1));
+    assert_eq!(
+        fs::read_link(root.join("l")).expect("link"),
+        Path::new("target")
+    );
+    assert!(fs::symlink_metadata(root.join(".l.puritanical-prune.tmp")).is_err());
+}

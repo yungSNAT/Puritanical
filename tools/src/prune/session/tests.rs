@@ -121,6 +121,36 @@ fn a_journal_that_cannot_be_repaired_names_every_unrecorded_path() {
     assert!(err.ends_with("; not recorded: x, y"), "{err}");
 }
 
+/// Safety property: a path that is not a plain path inside the repository is
+/// named in the error, and the original prune holds for it is still kept.
+#[test]
+fn a_path_that_is_not_plain_is_named_and_its_original_kept() {
+    let (d, env, mut journal) = stopped_fixture();
+    let orig = BTreeMap::from([(
+        "a/./b".to_string(),
+        "keep
+"
+        .to_string(),
+    )]);
+    let changed = [("a/./b".to_string(), true)];
+    let maps = (&orig, &BTreeMap::new());
+    let err = record_stopped(
+        (d.path(), &env, EMPTY_TREE),
+        &mut journal,
+        maps,
+        false,
+        &changed,
+    )
+    .expect_err("not plain");
+    assert_eq!(err, "a/./b: not a plain path inside the repository");
+    let kept = std::fs::read(d.path().join(journal::DIR).join("orig/0")).expect("orig copy");
+    assert_eq!(
+        kept,
+        b"keep
+"
+    );
+}
+
 /// Safety property: a trial check killed for running past its limit is never
 /// read as 'the check failed without the cut': the run stops with the limit
 /// named and prune's edit is put back.
