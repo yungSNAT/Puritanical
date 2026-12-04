@@ -512,6 +512,16 @@ fn made_by_check(e: &Entries, above: &str) -> bool {
     at.is_some_and(|m| e.created.contains(&m))
 }
 
+/// Refuses `rel` when a folder above it is a link now.
+fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
+    match walk(root, rel)?.1 {
+        Some(i) if i + 1 < rel.split(['/', '\\']).count() => {
+            Err(format!("{rel}: passes through a symbolic link"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Restores every file the journal lists to its bytes before the run (or
 /// removes it when it did not exist), then removes the journal. Refuses,
 /// changing nothing, when a file holds bytes neither prune nor its stopped
@@ -569,6 +579,8 @@ pub fn undo(root: &Path) -> Result<usize, String> {
             "undo stopped: {} changed whilst undo ran",
             path.display()
         ))?;
+        // A link put back by an earlier step is not written through either.
+        beneath_no_link(root, &e.files[*n])?;
         put_back(path, orig)?;
     }
     remove(&dir)?;
@@ -594,7 +606,10 @@ fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
             if let Ok(m) = fs::symlink_metadata(path) {
                 remove_entry(path, &m)?;
             }
-            sync_dir(parent)?;
+            // The folder is gone when the check's folder was removed by hand.
+            if parent.exists() {
+                sync_dir(parent)?;
+            }
         }
     }
     let _ = fs::remove_file(temp_of(path));

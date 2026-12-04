@@ -285,8 +285,19 @@ fn orig_before(
 
 /// The warning for a link prune did not journal: above `path`, where `git
 /// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
-/// it: `link` is the index of `path`'s first link part.
-fn unjournalled(path: &str, link: Option<usize>, changed: &[(String, bool)]) -> Option<String> {
+/// it, or where the check left a folder at `path`: `link` is the index of
+/// `path`'s first link part.
+fn unjournalled(
+    full: &Path,
+    path: &str,
+    link: Option<usize>,
+    changed: &[(String, bool)],
+) -> Option<String> {
+    if link.is_none() && full.is_dir() {
+        return Some(format!(
+            "{path}: a folder where a file or link was: remove it, then run `prune undo`"
+        ));
+    }
     let parts: Vec<&str> = path.split(['/', '\\']).collect();
     let i = link?;
     if i + 1 == parts.len() {
@@ -361,7 +372,7 @@ fn record_stopped(
                 let now = left_at(&full, path, link);
                 let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
                 note(&mut errs, path, journal.record(path, before, after));
-                errs.extend(unjournalled(path, link, changed));
+                errs.extend(unjournalled(&full, path, link, changed));
             }
             Err(e) => {
                 if before.is_some() {

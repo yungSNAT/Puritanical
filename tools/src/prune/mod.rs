@@ -85,6 +85,13 @@ pub fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Whether Windows resolves `part` to `.git`: other case, trailing dots and
+/// spaces, or its short name. Refused on every system, so a journal reads alike.
+fn is_dot_git(part: &str) -> bool {
+    let name = part.trim_end_matches(['.', ' ']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
+}
+
 /// `rel` inside `root` and the index of its first component that is a
 /// symbolic link (never followed), if any.
 ///
@@ -94,11 +101,7 @@ pub fn walk(root: &Path, rel: &str) -> Result<(PathBuf, Option<usize>), String> 
     let mut path = root.to_path_buf();
     let (mut link, mut i) = (None, 0);
     for part in rel.split(['/', '\\']) {
-        if part.is_empty()
-            || part == "."
-            || part == ".."
-            || part.contains(':')
-            || part.eq_ignore_ascii_case(".git")
+        if part.is_empty() || part == "." || part == ".." || part.contains(':') || is_dot_git(part)
         {
             return Err(format!("{rel}: not a plain path inside the repository"));
         }
