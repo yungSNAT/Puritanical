@@ -66,6 +66,48 @@ fn undo_restores_the_literal_backslash_in_a_unix_filename() {
     clean(dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_older_journal_keeps_both_files_when_it_recorded_the_wrong_after_image() {
+    let fixture = repo_d();
+    let dir = fixture.path();
+    let name = r"src/report\notes.txt";
+    let other = "src/report/notes.txt";
+    write(&dir.join(name), "original\n");
+    write(&dir.join(other), "separate\n");
+    commit(dir);
+    write(&dir.join(name), "changed\n");
+
+    // The older walker read the other file when recording what the check left.
+    let mut journal = Journal::create(dir).unwrap();
+    journal
+        .record(
+            name,
+            Some((b"original\n", false)),
+            Some((b"separate\n", false)),
+        )
+        .unwrap();
+    let saved = dir.join(journal::DIR);
+    let index = fs::read(saved.join("journal.json")).unwrap();
+    let refused = prune(dir, &["undo"]);
+    assert_ne!(refused.code, 0);
+    assert!(
+        refused
+            .stderr
+            .contains(&format!("edited since prune wrote them: {name}"))
+    );
+    assert_eq!(read(dir, name), "changed\n");
+    assert_eq!(read(dir, other), "separate\n");
+    assert_eq!(fs::read(saved.join("journal.json")).unwrap(), index);
+    assert_eq!(fs::read(saved.join("orig/0")).unwrap(), b"original\n");
+    assert_eq!(fs::read(saved.join("wrote/0")).unwrap(), b"separate\n");
+
+    write(&dir.join(name), "original\n");
+    assert_eq!(prune(dir, &["undo"]).code, 0);
+    assert!(!saved.exists());
+    clean(dir);
+}
+
 #[test]
 fn a_check_that_edits_a_cut_file_stops_the_run_and_undo_puts_back_every_byte() {
     let d = repo_d();
