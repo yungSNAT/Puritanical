@@ -6,7 +6,7 @@
 use super::check::{self, Counts};
 use super::edit::{self, Range};
 use super::journal::{self, Journal};
-use super::{Cut, Opts, git, git_bytes, io, safe_path, status, walk};
+use super::{ChangedPaths, Cut, Opts, changed_names, git, git_bytes, io, safe_path, status, walk};
 use crate::Out;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -121,7 +121,8 @@ impl Session<'_> {
     fn untouched(&mut self, who: &str) -> Result<(), String> {
         // `true`: a file prune wrote. The journal's own files are judged by `intact`.
         let inside = format!("{}/", journal::DIR);
-        let mut changed: Vec<(String, bool)> = status(self.root, self.env)?
+        let ChangedPaths { files, non_utf8 } = status(self.root, self.env)?;
+        let mut changed: Vec<(String, bool)> = files
             .into_iter()
             .filter(|p| !self.disk.contains_key(p) && !p.starts_with(&inside))
             .map(|p| (p, false))
@@ -141,15 +142,11 @@ impl Session<'_> {
                 .orig
                 .iter()
                 .any(|(p, t)| !self.journal.keeps(p, t.as_bytes(), self.disk[p].as_bytes()));
-        if changed.is_empty() && !lost {
+        let names = changed_names(&changed, &non_utf8, lost);
+        if names.is_empty() {
             return Ok(());
         }
-        let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
-        names.extend(lost.then_some(journal::DIR));
-        let why = format!(
-            "{who} changed files itself, so the run stopped: {}",
-            names.join(", ")
-        );
+        let why = format!("{who} changed files itself, so the run stopped: {names}");
         Err(with_record_err(why, self.stop(lost, &changed)))
     }
 
@@ -298,7 +295,7 @@ fn unjournalled(
             "{path}: a folder where a file or link was: remove it, then run `prune undo`"
         ));
     }
-    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let parts: Vec<&str> = path.split(std::path::is_separator).collect();
     let i = link?;
     if i + 1 == parts.len() {
         // The link at `path` itself, which prune journals on Unix only.
@@ -317,7 +314,7 @@ fn unjournalled(
 /// What the check left at `path`: a file's bytes, or a link's target. A link
 /// the check made or left is recorded as a link, and nothing is read beneath one.
 fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
-    let leaf = path.split(['/', '\\']).count() - 1;
+    let leaf = path.split(std::path::is_separator).count() - 1;
     match link {
         None => std::fs::read(full).ok().map(|b| (b, false)),
         Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
@@ -403,27 +400,29 @@ fn baseline_dirty(
     journal: &mut Journal,
 ) -> Result<Option<(String, bool)>, String> {
     let inside = format!("{}/", journal::DIR);
-    let changed: Vec<(String, bool)> = status(repo.0, repo.1)?
+    let ChangedPaths { files, non_utf8 } = status(repo.0, repo.1)?;
+    let changed: Vec<(String, bool)> = files
         .into_iter()
         .filter(|p| !p.starts_with(&inside))
         .map(|p| (p, false))
         .collect();
     let lost = !journal.intact();
-    let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
-    names.extend(lost.then_some(journal::DIR));
+    let names = changed_names(&changed, &non_utf8, lost);
     if names.is_empty() {
         return Ok(None);
     }
-    let msg = format!(
-        "after the baseline check, the working tree is not clean: {}",
-        names.join(", ")
-    );
+    let msg = format!("after the baseline check, the working tree is not clean: {names}");
     if changed.is_empty() {
         return Ok(Some((msg, false)));
     }
     let empty = BTreeMap::new();
     let rec = record_stopped(repo, journal, (&empty, &empty), lost, &changed);
-    let msg = format!("{msg}; `prune undo` puts back the files the check changed");
+    let files = if non_utf8.is_empty() {
+        "the files the check changed"
+    } else {
+        "the recorded files"
+    };
+    let msg = format!("{msg}; `prune undo` puts back {files}");
     Ok(Some((with_record_err(msg, rec), true)))
 }
 

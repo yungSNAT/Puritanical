@@ -5,6 +5,9 @@
 
 mod prune_support;
 mod support;
+#[cfg(unix)]
+#[path = "prune_undo/unix_names.rs"]
+mod unix_names;
 
 use prune_support::{IGNORE, MANIFEST, clean, commit, git, prune, read, repo};
 use puritanical_tools::Out;
