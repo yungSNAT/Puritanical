@@ -1,0 +1,42 @@
+npm warn deprecated auth-missing-field@7.11.0: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated parser-trailing-comma@4.2.9: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated auth-tabs@9.9.2: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-trailing-comma@2.19.1: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated auth-bad-utf8@1.5.4: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated http-trailing-comma@7.20.5: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated render-huge-numbers@5.2.5: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated cache-zero-rows@2.5.1: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated queue-duplicate-keys@7.18.8: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated report-crlf-endings@4.10.4: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-empty-input@2.14.9: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-zero-rows@2.19.1: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated cache-unicode-names@4.8.6: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated queue-trailing-comma@6.3.2: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-trailing-comma@7.16.0: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated lexer-missing-field@2.14.5: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated render-huge-numbers@2.15.9: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated render-huge-numbers@7.2.0: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated queue-unicode-names@7.0.4: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated parser-crlf-endings@5.5.6: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated store-zero-rows@1.9.6: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated auth-missing-field@1.18.5: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-tabs@7.4.5: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-nested-blocks@1.13.4: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated render-unicode-names@3.20.4: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated cache-zero-rows@1.5.6: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated config-tabs@9.10.9: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated render-bad-utf8@9.1.7: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated store-empty-input@7.4.1: This module is not supported, and leaks memory. Do not use it.
+npm warn deprecated lexer-zero-rows@4.16.5: This module is not supported, and leaks memory. Do not use it.
+
+added 812 packages, and audited 813 packages in 21s
+
+143 packages are looking for funding
+  run `npm fund` for details
+
+3 moderate severity vulnerabilities
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.

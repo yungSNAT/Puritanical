@@ -1,0 +1,271 @@
+   Compiling ledger v0.4.2 (/work/ledger)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.82s
+     Running unittests src/lib.rs (target/debug/deps/ledger-3f9a2c1d7e5b4a60)
+
+running 180 tests
+test render::tests::rejects_bad_utf8_0 ... ok
+test http::tests::splits_zero_rows_1 ... ok
+test auth::tests::drops_empty_input_2 ... ok
+test report::tests::reads_empty_input_3 ... ok
+test report::tests::merges_huge_numbers_4 ... ok
+test http::tests::keeps_tabs_5 ... ok
+test auth::tests::splits_tabs_6 ... ok
+test store::tests::retries_nested_blocks_7 ... ok
+test cache::tests::keeps_unicode_names_8 ... ok
+test store::tests::keeps_duplicate_keys_9 ... ok
+test http::tests::splits_empty_input_10 ... ok
+test report::tests::parses_tabs_11 ... ok
+test cache::tests::keeps_missing_field_12 ... ok
+test store::tests::splits_crlf_endings_13 ... ok
+test queue::tests::splits_nested_blocks_14 ... ok
+test store::tests::splits_huge_numbers_15 ... ok
+test lexer::tests::drops_trailing_comma_16 ... ok
+test lexer::tests::splits_unicode_names_17 ... ok
+test lexer::tests::retries_unicode_names_18 ... ok
+test store::tests::merges_duplicate_keys_19 ... ok
+test report::tests::retries_tabs_20 ... ok
+test config::tests::parses_empty_input_21 ... ok
+test config::tests::sorts_empty_input_22 ... ok
+test parser::tests::reads_nested_blocks_23 ... ok
+test lexer::tests::merges_zero_rows_24 ... ok
+test report::tests::rejects_zero_rows_25 ... ok
+test lexer::tests::parses_long_lines_26 ... ok
+test parser::tests::rejects_missing_field_27 ... ok
+test config::tests::parses_trailing_comma_28 ... ok
+test report::tests::drops_long_lines_29 ... ok
+test auth::tests::drops_duplicate_keys_30 ... ok
+test render::tests::writes_trailing_comma_31 ... ok
+test lexer::tests::keeps_trailing_comma_32 ... ok
+test cache::tests::writes_crlf_endings_33 ... ok
+test cache::tests::parses_nested_blocks_34 ... ok
+test report::tests::retries_missing_field_35 ... ok
+test auth::tests::splits_duplicate_keys_36 ... ok
+test cache::tests::sorts_crlf_endings_37 ... ok
+test render::tests::keeps_unicode_names_38 ... ok
+test parser::tests::sorts_nested_blocks_39 ... ok
+test auth::tests::splits_tabs_40 ... ok
+test parser::tests::parses_huge_numbers_41 ... ok
+test auth::tests::parses_crlf_endings_42 ... ok
+test report::tests::sorts_crlf_endings_43 ... ok
+test report::tests::retries_zero_rows_44 ... ok
+test parser::tests::writes_zero_rows_45 ... ok
+test http::tests::reads_crlf_endings_46 ... ok
+test queue::tests::splits_zero_rows_47 ... ok
+test queue::tests::splits_zero_rows_48 ... ok
+test report::tests::merges_missing_field_49 ... ok
+test report::tests::rejects_crlf_endings_50 ... ok
+test render::tests::keeps_duplicate_keys_51 ... ok
+test parser::tests::splits_crlf_endings_52 ... ok
+test queue::tests::merges_duplicate_keys_53 ... ok
+test cache::tests::rejects_missing_field_54 ... ok
+test lexer::tests::rejects_zero_rows_55 ... ok
+test lexer::tests::sorts_unicode_names_56 ... ok
+test store::tests::drops_long_lines_57 ... ok
+test config::tests::reads_long_lines_58 ... ok
+test render::tests::sorts_nested_blocks_59 ... ok
+test http::tests::parses_long_lines_60 ... ok
+test lexer::tests::sorts_zero_rows_61 ... ok
+test report::tests::drops_trailing_comma_62 ... ok
+test report::tests::sorts_unicode_names_63 ... ok
+test store::tests::splits_nested_blocks_64 ... ok
+test report::tests::parses_empty_input_65 ... ok
+test config::tests::merges_missing_field_66 ... ok
+test parser::tests::keeps_huge_numbers_67 ... ok
+test http::tests::reads_bad_utf8_68 ... ok
+test config::tests::sorts_huge_numbers_69 ... ok
+test render::tests::splits_unicode_names_70 ... ok
+test store::tests::writes_zero_rows_71 ... ok
+test lexer::tests::rejects_zero_rows_72 ... ok
+test render::tests::rejects_unicode_names_73 ... ok
+test lexer::tests::reads_nested_blocks_74 ... ok
+test queue::tests::drops_unicode_names_75 ... ok
+test http::tests::reads_missing_field_76 ... ok
+test http::tests::retries_empty_input_77 ... ok
+test lexer::tests::writes_tabs_78 ... ok
+test config::tests::rejects_empty_input_79 ... ok
+test lexer::tests::reads_crlf_endings_80 ... ok
+test cache::tests::sorts_crlf_endings_81 ... ok
+test cache::tests::reads_zero_rows_82 ... ok
+test cache::tests::drops_empty_input_83 ... ok
+test cache::tests::writes_zero_rows_84 ... ok
+test render::tests::drops_empty_input_85 ... ok
+test queue::tests::keeps_tabs_86 ... ok
+test queue::tests::sorts_tabs_87 ... ok
+test queue::tests::splits_tabs_88 ... ok
+test queue::tests::parses_empty_input_89 ... ok
+test queue::tests::rejects_nested_blocks_90 ... ok
+test lexer::tests::keeps_bad_utf8_91 ... ok
+test http::tests::sorts_duplicate_keys_92 ... ok
+test queue::tests::splits_trailing_comma_93 ... ok
+test queue::tests::drops_unicode_names_94 ... ok
+test config::tests::splits_unicode_names_95 ... ok
+test auth::tests::drops_bad_utf8_96 ... ok
+test config::tests::reads_bad_utf8_97 ... ok
+test cache::tests::sorts_missing_field_98 ... ok
+test config::tests::reads_crlf_endings_99 ... ok
+test lexer::tests::writes_long_lines_100 ... ok
+test render::tests::retries_huge_numbers_101 ... ok
+test cache::tests::parses_huge_numbers_102 ... ok
+test cache::tests::merges_huge_numbers_103 ... ok
+test config::tests::merges_duplicate_keys_104 ... ok
+test store::tests::retries_tabs_105 ... ok
+test queue::tests::writes_trailing_comma_106 ... ok
+test store::tests::parses_empty_input_107 ... ok
+test http::tests::merges_huge_numbers_108 ... ok
+test render::tests::sorts_trailing_comma_109 ... ok
+test lexer::tests::drops_empty_input_110 ... ok
+test lexer::tests::rejects_huge_numbers_111 ... ok
+test lexer::tests::retries_missing_field_112 ... ok
+test http::tests::sorts_tabs_113 ... ok
+test render::tests::parses_unicode_names_114 ... ok
+test store::tests::writes_missing_field_115 ... ok
+test cache::tests::rejects_duplicate_keys_116 ... ok
+test store::tests::drops_crlf_endings_117 ... ok
+test report::tests::sorts_bad_utf8_118 ... ok
+test lexer::tests::retries_unicode_names_119 ... ok
+test render::tests::rejects_unicode_names_120 ... ok
+test render::tests::parses_tabs_121 ... ok
+test http::tests::reads_missing_field_122 ... ok
+test lexer::tests::sorts_empty_input_123 ... ok
+test http::tests::retries_zero_rows_124 ... ok
+test lexer::tests::rejects_long_lines_125 ... ok
+test lexer::tests::splits_zero_rows_126 ... ok
+test http::tests::drops_tabs_127 ... ok
+test http::tests::drops_empty_input_128 ... ok
+test render::tests::rejects_zero_rows_129 ... ok
+test render::tests::parses_huge_numbers_130 ... ok
+test config::tests::keeps_huge_numbers_131 ... ok
+test queue::tests::drops_zero_rows_132 ... ok
+test config::tests::sorts_trailing_comma_133 ... ok
+test http::tests::writes_unicode_names_134 ... ok
+test render::tests::reads_huge_numbers_135 ... ok
+test config::tests::splits_huge_numbers_136 ... ok
+test queue::tests::rejects_huge_numbers_137 ... ok
+test report::tests::merges_tabs_138 ... ok
+test store::tests::drops_tabs_139 ... ok
+test parser::tests::drops_nested_blocks_140 ... ok
+test report::tests::drops_trailing_comma_141 ... ok
+test cache::tests::drops_trailing_comma_142 ... ok
+test cache::tests::drops_empty_input_143 ... ok
+test auth::tests::keeps_crlf_endings_144 ... ok
+test report::tests::reads_nested_blocks_145 ... ok
+test queue::tests::reads_duplicate_keys_146 ... ok
+test auth::tests::reads_empty_input_147 ... ok
+test queue::tests::merges_huge_numbers_148 ... ok
+test report::tests::retries_long_lines_149 ... ok
+test report::tests::retries_crlf_endings_150 ... ok
+test report::tests::retries_huge_numbers_151 ... ok
+test report::tests::reads_duplicate_keys_152 ... ok
+test report::tests::retries_nested_blocks_153 ... ok
+test config::tests::drops_tabs_154 ... ok
+test store::tests::reads_duplicate_keys_155 ... ok
+test config::tests::writes_huge_numbers_156 ... ok
+test auth::tests::retries_long_lines_157 ... ok
+test lexer::tests::sorts_duplicate_keys_158 ... ok
+test report::tests::reads_huge_numbers_159 ... ok
+test render::tests::drops_bad_utf8_160 ... ok
+test report::tests::reads_huge_numbers_161 ... ok
+test parser::tests::merges_trailing_comma_162 ... ok
+test queue::tests::reads_empty_input_163 ... ok
+test report::tests::keeps_nested_blocks_164 ... ok
+test cache::tests::splits_zero_rows_165 ... ok
+test parser::tests::drops_nested_blocks_166 ... ok
+test render::tests::keeps_nested_blocks_167 ... ok
+test lexer::tests::reads_trailing_comma_168 ... ok
+test lexer::tests::merges_duplicate_keys_169 ... ok
+test parser::tests::parses_tabs_170 ... ok
+test config::tests::reads_trailing_comma_171 ... ok
+test parser::tests::writes_duplicate_keys_172 ... ok
+test store::tests::merges_zero_rows_173 ... ok
+test lexer::tests::sorts_long_lines_174 ... ok
+test render::tests::retries_duplicate_keys_175 ... ok
+test auth::tests::parses_nested_blocks_176 ... ok
+test lexer::tests::rejects_missing_field_177 ... ok
+test config::tests::retries_trailing_comma_178 ... ok
+test config::tests::retries_missing_field_179 ... ok
+
+test result: ok. 180 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests/cli.rs (target/debug/deps/cli-b81e0d44c2a9f713)
+
+running 60 tests
+test cli_merges_long_lines_0 ... ok
+test cli_reads_missing_field_1 ... ok
+test cli_writes_empty_input_2 ... ok
+test cli_merges_bad_utf8_3 ... ok
+test cli_drops_missing_field_4 ... ok
+test cli_writes_long_lines_5 ... ok
+test cli_reads_zero_rows_6 ... ok
+test cli_retries_bad_utf8_7 ... ok
+test cli_retries_long_lines_8 ... ok
+test cli_merges_empty_input_9 ... ok
+test cli_writes_duplicate_keys_10 ... ok
+test cli_reads_duplicate_keys_11 ... ok
+test cli_drops_empty_input_12 ... ok
+test cli_retries_huge_numbers_13 ... ok
+test cli_sorts_missing_field_14 ... ok
+test cli_merges_trailing_comma_15 ... ok
+test cli_sorts_crlf_endings_16 ... ok
+test cli_sorts_huge_numbers_17 ... ok
+test cli_parses_empty_input_18 ... ok
+test cli_parses_duplicate_keys_19 ... ok
+test cli_keeps_missing_field_20 ... ok
+test cli_reads_tabs_21 ... ok
+test cli_parses_long_lines_22 ... ok
+test cli_writes_empty_input_23 ... ok
+test cli_splits_crlf_endings_24 ... ok
+test cli_rejects_tabs_25 ... ok
+test cli_parses_bad_utf8_26 ... ok
+test cli_reads_nested_blocks_27 ... ok
+test cli_keeps_zero_rows_28 ... ok
+test cli_keeps_bad_utf8_29 ... ok
+test cli_rejects_duplicate_keys_30 ... ok
+test cli_splits_empty_input_31 ... ok
+test cli_reads_crlf_endings_32 ... ok
+test cli_reads_duplicate_keys_33 ... ok
+test cli_parses_zero_rows_34 ... ok
+test cli_keeps_empty_input_35 ... ok
+test cli_parses_crlf_endings_36 ... ok
+test cli_merges_long_lines_37 ... ok
+test cli_keeps_missing_field_38 ... ok
+test cli_sorts_empty_input_39 ... ok
+test cli_parses_zero_rows_40 ... ok
+test cli_rejects_zero_rows_41 ... ok
+test cli_writes_trailing_comma_42 ... ok
+test cli_splits_empty_input_43 ... ok
+test cli_drops_crlf_endings_44 ... ok
+test cli_keeps_zero_rows_45 ... ok
+test cli_rejects_zero_rows_46 ... ok
+test cli_writes_missing_field_47 ... ok
+test cli_keeps_tabs_48 ... ok
+test cli_keeps_tabs_49 ... ok
+test cli_keeps_bad_utf8_50 ... ok
+test cli_parses_tabs_51 ... ok
+test cli_splits_missing_field_52 ... ok
+test cli_merges_unicode_names_53 ... ok
+test cli_rejects_unicode_names_54 ... ok
+test cli_drops_huge_numbers_55 ... ok
+test cli_sorts_tabs_56 ... ok
+test cli_parses_nested_blocks_57 ... ok
+test cli_drops_nested_blocks_58 ... ok
+test cli_merges_long_lines_59 ... ok
+
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.02s
+
+   Doc-tests ledger
+
+running 12 tests
+test src/cache.rs - queue::bad_utf8 (line 370) ... ok
+test src/auth.rs - cache::huge_numbers (line 650) ... ok
+test src/config.rs - auth::unicode_names (line 545) ... ok
+test src/report.rs - lexer::zero_rows (line 493) ... ok
+test src/config.rs - store::empty_input (line 662) ... ok
+test src/render.rs - config::empty_input (line 719) ... ok
+test src/config.rs - cache::trailing_comma (line 102) ... ok
+test src/queue.rs - lexer::long_lines (line 435) ... ok
+test src/auth.rs - queue::bad_utf8 (line 511) ... ok
+test src/lexer.rs - auth::bad_utf8 (line 859) ... ok
+test src/render.rs - parser::tabs (line 632) ... ok
+test src/cache.rs - config::unicode_names (line 394) ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.11s

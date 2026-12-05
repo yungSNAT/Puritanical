@@ -42,10 +42,19 @@ const MIN_WIN: usize = 64;
 const DEDUP_MIN: usize = 2048;
 
 #[derive(Clone, Copy)]
-struct Limits {
+pub(crate) struct Limits {
     max_chars: usize,
     head_lines: usize,
     tail_lines: usize,
+}
+
+impl Limits {
+    /// The hook's defaults.
+    pub(crate) const HOOK: Self = Self {
+        max_chars: 8000,
+        head_lines: 60,
+        tail_lines: 40,
+    };
 }
 
 /// Before and after, in characters.
@@ -345,32 +354,8 @@ impl Replay<'_> {
         }
     }
 
-    /// Filter, scrub and elide `text`; `None` when that is no meaningful win.
     fn transform(&self, text: &[u16], command: Option<&str>) -> Option<Vec<u16>> {
-        let ctx = self.ctx;
-        let filtered = command
-            .filter(|c| !js::trim(c).is_empty())
-            .filter(|_| ctx.var("PURITANICAL_COMPRESS_FILTERS") != Some("0"))
-            .and_then(|c| filter_command(&units(c), text, self.me.as_deref()))
-            .filter(|f| !f.is_empty());
-        let mut t = filtered.unwrap_or_else(|| text.to_vec());
-        if t == text && text.len() <= SCRUB_MIN {
-            return None;
-        }
-        // A command filter's win counts at any size; MIN_WIN gates the generic tiers.
-        let by_filter = t.len() < text.len();
-        if t.len() > SCRUB_MIN && ctx.var("PURITANICAL_COMPRESS_SCRUB") != Some("0") {
-            t = scrub(&t);
-        }
-        let Limits {
-            max_chars,
-            head_lines,
-            tail_lines,
-        } = self.limits;
-        if t.len() > max_chars {
-            t = compress(&t, max_chars, head_lines, tail_lines, None).unwrap_or(t);
-        }
-        (text.len() >= t.len() + MIN_WIN || (by_filter && t.len() < text.len())).then_some(t)
+        shrink(self.ctx, self.me.as_deref(), self.limits, text, command)
     }
 
     fn report(&self, root: &Path) -> Out {
@@ -466,4 +451,38 @@ impl Replay<'_> {
             }
         }
     }
+}
+
+/// Filter, scrub and elide `text` as the hook does; `None` when that is no
+/// meaningful win.
+pub(crate) fn shrink(
+    ctx: &Ctx,
+    me: Option<&[u16]>,
+    limits: Limits,
+    text: &[u16],
+    command: Option<&str>,
+) -> Option<Vec<u16>> {
+    let filtered = command
+        .filter(|c| !js::trim(c).is_empty())
+        .filter(|_| ctx.var("PURITANICAL_COMPRESS_FILTERS") != Some("0"))
+        .and_then(|c| filter_command(&units(c), text, me))
+        .filter(|f| !f.is_empty());
+    let mut t = filtered.unwrap_or_else(|| text.to_vec());
+    if t == text && text.len() <= SCRUB_MIN {
+        return None;
+    }
+    // A command filter's win counts at any size; MIN_WIN gates the generic tiers.
+    let by_filter = t.len() < text.len();
+    if t.len() > SCRUB_MIN && ctx.var("PURITANICAL_COMPRESS_SCRUB") != Some("0") {
+        t = scrub(&t);
+    }
+    let Limits {
+        max_chars,
+        head_lines,
+        tail_lines,
+    } = limits;
+    if t.len() > max_chars {
+        t = compress(&t, max_chars, head_lines, tail_lines, None).unwrap_or(t);
+    }
+    (text.len() >= t.len() + MIN_WIN || (by_filter && t.len() < text.len())).then_some(t)
 }

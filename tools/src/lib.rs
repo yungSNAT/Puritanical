@@ -6,6 +6,7 @@
 
 pub mod aggregate;
 pub mod answers;
+pub mod evals;
 pub mod js;
 pub mod mcp;
 pub mod normalize_pi;
@@ -24,6 +25,7 @@ use std::path::{Path, PathBuf};
 pub const USAGE: &str = "usage: puritanical-tools <command>
   rules [--check]          write (or verify) the per-agent rule copies
   readme-art [--check]     write (or verify) assets/readme/
+  evals [--check]          write (or verify) evals/results.md; timings to stdout
   aggregate [--json]       billed tokens per arm (RAW_DIR, default benchmarks/results/raw)
   pooled <dir>...          pooled ratios with a bootstrap interval (ARMS)
   answers <run-dir> [arm ...]  write <run-dir>/ANSWERS.md
@@ -134,6 +136,7 @@ fn generate(root: &Path, cmd: &str, rest: &[String]) -> Option<Out> {
     let run: fn(&Path, bool) -> Out = match cmd {
         "rules" => rules::run,
         "readme-art" => readme_art::run,
+        "evals" => evals::run,
         _ => return None,
     };
     if !is_clone(root) {

@@ -11,6 +11,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 - An opt-in guard that refuses a command naming a package to add or upgrade. With `PURITANICAL_GUARD_DEPS=1`, the `PreToolUse` hook (`hooks/puritanical-run.js`) denies a Bash command that names a package for `npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`, `pip install`, `uv add` or `go get`, and tells the agent to ask you. It cannot tell a new package from one already installed. `PURITANICAL_GUARD_DEPS_ALLOW=name,name` allows named packages and `PURITANICAL_GUARD_DEPS=0` turns the guard off. A bare `npm install`, a global install and a `--dry-run` pass; it is off by default, reads the command text only, and fails open if the hook errors. Not on Windows. INSTALL.md lists what it does not inspect.
 - The README's Proof section says how the dependency guard is tested and how to rerun it. `puritanical-tools readme-art --check` now also fails if a `node --test` command there names a file that does not exist.
+- `puritanical-tools evals` measures what an agent reads from 14 fixed tool outputs through the output hook and the MCP tools against the plain read, in bytes, with no model or network, and writes `evals/results.md`. A task wins only if the output is smaller and keeps the facts the task needs; 5 of the 14 lose, and `evals/README.md` lists them. `cargo test` fails if the committed results differ from a fresh run. Timings are printed, not committed.
 
 ### Changed
 

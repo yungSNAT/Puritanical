@@ -207,7 +207,7 @@ fn tools() -> Value {
     ])
 }
 
-fn call(root: &Path, params: &Value) -> Result<Value, Fail> {
+pub(crate) fn call(root: &Path, params: &Value) -> Result<Value, Fail> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err((-32602, "tools/call needs a tool name".into(), None));
     };

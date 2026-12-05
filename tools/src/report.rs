@@ -182,7 +182,7 @@ fn ledger(path: &str, bytes: &[u8]) -> Result<(String, u64, u64), String> {
 }
 
 /// `1234567` as `1,234,567`.
-fn commas(n: u64) -> String {
+pub(crate) fn commas(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -196,7 +196,7 @@ fn commas(n: u64) -> String {
 
 /// The share saved, rounded down so it never claims more than was saved; a
 /// growth shows as negative.
-fn saved(before: usize, after: usize) -> String {
+pub(crate) fn saved(before: usize, after: usize) -> String {
     if before == 0 {
         return "n/a".into();
     }

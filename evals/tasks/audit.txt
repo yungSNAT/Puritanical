@@ -1,0 +1,54 @@
+# Puritanical audit: src/
+
+Biggest saving first.
+
+docs/http.md:11  [prose]  wraps empty input; inline it
+    Saves about 24 lines; callers unchanged.
+src/parser.rs:30  [code]  wraps long lines; inline it
+    Saves about 24 lines; callers unchanged.
+src/cache.rs:24  [code]  wraps bad utf8; use the standard library
+    Saves about 12 lines; callers unchanged.
+docs/report.md:400  [prose]  repeats bad utf8; use the standard library
+    Saves about 39 lines; callers unchanged.
+src/auth.rs:111  [code]  reinvents nested blocks; inline it
+    Saves about 39 lines; callers unchanged.
+src/http.rs:574  [code]  pads missing field; delete the recap
+    Saves about 26 lines; callers unchanged.
+docs/lexer.md:211  [prose]  reinvents bad utf8; cut the preamble
+    Saves about 8 lines; callers unchanged.
+src/parser.rs:62  [code]  repeats unicode names; use the standard library
+    Saves about 29 lines; callers unchanged.
+src/parser.rs:413  [code]  reinvents zero rows; use the standard library
+    Saves about 16 lines; callers unchanged.
+docs/render.md:387  [prose]  wraps empty input; cut the preamble
+    Saves about 37 lines; callers unchanged.
+src/http.rs:359  [code]  pads duplicate keys; delete the recap
+    Saves about 21 lines; callers unchanged.
+src/queue.rs:40  [code]  repeats trailing comma; use the standard library
+    Saves about 27 lines; callers unchanged.
+docs/http.md:493  [prose]  reinvents bad utf8; inline it
+    Saves about 25 lines; callers unchanged.
+src/cache.rs:475  [code]  wraps missing field; delete the recap
+    Saves about 13 lines; callers unchanged.
+src/report.rs:134  [code]  repeats nested blocks; use the standard library
+    Saves about 21 lines; callers unchanged.
+docs/render.md:223  [prose]  wraps bad utf8; use the standard library
+    Saves about 5 lines; callers unchanged.
+src/parser.rs:249  [code]  pads trailing comma; use the standard library
+    Saves about 7 lines; callers unchanged.
+src/auth.rs:56  [code]  repeats nested blocks; use the standard library
+    Saves about 4 lines; callers unchanged.
+docs/lexer.md:426  [prose]  reinvents zero rows; cut the preamble
+    Saves about 4 lines; callers unchanged.
+src/lexer.rs:458  [code]  reinvents nested blocks; delete the recap
+    Saves about 9 lines; callers unchanged.
+src/parser.rs:547  [code]  wraps zero rows; use the standard library
+    Saves about 23 lines; callers unchanged.
+docs/render.md:412  [prose]  wraps tabs; delete the recap
+    Saves about 27 lines; callers unchanged.
+src/queue.rs:62  [code]  wraps crlf endings; delete the recap
+    Saves about 4 lines; callers unchanged.
+src/parser.rs:156  [code]  repeats crlf endings; inline it
+    Saves about 40 lines; callers unchanged.
+
+24 findings: 16 code, 8 prose.

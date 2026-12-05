@@ -1,0 +1,81 @@
+On branch feature/refactor-store
+Your branch is up to date with 'origin/feature/refactor-store'.
+
+Changes not staged for commit:
+  (use "git add <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+	modified:   src/report/empty_input_0.rs
+	modified:   src/config/crlf_endings_1.rs
+	modified:   src/report/duplicate_keys_2.rs
+	modified:   src/cache/nested_blocks_3.rs
+	modified:   src/lexer/unicode_names_4.rs
+	modified:   src/cache/long_lines_5.rs
+	modified:   src/config/long_lines_6.rs
+	modified:   src/render/huge_numbers_7.rs
+	modified:   src/parser/bad_utf8_8.rs
+	modified:   src/render/nested_blocks_9.rs
+	modified:   src/report/duplicate_keys_10.rs
+	modified:   src/report/empty_input_11.rs
+	modified:   src/auth/crlf_endings_12.rs
+	modified:   src/report/duplicate_keys_13.rs
+	modified:   src/http/empty_input_14.rs
+	modified:   src/parser/tabs_15.rs
+	modified:   src/report/huge_numbers_16.rs
+	modified:   src/cache/missing_field_17.rs
+	modified:   src/parser/zero_rows_18.rs
+	modified:   src/report/bad_utf8_19.rs
+	modified:   src/parser/huge_numbers_20.rs
+	modified:   src/parser/empty_input_21.rs
+	modified:   src/auth/zero_rows_22.rs
+	modified:   src/cache/empty_input_23.rs
+	modified:   src/report/trailing_comma_24.rs
+	modified:   src/auth/nested_blocks_25.rs
+	modified:   src/parser/huge_numbers_26.rs
+	modified:   src/config/zero_rows_27.rs
+	modified:   src/auth/unicode_names_28.rs
+	modified:   src/http/nested_blocks_29.rs
+	modified:   src/config/unicode_names_30.rs
+	modified:   src/report/missing_field_31.rs
+	modified:   src/config/zero_rows_32.rs
+	modified:   src/config/missing_field_33.rs
+	modified:   src/parser/nested_blocks_34.rs
+	modified:   src/config/bad_utf8_35.rs
+	modified:   src/config/crlf_endings_36.rs
+	modified:   src/config/tabs_37.rs
+	modified:   src/store/duplicate_keys_38.rs
+	modified:   src/render/unicode_names_39.rs
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	tests/fixtures/nested_blocks_0.json
+	tests/fixtures/nested_blocks_1.json
+	tests/fixtures/unicode_names_2.json
+	tests/fixtures/huge_numbers_3.json
+	tests/fixtures/duplicate_keys_4.json
+	tests/fixtures/unicode_names_5.json
+	tests/fixtures/trailing_comma_6.json
+	tests/fixtures/empty_input_7.json
+	tests/fixtures/huge_numbers_8.json
+	tests/fixtures/crlf_endings_9.json
+	tests/fixtures/crlf_endings_10.json
+	tests/fixtures/trailing_comma_11.json
+	tests/fixtures/tabs_12.json
+	tests/fixtures/long_lines_13.json
+	tests/fixtures/missing_field_14.json
+	tests/fixtures/empty_input_15.json
+	tests/fixtures/nested_blocks_16.json
+	tests/fixtures/crlf_endings_17.json
+	tests/fixtures/huge_numbers_18.json
+	tests/fixtures/huge_numbers_19.json
+	tests/fixtures/long_lines_20.json
+	tests/fixtures/trailing_comma_21.json
+	tests/fixtures/crlf_endings_22.json
+	tests/fixtures/huge_numbers_23.json
+	tests/fixtures/nested_blocks_24.json
+	tests/fixtures/missing_field_25.json
+	tests/fixtures/nested_blocks_26.json
+	tests/fixtures/trailing_comma_27.json
+	tests/fixtures/huge_numbers_28.json
+	tests/fixtures/trailing_comma_29.json
+
+no changes added to commit (use "git add" and/or "git commit -a")

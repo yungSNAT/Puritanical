@@ -13,7 +13,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yungSNAT/Puritanical/badge)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/Puritanical)<br>
 [![Code licence](https://img.shields.io/github/license/yungSNAT/Puritanical?label=licence&color=66023C&labelColor=000000)](LICENSE) [![GitHub release](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fgithub.com%2FyungSNAT%2FPuritanical%2Freleases.atom&query=concat%28substring%28%27none%20published%27%2C1%2C14%20%2A%20not%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%29%29%2Csubstring-after%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%5B1%5D%2F%2A%5Blocal-name%28%29%3D%27link%27%5D%2F%40href%2C%27%2Freleases%2Ftag%2F%27%29%29&label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/Puritanical/releases) [![Fork parent](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FyungSNAT%2FPuritanical&query=%24.parent.full_name&label=fork%20of&color=66023C&labelColor=000000)](https://github.com/JayPokale/Chisle)
 
-[Install](#install) · [Use](#use) · [The rules](#the-rules) · [Proof](#proof) · [FAQ](#faq) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
+[Install](#install) · [Use](#use) · [The rules](#the-rules) · [Proof](#proof) · [Numbers](#numbers) · [FAQ](#faq) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
 </div>
 
@@ -77,6 +77,10 @@ Every check below is public and you can run it yourself.
 - **Scans.** CodeQL, OSV-Scanner, Codacy, SonarQube Cloud and OpenSSF Scorecard results are behind the badges at the top.
 
 These checks show the code works as written. They do not measure token or cost savings; see [the usage notes](docs/usage.md) for what has and has not been measured.
+
+## Numbers
+
+[`evals/`](evals/README.md) measures what an agent reads from 14 fixed tool outputs through the output hook and the MCP tools, against the plain read, with no model or network: `cargo run --release --quiet --locked --manifest-path tools/Cargo.toml -- evals`. A task counts as a win only if the output is smaller and keeps what the task needs. Puritanical does not win every task, so this README quotes no figure: [the results](evals/results.md) show each row, and [where it loses](evals/README.md#where-it-loses) lists the losses.
 
 ## FAQ
 

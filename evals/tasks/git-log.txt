@@ -1,0 +1,419 @@
+commit 06b7879dd3c07c36be78835e76b6f81101365d57
+Author: Example Dev0 <dev0@example.com>
+Date:   Mon Nov 28 9:10:00 2026 +1100
+
+    Refuse queue tabs handling
+
+    The report path drops huge numbers before it
+    reaches the queue, so a caller sees one error, not two.
+
+commit 90d91ddab73dbccb15d0d76e3b672385b1300c0d
+Author: Example Dev1 <dev1@example.com>
+Date:   Tue Nov 27 10:11:00 2026 +1100
+
+    Speed up auth trailing comma handling
+
+commit 5cf39c1eddc763a0ff01264e0c3e87f5be5eafa6
+Author: Example Dev2 <dev2@example.com>
+Date:   Wed Nov 26 11:12:00 2026 +1100
+
+    Test report tabs handling
+
+commit d918acd3cd10f64a59045789713e99f0d6f6805b
+Author: Example Dev3 <dev3@example.com>
+Date:   Thu Nov 25 12:13:00 2026 +1100
+
+    Rename http huge numbers handling
+
+    The config path rejects empty input before it
+    reaches the auth, so a caller sees one error, not two.
+
+commit c86d46d6b4d3cbbba2668b6669fc2d88a5587a53
+Author: Example Dev0 <dev0@example.com>
+Date:   Fri Nov 24 13:14:00 2026 +1100
+
+    Document auth tabs handling
+
+commit 25dcae3157a4ae380f8218c1c0d29fc89aebfd0a
+Author: Example Dev1 <dev1@example.com>
+Date:   Mon Nov 23 14:15:00 2026 +1100
+
+    Document config huge numbers handling
+
+commit 850d537a1914fa8681d7ee7f402b96fd1b24d4be
+Author: Example Dev2 <dev2@example.com>
+Date:   Tue Nov 22 15:16:00 2026 +1100
+
+    Add lexer crlf endings handling
+
+    The http path parses crlf endings before it
+    reaches the config, so a caller sees one error, not two.
+
+commit 21388fd01e7c2097429fbfb7a0365e51a1021826
+Author: Example Dev3 <dev3@example.com>
+Date:   Wed Nov 21 16:17:00 2026 +1100
+
+    Add http crlf endings handling
+
+commit 90fe6a49a432d7be027697ea8eb13e420d0bd05a
+Author: Example Dev0 <dev0@example.com>
+Date:   Thu Nov 20 17:18:00 2026 +1100
+
+    Drop render long lines handling
+
+commit 57a4d13928357b24dcbb339db4948d12d368ffa0
+Author: Example Dev1 <dev1@example.com>
+Date:   Fri Nov 19 9:19:00 2026 +1100
+
+    Fix cache missing field handling
+
+    The store path drops tabs before it
+    reaches the lexer, so a caller sees one error, not two.
+
+commit da8a625214eeb36ecf47830fbf810e2abbdd7de4
+Author: Example Dev2 <dev2@example.com>
+Date:   Mon Nov 18 10:20:00 2026 +1100
+
+    Refuse queue zero rows handling
+
+commit 43efb2ff93bcb2f26c71470c16aaee61a274104c
+Author: Example Dev3 <dev3@example.com>
+Date:   Tue Nov 17 11:21:00 2026 +1100
+
+    Rename cache trailing comma handling
+
+commit ce0715c1491429bc3e2dc24d88f0bead0ae8abfb
+Author: Example Dev0 <dev0@example.com>
+Date:   Wed Nov 16 12:22:00 2026 +1100
+
+    Drop config empty input handling
+
+    The parser path keeps unicode names before it
+    reaches the store, so a caller sees one error, not two.
+
+commit 05d567fdc16526ff46723953dd2ea36835616ed5
+Author: Example Dev1 <dev1@example.com>
+Date:   Thu Nov 15 13:23:00 2026 +1100
+
+    Test report huge numbers handling
+
+commit a6562ee57642639e4caa09217c8f825487cd748b
+Author: Example Dev2 <dev2@example.com>
+Date:   Fri Nov 14 14:24:00 2026 +1100
+
+    Document queue huge numbers handling
+
+commit 9d2e515d6acf5c941749b30c269e502a85963475
+Author: Example Dev3 <dev3@example.com>
+Date:   Mon Nov 13 15:25:00 2026 +1100
+
+    Add queue duplicate keys handling
+
+    The cache path sorts unicode names before it
+    reaches the config, so a caller sees one error, not two.
+
+commit 345abcf96823118858d01dad7fd920fe075a1347
+Author: Example Dev0 <dev0@example.com>
+Date:   Tue Nov 12 16:26:00 2026 +1100
+
+    Drop render long lines handling
+
+commit 23337d5bf809422751ee933abfa9e84bd67e796c
+Author: Example Dev1 <dev1@example.com>
+Date:   Wed Nov 11 17:27:00 2026 +1100
+
+    Fix render trailing comma handling
+
+commit e2949f817f661127d84ba5b72a0fc04d3ef535ab
+Author: Example Dev2 <dev2@example.com>
+Date:   Thu Nov 10 9:28:00 2026 +1100
+
+    Document cache nested blocks handling
+
+    The render path merges missing field before it
+    reaches the config, so a caller sees one error, not two.
+
+commit 38660caa0d454ddcd9f9f6f2aeefb08f0c2417c8
+Author: Example Dev3 <dev3@example.com>
+Date:   Fri Nov 9 10:29:00 2026 +1100
+
+    Drop lexer bad utf8 handling
+
+commit 486f05c1a737b5262062d41341c87ded7f7c7ac8
+Author: Example Dev0 <dev0@example.com>
+Date:   Mon Nov 8 11:30:00 2026 +1100
+
+    Refuse store huge numbers handling
+
+commit 5bdbbf97cadea6e892b47168791eb6a85adac7f9
+Author: Example Dev1 <dev1@example.com>
+Date:   Tue Nov 7 12:31:00 2026 +1100
+
+    Rename store duplicate keys handling
+
+    The auth path keeps unicode names before it
+    reaches the store, so a caller sees one error, not two.
+
+commit 71c0a8bfd3905251fb26d5c3e9e36d7a02d1cc94
+Author: Example Dev2 <dev2@example.com>
+Date:   Wed Nov 6 13:32:00 2026 +1100
+
+    Rename cache unicode names handling
+
+commit 3adc426a49c4f2d21b9557b40dc10fb640872f4b
+Author: Example Dev3 <dev3@example.com>
+Date:   Thu Nov 5 14:33:00 2026 +1100
+
+    Document http bad utf8 handling
+
+commit d1fe317bd845eb17b861895d62b17b700990d30f
+Author: Example Dev0 <dev0@example.com>
+Date:   Fri Nov 4 15:34:00 2026 +1100
+
+    Test store huge numbers handling
+
+    The lexer path splits huge numbers before it
+    reaches the config, so a caller sees one error, not two.
+
+commit 0fa7e162dd886f1ad8e4a3f7df94bb2c34350180
+Author: Example Dev1 <dev1@example.com>
+Date:   Mon Nov 3 16:35:00 2026 +1100
+
+    Split config missing field handling
+
+commit 57b0f25b16b2d6c06efcfe85252cccc84ee46a92
+Author: Example Dev2 <dev2@example.com>
+Date:   Tue Nov 2 17:36:00 2026 +1100
+
+    Refuse render huge numbers handling
+
+commit 5f2d83c93e0776c91efa002907b48123f55b37ef
+Author: Example Dev3 <dev3@example.com>
+Date:   Wed Nov 28 9:37:00 2026 +1100
+
+    Rename cache duplicate keys handling
+
+    The lexer path keeps huge numbers before it
+    reaches the report, so a caller sees one error, not two.
+
+commit fd49a6010ad279d10e962ac896510f3980f77878
+Author: Example Dev0 <dev0@example.com>
+Date:   Thu Nov 27 10:38:00 2026 +1100
+
+    Drop render trailing comma handling
+
+commit adb64961bf8656505b124bf365ca3b24226df65d
+Author: Example Dev1 <dev1@example.com>
+Date:   Fri Nov 26 11:39:00 2026 +1100
+
+    Document store crlf endings handling
+
+commit 98fd8d4bae2e6d6b7c65ef31bc5744723bcd21ec
+Author: Example Dev2 <dev2@example.com>
+Date:   Mon Nov 25 12:40:00 2026 +1100
+
+    Keep parser tabs handling
+
+    The http path reads trailing comma before it
+    reaches the parser, so a caller sees one error, not two.
+
+commit a69ede13775acce7f2632fb82fc32e8d70737828
+Author: Example Dev3 <dev3@example.com>
+Date:   Tue Nov 24 13:41:00 2026 +1100
+
+    Test queue trailing comma handling
+
+commit ecf2219e85ca40713dc13450ea785a7f15928dcb
+Author: Example Dev0 <dev0@example.com>
+Date:   Wed Nov 23 14:42:00 2026 +1100
+
+    Fix parser bad utf8 handling
+
+commit de8daf3dc9a69620439ac52a36ba48e2305cc50a
+Author: Example Dev1 <dev1@example.com>
+Date:   Thu Nov 22 15:43:00 2026 +1100
+
+    Keep http nested blocks handling
+
+    The report path writes crlf endings before it
+    reaches the cache, so a caller sees one error, not two.
+
+commit 4484624ea3b06542046aec99db6528a14f8ba31e
+Author: Example Dev2 <dev2@example.com>
+Date:   Fri Nov 21 16:44:00 2026 +1100
+
+    Speed up store empty input handling
+
+commit de6a01a207577984d1d6157d91cd709e3b608983
+Author: Example Dev3 <dev3@example.com>
+Date:   Mon Nov 20 17:45:00 2026 +1100
+
+    Fix config bad utf8 handling
+
+commit 1d6aef6168c1e8cc932b2bd6891df448f85c5956
+Author: Example Dev0 <dev0@example.com>
+Date:   Tue Nov 19 9:46:00 2026 +1100
+
+    Rename queue huge numbers handling
+
+    The render path rejects long lines before it
+    reaches the config, so a caller sees one error, not two.
+
+commit 29c1e79c490dc4f0bf483ce53d38af4f5f8f8f41
+Author: Example Dev1 <dev1@example.com>
+Date:   Wed Nov 18 10:47:00 2026 +1100
+
+    Keep lexer nested blocks handling
+
+commit 9437dfe62b9b193abe935f19a5a40b0faecde575
+Author: Example Dev2 <dev2@example.com>
+Date:   Thu Nov 17 11:48:00 2026 +1100
+
+    Split render nested blocks handling
+
+commit 79d878db0f13048762cb27ddfb1d1dfc81a80948
+Author: Example Dev3 <dev3@example.com>
+Date:   Fri Nov 16 12:49:00 2026 +1100
+
+    Split http duplicate keys handling
+
+    The auth path reads zero rows before it
+    reaches the store, so a caller sees one error, not two.
+
+commit c4fc8c716f13879835f88268b44970adcd3ab03b
+Author: Example Dev0 <dev0@example.com>
+Date:   Mon Nov 15 13:50:00 2026 +1100
+
+    Drop auth tabs handling
+
+commit 580677e37b75195bbd353d28639b160753335027
+Author: Example Dev1 <dev1@example.com>
+Date:   Tue Nov 14 14:51:00 2026 +1100
+
+    Keep http trailing comma handling
+
+commit e077ab28fe7a5ea7748fa51cd54c6633fb409253
+Author: Example Dev2 <dev2@example.com>
+Date:   Wed Nov 13 15:52:00 2026 +1100
+
+    Refuse queue nested blocks handling
+
+    The store path writes unicode names before it
+    reaches the report, so a caller sees one error, not two.
+
+commit 1914a8207bb180b0efd32c85b4fb5765aab888cf
+Author: Example Dev3 <dev3@example.com>
+Date:   Thu Nov 12 16:53:00 2026 +1100
+
+    Refuse render tabs handling
+
+commit 336eda0c4c21ccdf8f3901a47f00ec8c862294ed
+Author: Example Dev0 <dev0@example.com>
+Date:   Fri Nov 11 17:54:00 2026 +1100
+
+    Rename cache missing field handling
+
+commit 71527c2e64b7bc9ee939089b16c7053cd8037a5c
+Author: Example Dev1 <dev1@example.com>
+Date:   Mon Nov 10 9:55:00 2026 +1100
+
+    Drop cache duplicate keys handling
+
+    The parser path rejects trailing comma before it
+    reaches the report, so a caller sees one error, not two.
+
+commit 4305ccac05c3a290e59fc065a2b84638464a6306
+Author: Example Dev2 <dev2@example.com>
+Date:   Tue Nov 9 10:56:00 2026 +1100
+
+    Document store duplicate keys handling
+
+commit 1482e1073223384c2792bf9de206c6313da47156
+Author: Example Dev3 <dev3@example.com>
+Date:   Wed Nov 8 11:57:00 2026 +1100
+
+    Keep report unicode names handling
+
+commit 2e9df73155e2fb84ac2da5c47a8fde1bec5db155
+Author: Example Dev0 <dev0@example.com>
+Date:   Thu Nov 7 12:58:00 2026 +1100
+
+    Document config long lines handling
+
+    The lexer path writes huge numbers before it
+    reaches the render, so a caller sees one error, not two.
+
+commit d7a0225e3330357a9db77d1bf8a112c5df962785
+Author: Example Dev1 <dev1@example.com>
+Date:   Fri Nov 6 13:59:00 2026 +1100
+
+    Keep cache unicode names handling
+
+commit cac55d54250a3662a434a06568a685485bc5806d
+Author: Example Dev2 <dev2@example.com>
+Date:   Mon Nov 5 14:10:00 2026 +1100
+
+    Split store zero rows handling
+
+commit 2543b2612181a3396abb4f089c51dd3ca3992f68
+Author: Example Dev3 <dev3@example.com>
+Date:   Tue Nov 4 15:11:00 2026 +1100
+
+    Keep render unicode names handling
+
+    The http path splits trailing comma before it
+    reaches the render, so a caller sees one error, not two.
+
+commit e8972742ec5a9195536380db80710cda935b3932
+Author: Example Dev0 <dev0@example.com>
+Date:   Wed Nov 3 16:12:00 2026 +1100
+
+    Rename cache long lines handling
+
+commit 5b62b604bfaf3652cd53bf42d8cc918e9621fb91
+Author: Example Dev1 <dev1@example.com>
+Date:   Thu Nov 2 17:13:00 2026 +1100
+
+    Rename render huge numbers handling
+
+commit 10089401617cdbfe526823ade59ff9c9d697c2a2
+Author: Example Dev2 <dev2@example.com>
+Date:   Fri Nov 28 9:14:00 2026 +1100
+
+    Document render huge numbers handling
+
+    The parser path retries tabs before it
+    reaches the cache, so a caller sees one error, not two.
+
+commit 48508e2e8b14df0ef81cdba23490f417295e3617
+Author: Example Dev3 <dev3@example.com>
+Date:   Mon Nov 27 10:15:00 2026 +1100
+
+    Add parser long lines handling
+
+commit 6c8cd492b8ab59282035b239e1cda6490fa4bcec
+Author: Example Dev0 <dev0@example.com>
+Date:   Tue Nov 26 11:16:00 2026 +1100
+
+    Keep parser trailing comma handling
+
+commit f314d0e40f5c60e6dbf39231b27802bb47c7a243
+Author: Example Dev1 <dev1@example.com>
+Date:   Wed Nov 25 12:17:00 2026 +1100
+
+    Drop cache duplicate keys handling
+
+    The lexer path retries huge numbers before it
+    reaches the parser, so a caller sees one error, not two.
+
+commit d3a317cf0f776be6c11820757e11b42c57416065
+Author: Example Dev2 <dev2@example.com>
+Date:   Thu Nov 24 13:18:00 2026 +1100
+
+    Fix render huge numbers handling
+
+commit f467e7e3949452cab7c45a8c8286587cc0c67ffc
+Author: Example Dev3 <dev3@example.com>
+Date:   Fri Nov 23 14:19:00 2026 +1100
+
+    Test store huge numbers handling

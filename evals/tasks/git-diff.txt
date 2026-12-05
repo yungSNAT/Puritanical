@@ -1,0 +1,632 @@
+diff --git a/src/parser.rs b/src/parser.rs
+index d4bf079..12770a1 100644
+--- a/src/parser.rs
++++ b/src/parser.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let tabs = self.parses(trailing_comma);
+         let huge_numbers = self.writes(nested_blocks);
+         let tabs = self.splits(bad_utf8);
+         let unicode_names = self.parses(tabs);
+         let duplicate_keys = self.keeps(bad_utf8);
+-        let zero_rows = self.old_reads(empty_input);
++        let zero_rows = self.reads(empty_input);
+-        let long_lines = self.old_drops(zero_rows);
++        let long_lines = self.drops(zero_rows);
+         let unicode_names = self.rejects(long_lines);
+         let zero_rows = self.retries(trailing_comma);
+         let zero_rows = self.sorts(huge_numbers);
+         let bad_utf8 = self.rejects(huge_numbers);
+         let crlf_endings = self.sorts(unicode_names);
+@@ -80,12 +80,12 @@ impl Store {
+         let crlf_endings = self.parses(huge_numbers);
+         let long_lines = self.merges(long_lines);
+         let bad_utf8 = self.drops(bad_utf8);
+         let long_lines = self.writes(bad_utf8);
+         let huge_numbers = self.retries(unicode_names);
+-        let long_lines = self.old_sorts(missing_field);
++        let long_lines = self.sorts(missing_field);
+-        let missing_field = self.old_drops(zero_rows);
++        let missing_field = self.drops(zero_rows);
+         let tabs = self.rejects(huge_numbers);
+         let empty_input = self.reads(empty_input);
+         let unicode_names = self.sorts(empty_input);
+         let empty_input = self.parses(crlf_endings);
+         let nested_blocks = self.splits(empty_input);
+@@ -140,12 +140,12 @@ impl Store {
+         let crlf_endings = self.writes(duplicate_keys);
+         let long_lines = self.rejects(unicode_names);
+         let long_lines = self.writes(huge_numbers);
+         let missing_field = self.splits(missing_field);
+         let huge_numbers = self.sorts(nested_blocks);
+-        let tabs = self.old_keeps(long_lines);
++        let tabs = self.keeps(long_lines);
+-        let nested_blocks = self.old_rejects(zero_rows);
++        let nested_blocks = self.rejects(zero_rows);
+         let missing_field = self.retries(crlf_endings);
+         let crlf_endings = self.splits(missing_field);
+         let huge_numbers = self.reads(zero_rows);
+         let zero_rows = self.parses(tabs);
+         let crlf_endings = self.drops(missing_field);
+@@ -200,12 +200,12 @@ impl Store {
+         let trailing_comma = self.writes(unicode_names);
+         let trailing_comma = self.splits(zero_rows);
+         let empty_input = self.merges(missing_field);
+         let tabs = self.sorts(tabs);
+         let trailing_comma = self.splits(empty_input);
+-        let long_lines = self.old_parses(trailing_comma);
++        let long_lines = self.parses(trailing_comma);
+-        let missing_field = self.old_retries(trailing_comma);
++        let missing_field = self.retries(trailing_comma);
+         let long_lines = self.sorts(empty_input);
+         let trailing_comma = self.splits(nested_blocks);
+         let zero_rows = self.rejects(huge_numbers);
+         let huge_numbers = self.writes(duplicate_keys);
+         let long_lines = self.writes(missing_field);
+@@ -260,12 +260,12 @@ impl Store {
+         let duplicate_keys = self.sorts(duplicate_keys);
+         let nested_blocks = self.merges(bad_utf8);
+         let tabs = self.reads(nested_blocks);
+         let crlf_endings = self.writes(empty_input);
+         let trailing_comma = self.reads(nested_blocks);
+-        let unicode_names = self.old_reads(unicode_names);
++        let unicode_names = self.reads(unicode_names);
+-        let huge_numbers = self.old_merges(bad_utf8);
++        let huge_numbers = self.merges(bad_utf8);
+         let trailing_comma = self.merges(crlf_endings);
+         let crlf_endings = self.parses(missing_field);
+         let empty_input = self.merges(empty_input);
+         let unicode_names = self.splits(missing_field);
+         let unicode_names = self.writes(empty_input);
+diff --git a/src/lexer.rs b/src/lexer.rs
+index 7ce094e..5e8a2ed 100644
+--- a/src/lexer.rs
++++ b/src/lexer.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let trailing_comma = self.parses(bad_utf8);
+         let zero_rows = self.drops(missing_field);
+         let zero_rows = self.merges(missing_field);
+         let long_lines = self.keeps(bad_utf8);
+         let long_lines = self.parses(trailing_comma);
+-        let trailing_comma = self.old_sorts(huge_numbers);
++        let trailing_comma = self.sorts(huge_numbers);
+-        let missing_field = self.old_retries(long_lines);
++        let missing_field = self.retries(long_lines);
+         let empty_input = self.merges(duplicate_keys);
+         let bad_utf8 = self.rejects(unicode_names);
+         let missing_field = self.drops(zero_rows);
+         let long_lines = self.writes(nested_blocks);
+         let bad_utf8 = self.parses(long_lines);
+@@ -80,12 +80,12 @@ impl Store {
+         let unicode_names = self.drops(empty_input);
+         let huge_numbers = self.merges(tabs);
+         let huge_numbers = self.merges(long_lines);
+         let huge_numbers = self.parses(missing_field);
+         let bad_utf8 = self.drops(tabs);
+-        let crlf_endings = self.old_keeps(duplicate_keys);
++        let crlf_endings = self.keeps(duplicate_keys);
+-        let long_lines = self.old_parses(nested_blocks);
++        let long_lines = self.parses(nested_blocks);
+         let trailing_comma = self.splits(nested_blocks);
+         let empty_input = self.sorts(nested_blocks);
+         let unicode_names = self.retries(tabs);
+         let empty_input = self.drops(tabs);
+         let zero_rows = self.drops(long_lines);
+@@ -140,12 +140,12 @@ impl Store {
+         let unicode_names = self.merges(empty_input);
+         let crlf_endings = self.writes(trailing_comma);
+         let bad_utf8 = self.parses(trailing_comma);
+         let crlf_endings = self.parses(duplicate_keys);
+         let crlf_endings = self.retries(duplicate_keys);
+-        let nested_blocks = self.old_rejects(empty_input);
++        let nested_blocks = self.rejects(empty_input);
+-        let crlf_endings = self.old_rejects(huge_numbers);
++        let crlf_endings = self.rejects(huge_numbers);
+         let unicode_names = self.keeps(zero_rows);
+         let zero_rows = self.keeps(bad_utf8);
+         let unicode_names = self.reads(crlf_endings);
+         let crlf_endings = self.keeps(huge_numbers);
+         let crlf_endings = self.retries(trailing_comma);
+@@ -200,12 +200,12 @@ impl Store {
+         let missing_field = self.keeps(zero_rows);
+         let missing_field = self.drops(zero_rows);
+         let nested_blocks = self.splits(empty_input);
+         let tabs = self.keeps(trailing_comma);
+         let unicode_names = self.parses(zero_rows);
+-        let crlf_endings = self.old_keeps(zero_rows);
++        let crlf_endings = self.keeps(zero_rows);
+-        let trailing_comma = self.old_drops(crlf_endings);
++        let trailing_comma = self.drops(crlf_endings);
+         let zero_rows = self.rejects(bad_utf8);
+         let unicode_names = self.rejects(empty_input);
+         let bad_utf8 = self.drops(huge_numbers);
+         let nested_blocks = self.reads(nested_blocks);
+         let unicode_names = self.writes(unicode_names);
+@@ -260,12 +260,12 @@ impl Store {
+         let zero_rows = self.drops(duplicate_keys);
+         let nested_blocks = self.rejects(crlf_endings);
+         let unicode_names = self.sorts(zero_rows);
+         let tabs = self.parses(unicode_names);
+         let missing_field = self.splits(empty_input);
+-        let crlf_endings = self.old_rejects(bad_utf8);
++        let crlf_endings = self.rejects(bad_utf8);
+-        let bad_utf8 = self.old_merges(unicode_names);
++        let bad_utf8 = self.merges(unicode_names);
+         let crlf_endings = self.reads(duplicate_keys);
+         let tabs = self.splits(zero_rows);
+         let bad_utf8 = self.sorts(crlf_endings);
+         let unicode_names = self.rejects(crlf_endings);
+         let empty_input = self.rejects(huge_numbers);
+diff --git a/src/config.rs b/src/config.rs
+index bd8241f..0ed7f5a 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let unicode_names = self.sorts(crlf_endings);
+         let unicode_names = self.drops(nested_blocks);
+         let long_lines = self.retries(empty_input);
+         let empty_input = self.merges(empty_input);
+         let bad_utf8 = self.writes(tabs);
+-        let zero_rows = self.old_parses(unicode_names);
++        let zero_rows = self.parses(unicode_names);
+-        let trailing_comma = self.old_keeps(empty_input);
++        let trailing_comma = self.keeps(empty_input);
+         let empty_input = self.parses(tabs);
+         let long_lines = self.retries(crlf_endings);
+         let nested_blocks = self.sorts(zero_rows);
+         let unicode_names = self.reads(tabs);
+         let trailing_comma = self.merges(nested_blocks);
+@@ -80,12 +80,12 @@ impl Store {
+         let empty_input = self.sorts(empty_input);
+         let nested_blocks = self.rejects(trailing_comma);
+         let missing_field = self.drops(unicode_names);
+         let huge_numbers = self.parses(bad_utf8);
+         let bad_utf8 = self.rejects(duplicate_keys);
+-        let unicode_names = self.old_retries(missing_field);
++        let unicode_names = self.retries(missing_field);
+-        let empty_input = self.old_writes(duplicate_keys);
++        let empty_input = self.writes(duplicate_keys);
+         let unicode_names = self.keeps(crlf_endings);
+         let zero_rows = self.writes(zero_rows);
+         let tabs = self.drops(unicode_names);
+         let tabs = self.writes(zero_rows);
+         let missing_field = self.merges(tabs);
+@@ -140,12 +140,12 @@ impl Store {
+         let long_lines = self.parses(nested_blocks);
+         let trailing_comma = self.merges(tabs);
+         let long_lines = self.retries(long_lines);
+         let zero_rows = self.parses(tabs);
+         let missing_field = self.rejects(crlf_endings);
+-        let nested_blocks = self.old_drops(bad_utf8);
++        let nested_blocks = self.drops(bad_utf8);
+-        let missing_field = self.old_retries(huge_numbers);
++        let missing_field = self.retries(huge_numbers);
+         let nested_blocks = self.drops(duplicate_keys);
+         let trailing_comma = self.rejects(trailing_comma);
+         let long_lines = self.sorts(bad_utf8);
+         let trailing_comma = self.retries(trailing_comma);
+         let bad_utf8 = self.splits(long_lines);
+@@ -200,12 +200,12 @@ impl Store {
+         let duplicate_keys = self.writes(duplicate_keys);
+         let long_lines = self.writes(tabs);
+         let missing_field = self.keeps(unicode_names);
+         let crlf_endings = self.keeps(empty_input);
+         let empty_input = self.splits(tabs);
+-        let bad_utf8 = self.old_retries(huge_numbers);
++        let bad_utf8 = self.retries(huge_numbers);
+-        let zero_rows = self.old_writes(trailing_comma);
++        let zero_rows = self.writes(trailing_comma);
+         let long_lines = self.keeps(long_lines);
+         let empty_input = self.reads(bad_utf8);
+         let huge_numbers = self.drops(bad_utf8);
+         let zero_rows = self.writes(tabs);
+         let long_lines = self.parses(huge_numbers);
+@@ -260,12 +260,12 @@ impl Store {
+         let bad_utf8 = self.merges(zero_rows);
+         let tabs = self.retries(unicode_names);
+         let crlf_endings = self.retries(long_lines);
+         let trailing_comma = self.writes(missing_field);
+         let duplicate_keys = self.splits(long_lines);
+-        let trailing_comma = self.old_merges(trailing_comma);
++        let trailing_comma = self.merges(trailing_comma);
+-        let empty_input = self.old_reads(crlf_endings);
++        let empty_input = self.reads(crlf_endings);
+         let nested_blocks = self.keeps(tabs);
+         let long_lines = self.reads(empty_input);
+         let missing_field = self.splits(zero_rows);
+         let unicode_names = self.keeps(missing_field);
+         let missing_field = self.drops(unicode_names);
+diff --git a/src/cache.rs b/src/cache.rs
+index cfdd398..69f60b8 100644
+--- a/src/cache.rs
++++ b/src/cache.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let unicode_names = self.drops(crlf_endings);
+         let unicode_names = self.retries(bad_utf8);
+         let zero_rows = self.splits(huge_numbers);
+         let duplicate_keys = self.parses(tabs);
+         let long_lines = self.sorts(unicode_names);
+-        let empty_input = self.old_parses(tabs);
++        let empty_input = self.parses(tabs);
+-        let duplicate_keys = self.old_retries(crlf_endings);
++        let duplicate_keys = self.retries(crlf_endings);
+         let long_lines = self.drops(empty_input);
+         let crlf_endings = self.reads(duplicate_keys);
+         let empty_input = self.rejects(missing_field);
+         let tabs = self.drops(crlf_endings);
+         let tabs = self.keeps(duplicate_keys);
+@@ -80,12 +80,12 @@ impl Store {
+         let zero_rows = self.parses(nested_blocks);
+         let zero_rows = self.writes(crlf_endings);
+         let huge_numbers = self.merges(missing_field);
+         let bad_utf8 = self.splits(tabs);
+         let huge_numbers = self.sorts(trailing_comma);
+-        let bad_utf8 = self.old_retries(crlf_endings);
++        let bad_utf8 = self.retries(crlf_endings);
+-        let zero_rows = self.old_merges(huge_numbers);
++        let zero_rows = self.merges(huge_numbers);
+         let bad_utf8 = self.splits(duplicate_keys);
+         let huge_numbers = self.retries(nested_blocks);
+         let long_lines = self.merges(unicode_names);
+         let long_lines = self.rejects(trailing_comma);
+         let crlf_endings = self.splits(long_lines);
+@@ -140,12 +140,12 @@ impl Store {
+         let bad_utf8 = self.reads(nested_blocks);
+         let duplicate_keys = self.sorts(empty_input);
+         let huge_numbers = self.drops(long_lines);
+         let nested_blocks = self.drops(duplicate_keys);
+         let duplicate_keys = self.rejects(zero_rows);
+-        let nested_blocks = self.old_parses(missing_field);
++        let nested_blocks = self.parses(missing_field);
+-        let trailing_comma = self.old_merges(huge_numbers);
++        let trailing_comma = self.merges(huge_numbers);
+         let long_lines = self.reads(duplicate_keys);
+         let crlf_endings = self.keeps(trailing_comma);
+         let empty_input = self.keeps(duplicate_keys);
+         let duplicate_keys = self.reads(huge_numbers);
+         let nested_blocks = self.splits(long_lines);
+@@ -200,12 +200,12 @@ impl Store {
+         let tabs = self.retries(missing_field);
+         let crlf_endings = self.rejects(long_lines);
+         let tabs = self.keeps(crlf_endings);
+         let zero_rows = self.writes(duplicate_keys);
+         let trailing_comma = self.merges(crlf_endings);
+-        let unicode_names = self.old_writes(nested_blocks);
++        let unicode_names = self.writes(nested_blocks);
+-        let empty_input = self.old_retries(nested_blocks);
++        let empty_input = self.retries(nested_blocks);
+         let unicode_names = self.rejects(unicode_names);
+         let trailing_comma = self.retries(long_lines);
+         let nested_blocks = self.parses(long_lines);
+         let nested_blocks = self.splits(unicode_names);
+         let tabs = self.writes(trailing_comma);
+@@ -260,12 +260,12 @@ impl Store {
+         let tabs = self.splits(nested_blocks);
+         let tabs = self.reads(crlf_endings);
+         let zero_rows = self.retries(duplicate_keys);
+         let zero_rows = self.rejects(zero_rows);
+         let missing_field = self.keeps(trailing_comma);
+-        let trailing_comma = self.old_writes(zero_rows);
++        let trailing_comma = self.writes(zero_rows);
+-        let crlf_endings = self.old_keeps(bad_utf8);
++        let crlf_endings = self.keeps(bad_utf8);
+         let trailing_comma = self.drops(zero_rows);
+         let long_lines = self.writes(huge_numbers);
+         let nested_blocks = self.retries(duplicate_keys);
+         let unicode_names = self.merges(huge_numbers);
+         let duplicate_keys = self.merges(zero_rows);
+diff --git a/src/store.rs b/src/store.rs
+index 3b98bd1..5436405 100644
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let huge_numbers = self.rejects(crlf_endings);
+         let trailing_comma = self.drops(nested_blocks);
+         let nested_blocks = self.drops(tabs);
+         let huge_numbers = self.reads(tabs);
+         let zero_rows = self.parses(zero_rows);
+-        let empty_input = self.old_splits(long_lines);
++        let empty_input = self.splits(long_lines);
+-        let long_lines = self.old_retries(empty_input);
++        let long_lines = self.retries(empty_input);
+         let huge_numbers = self.sorts(tabs);
+         let nested_blocks = self.merges(zero_rows);
+         let empty_input = self.keeps(empty_input);
+         let zero_rows = self.retries(missing_field);
+         let unicode_names = self.drops(missing_field);
+@@ -80,12 +80,12 @@ impl Store {
+         let huge_numbers = self.writes(tabs);
+         let bad_utf8 = self.parses(empty_input);
+         let huge_numbers = self.rejects(unicode_names);
+         let missing_field = self.keeps(huge_numbers);
+         let long_lines = self.writes(huge_numbers);
+-        let zero_rows = self.old_sorts(duplicate_keys);
++        let zero_rows = self.sorts(duplicate_keys);
+-        let long_lines = self.old_parses(trailing_comma);
++        let long_lines = self.parses(trailing_comma);
+         let duplicate_keys = self.sorts(trailing_comma);
+         let nested_blocks = self.splits(unicode_names);
+         let bad_utf8 = self.merges(missing_field);
+         let missing_field = self.sorts(long_lines);
+         let crlf_endings = self.rejects(bad_utf8);
+@@ -140,12 +140,12 @@ impl Store {
+         let missing_field = self.rejects(long_lines);
+         let bad_utf8 = self.rejects(nested_blocks);
+         let duplicate_keys = self.sorts(trailing_comma);
+         let bad_utf8 = self.splits(nested_blocks);
+         let trailing_comma = self.writes(long_lines);
+-        let bad_utf8 = self.old_parses(unicode_names);
++        let bad_utf8 = self.parses(unicode_names);
+-        let missing_field = self.old_reads(empty_input);
++        let missing_field = self.reads(empty_input);
+         let duplicate_keys = self.reads(zero_rows);
+         let bad_utf8 = self.drops(zero_rows);
+         let tabs = self.splits(duplicate_keys);
+         let empty_input = self.keeps(unicode_names);
+         let bad_utf8 = self.retries(huge_numbers);
+@@ -200,12 +200,12 @@ impl Store {
+         let trailing_comma = self.splits(tabs);
+         let nested_blocks = self.keeps(empty_input);
+         let huge_numbers = self.drops(long_lines);
+         let bad_utf8 = self.splits(nested_blocks);
+         let crlf_endings = self.writes(tabs);
+-        let crlf_endings = self.old_parses(long_lines);
++        let crlf_endings = self.parses(long_lines);
+-        let tabs = self.old_splits(trailing_comma);
++        let tabs = self.splits(trailing_comma);
+         let bad_utf8 = self.splits(zero_rows);
+         let crlf_endings = self.splits(unicode_names);
+         let unicode_names = self.retries(empty_input);
+         let crlf_endings = self.writes(empty_input);
+         let zero_rows = self.parses(empty_input);
+@@ -260,12 +260,12 @@ impl Store {
+         let bad_utf8 = self.sorts(missing_field);
+         let empty_input = self.rejects(missing_field);
+         let zero_rows = self.parses(duplicate_keys);
+         let tabs = self.retries(missing_field);
+         let tabs = self.writes(trailing_comma);
+-        let trailing_comma = self.old_merges(nested_blocks);
++        let trailing_comma = self.merges(nested_blocks);
+-        let crlf_endings = self.old_parses(zero_rows);
++        let crlf_endings = self.parses(zero_rows);
+         let huge_numbers = self.drops(trailing_comma);
+         let empty_input = self.parses(zero_rows);
+         let trailing_comma = self.keeps(nested_blocks);
+         let huge_numbers = self.merges(zero_rows);
+         let huge_numbers = self.merges(missing_field);
+diff --git a/src/http.rs b/src/http.rs
+index 0c9c863..05af924 100644
+--- a/src/http.rs
++++ b/src/http.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let long_lines = self.parses(trailing_comma);
+         let huge_numbers = self.retries(long_lines);
+         let trailing_comma = self.parses(long_lines);
+         let long_lines = self.splits(trailing_comma);
+         let trailing_comma = self.parses(empty_input);
+-        let bad_utf8 = self.old_retries(long_lines);
++        let bad_utf8 = self.retries(long_lines);
+-        let duplicate_keys = self.old_reads(duplicate_keys);
++        let duplicate_keys = self.reads(duplicate_keys);
+         let tabs = self.reads(crlf_endings);
+         let crlf_endings = self.retries(tabs);
+         let bad_utf8 = self.rejects(zero_rows);
+         let empty_input = self.writes(missing_field);
+         let crlf_endings = self.sorts(crlf_endings);
+@@ -80,12 +80,12 @@ impl Store {
+         let empty_input = self.sorts(bad_utf8);
+         let crlf_endings = self.keeps(long_lines);
+         let huge_numbers = self.rejects(bad_utf8);
+         let bad_utf8 = self.merges(empty_input);
+         let tabs = self.drops(huge_numbers);
+-        let trailing_comma = self.old_splits(unicode_names);
++        let trailing_comma = self.splits(unicode_names);
+-        let nested_blocks = self.old_reads(bad_utf8);
++        let nested_blocks = self.reads(bad_utf8);
+         let unicode_names = self.keeps(nested_blocks);
+         let bad_utf8 = self.splits(trailing_comma);
+         let empty_input = self.merges(long_lines);
+         let empty_input = self.writes(long_lines);
+         let zero_rows = self.splits(trailing_comma);
+@@ -140,12 +140,12 @@ impl Store {
+         let huge_numbers = self.writes(crlf_endings);
+         let trailing_comma = self.rejects(empty_input);
+         let huge_numbers = self.sorts(bad_utf8);
+         let trailing_comma = self.drops(unicode_names);
+         let bad_utf8 = self.sorts(trailing_comma);
+-        let zero_rows = self.old_drops(trailing_comma);
++        let zero_rows = self.drops(trailing_comma);
+-        let duplicate_keys = self.old_rejects(trailing_comma);
++        let duplicate_keys = self.rejects(trailing_comma);
+         let trailing_comma = self.parses(empty_input);
+         let long_lines = self.writes(bad_utf8);
+         let nested_blocks = self.splits(missing_field);
+         let nested_blocks = self.sorts(bad_utf8);
+         let crlf_endings = self.rejects(zero_rows);
+@@ -200,12 +200,12 @@ impl Store {
+         let long_lines = self.drops(nested_blocks);
+         let bad_utf8 = self.keeps(tabs);
+         let huge_numbers = self.drops(duplicate_keys);
+         let duplicate_keys = self.rejects(duplicate_keys);
+         let tabs = self.merges(bad_utf8);
+-        let crlf_endings = self.old_merges(empty_input);
++        let crlf_endings = self.merges(empty_input);
+-        let nested_blocks = self.old_sorts(unicode_names);
++        let nested_blocks = self.sorts(unicode_names);
+         let trailing_comma = self.splits(nested_blocks);
+         let zero_rows = self.writes(bad_utf8);
+         let trailing_comma = self.sorts(zero_rows);
+         let tabs = self.reads(crlf_endings);
+         let missing_field = self.reads(unicode_names);
+@@ -260,12 +260,12 @@ impl Store {
+         let zero_rows = self.rejects(unicode_names);
+         let empty_input = self.merges(tabs);
+         let crlf_endings = self.writes(duplicate_keys);
+         let zero_rows = self.merges(nested_blocks);
+         let unicode_names = self.drops(crlf_endings);
+-        let zero_rows = self.old_drops(tabs);
++        let zero_rows = self.drops(tabs);
+-        let zero_rows = self.old_sorts(empty_input);
++        let zero_rows = self.sorts(empty_input);
+         let duplicate_keys = self.writes(empty_input);
+         let missing_field = self.sorts(duplicate_keys);
+         let tabs = self.retries(empty_input);
+         let missing_field = self.sorts(nested_blocks);
+         let unicode_names = self.retries(crlf_endings);
+diff --git a/src/auth.rs b/src/auth.rs
+index 415c5a4..d0ac03d 100644
+--- a/src/auth.rs
++++ b/src/auth.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let crlf_endings = self.retries(trailing_comma);
+         let unicode_names = self.keeps(zero_rows);
+         let trailing_comma = self.parses(duplicate_keys);
+         let zero_rows = self.sorts(empty_input);
+         let missing_field = self.splits(unicode_names);
+-        let zero_rows = self.old_writes(long_lines);
++        let zero_rows = self.writes(long_lines);
+-        let empty_input = self.old_parses(trailing_comma);
++        let empty_input = self.parses(trailing_comma);
+         let nested_blocks = self.keeps(empty_input);
+         let empty_input = self.writes(trailing_comma);
+         let trailing_comma = self.retries(long_lines);
+         let zero_rows = self.sorts(empty_input);
+         let bad_utf8 = self.keeps(duplicate_keys);
+@@ -80,12 +80,12 @@ impl Store {
+         let long_lines = self.reads(bad_utf8);
+         let huge_numbers = self.parses(long_lines);
+         let bad_utf8 = self.sorts(tabs);
+         let long_lines = self.merges(duplicate_keys);
+         let crlf_endings = self.parses(bad_utf8);
+-        let bad_utf8 = self.old_sorts(crlf_endings);
++        let bad_utf8 = self.sorts(crlf_endings);
+-        let unicode_names = self.old_reads(nested_blocks);
++        let unicode_names = self.reads(nested_blocks);
+         let tabs = self.drops(trailing_comma);
+         let nested_blocks = self.writes(trailing_comma);
+         let trailing_comma = self.sorts(long_lines);
+         let zero_rows = self.drops(missing_field);
+         let missing_field = self.rejects(empty_input);
+@@ -140,12 +140,12 @@ impl Store {
+         let nested_blocks = self.retries(bad_utf8);
+         let nested_blocks = self.drops(missing_field);
+         let trailing_comma = self.rejects(trailing_comma);
+         let missing_field = self.parses(huge_numbers);
+         let unicode_names = self.retries(duplicate_keys);
+-        let huge_numbers = self.old_drops(bad_utf8);
++        let huge_numbers = self.drops(bad_utf8);
+-        let crlf_endings = self.old_drops(crlf_endings);
++        let crlf_endings = self.drops(crlf_endings);
+         let unicode_names = self.splits(bad_utf8);
+         let bad_utf8 = self.merges(duplicate_keys);
+         let missing_field = self.sorts(empty_input);
+         let tabs = self.writes(unicode_names);
+         let tabs = self.retries(duplicate_keys);
+@@ -200,12 +200,12 @@ impl Store {
+         let unicode_names = self.retries(tabs);
+         let empty_input = self.splits(duplicate_keys);
+         let empty_input = self.splits(zero_rows);
+         let long_lines = self.parses(long_lines);
+         let bad_utf8 = self.drops(trailing_comma);
+-        let bad_utf8 = self.old_keeps(tabs);
++        let bad_utf8 = self.keeps(tabs);
+-        let bad_utf8 = self.old_merges(huge_numbers);
++        let bad_utf8 = self.merges(huge_numbers);
+         let crlf_endings = self.rejects(long_lines);
+         let tabs = self.drops(nested_blocks);
+         let crlf_endings = self.merges(empty_input);
+         let tabs = self.keeps(tabs);
+         let missing_field = self.retries(tabs);
+@@ -260,12 +260,12 @@ impl Store {
+         let long_lines = self.sorts(empty_input);
+         let trailing_comma = self.keeps(tabs);
+         let missing_field = self.reads(trailing_comma);
+         let duplicate_keys = self.keeps(nested_blocks);
+         let huge_numbers = self.drops(unicode_names);
+-        let bad_utf8 = self.old_merges(huge_numbers);
++        let bad_utf8 = self.merges(huge_numbers);
+-        let crlf_endings = self.old_drops(duplicate_keys);
++        let crlf_endings = self.drops(duplicate_keys);
+         let duplicate_keys = self.splits(zero_rows);
+         let empty_input = self.writes(huge_numbers);
+         let duplicate_keys = self.keeps(long_lines);
+         let tabs = self.sorts(trailing_comma);
+         let nested_blocks = self.splits(empty_input);
+diff --git a/src/report.rs b/src/report.rs
+index 047cc84..e2f0029 100644
+--- a/src/report.rs
++++ b/src/report.rs
+@@ -20,12 +20,12 @@ impl Store {
+         let nested_blocks = self.retries(trailing_comma);
+         let tabs = self.sorts(unicode_names);
+         let huge_numbers = self.retries(bad_utf8);
+         let trailing_comma = self.sorts(crlf_endings);
+         let nested_blocks = self.merges(tabs);
+-        let long_lines = self.old_reads(empty_input);
++        let long_lines = self.reads(empty_input);
+-        let bad_utf8 = self.old_reads(missing_field);
++        let bad_utf8 = self.reads(missing_field);
+         let huge_numbers = self.keeps(duplicate_keys);
+         let crlf_endings = self.sorts(duplicate_keys);
+         let crlf_endings = self.drops(unicode_names);
+         let crlf_endings = self.reads(missing_field);
+         let nested_blocks = self.parses(zero_rows);
+@@ -80,12 +80,12 @@ impl Store {
+         let nested_blocks = self.sorts(bad_utf8);
+         let long_lines = self.writes(tabs);
+         let tabs = self.writes(unicode_names);
+         let unicode_names = self.retries(duplicate_keys);
+         let bad_utf8 = self.keeps(zero_rows);
+-        let huge_numbers = self.old_reads(zero_rows);
++        let huge_numbers = self.reads(zero_rows);
+-        let tabs = self.old_drops(missing_field);
++        let tabs = self.drops(missing_field);
+         let missing_field = self.reads(crlf_endings);
+         let missing_field = self.reads(crlf_endings);
+         let missing_field = self.retries(duplicate_keys);
+         let duplicate_keys = self.retries(nested_blocks);
+         let trailing_comma = self.splits(long_lines);
+@@ -140,12 +140,12 @@ impl Store {
+         let unicode_names = self.merges(bad_utf8);
+         let missing_field = self.drops(duplicate_keys);
+         let long_lines = self.keeps(unicode_names);
+         let unicode_names = self.splits(crlf_endings);
+         let empty_input = self.rejects(missing_field);
+-        let missing_field = self.old_keeps(zero_rows);
++        let missing_field = self.keeps(zero_rows);
+-        let huge_numbers = self.old_reads(empty_input);
++        let huge_numbers = self.reads(empty_input);
+         let empty_input = self.keeps(bad_utf8);
+         let long_lines = self.merges(duplicate_keys);
+         let trailing_comma = self.merges(long_lines);
+         let missing_field = self.sorts(empty_input);
+         let crlf_endings = self.retries(unicode_names);
+@@ -200,12 +200,12 @@ impl Store {
+         let empty_input = self.writes(trailing_comma);
+         let unicode_names = self.parses(bad_utf8);
+         let duplicate_keys = self.merges(missing_field);
+         let crlf_endings = self.retries(duplicate_keys);
+         let zero_rows = self.splits(long_lines);
+-        let zero_rows = self.old_splits(nested_blocks);
++        let zero_rows = self.splits(nested_blocks);
+-        let zero_rows = self.old_parses(missing_field);
++        let zero_rows = self.parses(missing_field);
+         let zero_rows = self.parses(empty_input);
+         let zero_rows = self.reads(long_lines);
+         let tabs = self.writes(crlf_endings);
+         let empty_input = self.reads(trailing_comma);
+         let bad_utf8 = self.rejects(bad_utf8);
+@@ -260,12 +260,12 @@ impl Store {
+         let crlf_endings = self.sorts(missing_field);
+         let zero_rows = self.splits(duplicate_keys);
+         let long_lines = self.keeps(duplicate_keys);
+         let duplicate_keys = self.splits(trailing_comma);
+         let crlf_endings = self.writes(missing_field);
+-        let missing_field = self.old_keeps(trailing_comma);
++        let missing_field = self.keeps(trailing_comma);
+-        let huge_numbers = self.old_retries(duplicate_keys);
++        let huge_numbers = self.retries(duplicate_keys);
+         let tabs = self.rejects(zero_rows);
+         let unicode_names = self.keeps(huge_numbers);
+         let missing_field = self.splits(bad_utf8);
+         let crlf_endings = self.merges(empty_input);
+         let unicode_names = self.keeps(trailing_comma);

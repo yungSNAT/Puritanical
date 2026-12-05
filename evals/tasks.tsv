@@ -1,0 +1,20 @@
+# The fixed task set. Fields are separated by tabs: the file under tasks/,
+# the tool that reads it (Bash: the output hook on that command's output;
+# compress and audit_findings: the MCP tools), the command (Bash only), what
+# the agent wants from it, then the facts that want needs, each of which the
+# plain read and Puritanical's output must hold (runs of spaces and tabs
+# count as one space).
+cargo-test.txt	Bash	cargo test	see that 252 Rust tests pass	180 passed	60 passed	12 passed
+node-test.txt	Bash	npm test	see that 150 Node tests pass	pass 150	fail 0
+pytest-fail.txt	Bash	pytest -v	find the 1 failing test of 200	FAILED tests/test_store.py::test_merges_duplicate_keys_137	1 failed, 199 passed
+git-log.txt	Bash	git log	read the last 60 commits	Refuse queue tabs handling	Document store crlf endings handling	Test store huge numbers handling
+git-diff.txt	Bash	git diff	review a rename across 8 files	src/parser.rs	src/lexer.rs	src/config.rs	src/cache.rs	src/store.rs	src/http.rs	src/auth.rs	src/report.rs
+git-status.txt	Bash	git status	see 40 modified and 30 untracked files	src/report/empty_input_0.rs	src/report/bad_utf8_19.rs	src/render/unicode_names_39.rs	tests/fixtures/missing_field_14.json	tests/fixtures/trailing_comma_29.json
+ls-la.txt	Bash	ls -la node_modules	list 250 installed packages	auth-nested-blocks-0	lexer-duplicate-keys-124	auth-long-lines-249
+grep-todo.txt	Bash	grep -rn TODO src	find 150 TODO lines	385: // TODO: reads duplicate keys	105: // TODO: drops bad utf8	384: // TODO: sorts empty input
+npm-install.txt	Bash	npm install	see that the install worked	added 812 packages	3 moderate severity vulnerabilities
+git-status-clean.txt	Bash	git status	see a clean tree	nothing to commit, working tree clean
+ci-build.txt	compress	-	find the error in a 1,200-line CI log	error[E0308]: mismatched types	src/store.rs:212:16
+api-response.json	compress	-	read a 400-record JSON response	3157.92	7538.81	3189.13
+small.rs	compress	-	read a 41-line source file	pub fn totals	pub fn overdrawn	fn sums_and_sorts
+audit.txt	audit_findings	-	count the findings in a saved audit	16 code	8 prose
