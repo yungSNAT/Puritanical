@@ -3,7 +3,7 @@
 //! ANSI escape stripping and zero-copy-style JSON minification for compressed output.
 
 use super::{is_ascii_digit, is_ascii_hex};
-use crate::utf16::{is_js_whitespace, starts_with_ascii, trim};
+use crate::utf16::{is_js_whitespace, push_ascii, push_commas, starts_with_ascii, trim};
 
 /// Strips CSI (`\x1b[...`) and OSC (`\x1b]...\x07|\x1b\\`) escapes matching `ANSI_RE`.
 #[must_use]
@@ -271,6 +271,71 @@ fn consume_json_number(s: &[u16], pos: &mut usize) -> bool {
     }
     *pos = i;
     true
+}
+
+/// Each array of 3 or more items in valid JSON `s`: its items' start offsets.
+/// `None` when `s` is not JSON.
+pub(super) fn arrays(s: &[u16]) -> Option<Vec<Vec<usize>>> {
+    if !is_valid_json(s) {
+        return None;
+    }
+    let mut found = Vec::new();
+    let mut stack: Vec<Option<Vec<usize>>> = Vec::new();
+    let mut i = 0;
+    while i < s.len() {
+        match s[i] {
+            0x0022 => {
+                // Valid JSON, so the string ends.
+                consume_json_string(s, &mut i);
+                continue;
+            }
+            0x007B => stack.push(None),
+            0x005B => stack.push(Some(vec![i + 1])),
+            0x002C => {
+                if let Some(Some(starts)) = stack.last_mut() {
+                    starts.push(i + 1);
+                }
+            }
+            0x007D | 0x005D => {
+                if let Some(Some(starts)) = stack.pop()
+                    && starts.len() > 2
+                {
+                    found.push(starts);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Some(found)
+}
+
+/// `s` with the middle of each array longer than `2 * keep` replaced by one
+/// string item that counts the items cut, and the number cut. An array
+/// inside a cut goes with it.
+pub(super) fn keep_array_ends(s: &[u16], arrays: &[Vec<usize>], keep: usize) -> (Vec<u16>, usize) {
+    let mut cuts: Vec<(usize, usize, usize)> = arrays
+        .iter()
+        .filter(|a| a.len() > 2 * keep)
+        .map(|a| (a[keep], a[a.len() - keep], a.len() - 2 * keep))
+        .collect();
+    cuts.sort_unstable();
+    let mut out = Vec::with_capacity(s.len());
+    let mut at = 0;
+    let mut elided = 0;
+    for (from, to, cut) in cuts {
+        if from < at {
+            continue;
+        }
+        out.extend_from_slice(&s[at..from]);
+        push_ascii(&mut out, "\"[puritanical: ");
+        push_commas(&mut out, cut);
+        push_ascii(&mut out, " items elided]\",");
+        elided += cut;
+        at = to;
+    }
+    out.extend_from_slice(&s[at..]);
+    (out, elided)
 }
 
 /// Minifies valid pretty-printed JSON without parsing number values.

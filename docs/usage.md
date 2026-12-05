@@ -94,7 +94,7 @@ Sizes are bytes or characters, never estimated tokens. Every input is optional, 
 `puritanical-tools mcp` serves the report and the audit over stdio MCP, so a host without Puritanical's skills or hooks can use them. It speaks both the stateless 2026-07-28 revision and the 2025-06-18 and 2025-11-25 revisions, which start with `initialize`. Its tools are read-only:
 
 - `report`: the before-and-after report above, as Markdown (no SVG file is written).
-- `compress`: one file's text after the compressor's generic tiers, with its bytes before and after.
+- `compress`: one file's text after the compressor's generic tiers, with its bytes before and after; the text alone when that would not be smaller.
 - `audit_findings`: the finding lines in a saved `puritanical-audit` output, counted by kind.
 - `audit_instructions`: the `puritanical-audit` instructions, for running the audit in that host.
 
@@ -230,7 +230,7 @@ No. Boring over clever. Deletion beats addition; obfuscation isn't deletion.
 Never. Input validation, data-loss handling, security, and accessibility are off the table. Lazy about solutions, not about reading the problem.
 
 **Can the output compressor eat a line I needed?**
-Designed not to: allowlist keeps `Read`/`Edit` exact, error-looking lines are salvaged from any elided region, dedup only fires on byte-identical same-session repeats, and every tier has a kill switch. If it still bites you, file an issue. That's a bug, not the design.
+Designed not to: allowlist keeps `Read`/`Edit` exact, error-looking lines are salvaged from any elided region with the location line under them, an elided diff keeps every file and hunk header, elided grep output keeps the first line of each file and counts the rest, a JSON cut keeps every key and the first and last items of each long array, dedup only fires on byte-identical same-session repeats, and every tier has a kill switch. If it still bites you, file an issue. That's a bug, not the design.
 
 **Should the star count worry me?**
 Everyone starts at zero. Run `npx github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep MIT tool will ever ask for.
