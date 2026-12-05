@@ -285,6 +285,8 @@ const SLACK: usize = MAX_SALVAGED * (MAX_SALVAGE_LINE + 1) + 70;
 fn path_of(k: usize) -> String {
     if k == 98 {
         "Makefile".into()
+    } else if k == 97 {
+        "my dir/m97.rs".into()
     } else {
         format!("src/m{k}.rs")
     }
@@ -366,6 +368,30 @@ fn corpus() -> Vec<(&'static str, Vec<String>)> {
     ]
 }
 
+/// Rows the reader once misplaced or cut short.
+fn edge_corpus() -> Vec<(&'static str, Vec<String>)> {
+    // A path with a space whose first row starts with a time of day.
+    let mut spaced = grep_files(0..10, false);
+    spaced.extend(grep_files(97..98, false));
+    let n = spaced.len();
+    spaced[n - 2] = "10:09:10:29 error case 97.0".into();
+    spaced.extend(grep_files(10..20, false));
+    // Rows of a path seen earlier run on past a `--` into the tail.
+    let mut separated = grep_files(0..20, false);
+    separated.push(path_of(3));
+    separated.extend((20..24).map(|m| format!("{m}:    // TODO: case 3.{m}")));
+    separated.insert(separated.len() - 2, "--".into());
+    // An error-like location line whose keyword lies past unit 300.
+    let mut long: Vec<String> = (0..60).map(|i| format!("step {i} ok")).collect();
+    long[20] = "error[E0308]: mismatched types".into();
+    long[21] = format!("  --> src/store.rs:212:16 {} error", "x".repeat(400));
+    vec![
+        ("spaced path", spaced),
+        ("separated tail", separated),
+        ("long location", long),
+    ]
+}
+
 /// What main returned for `text` (head 3, tail 3) and the error-like lines
 /// it kept: the middle's first `MAX_SALVAGED`, under its marker.
 fn on_main(text: &[u16]) -> (Option<Vec<u16>>, Vec<String>) {
@@ -413,7 +439,7 @@ fn check_counts(name: &str, middle: &[String], out: &[&str], bad: &mut Vec<Strin
 fn check_paths(name: &str, out: &[&str], bad: &mut Vec<String>) {
     let mut path = "";
     for l in out {
-        if *l == "Makefile" || (l.starts_with("src/m") && !l.contains(':')) {
+        if !l.contains(':') && (*l == "Makefile" || l.contains("/m")) {
             path = *l;
         } else if l.starts_with(|c: char| c.is_ascii_digit())
             && let Some(k) = tag(l)
@@ -450,7 +476,7 @@ fn check(name: &str, lines: &[String], bad: &mut Vec<String>) {
 #[test]
 fn every_shape_keeps_what_main_kept_and_stays_bounded() {
     let mut bad = Vec::new();
-    for (name, lines) in corpus() {
+    for (name, lines) in corpus().into_iter().chain(edge_corpus()) {
         check(name, &lines, &mut bad);
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

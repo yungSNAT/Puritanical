@@ -54,6 +54,12 @@ fn is_location_line(l: &[u16]) -> bool {
     })
 }
 
+/// Starts with a number and `:` or `-`, as a grouped grep row does.
+fn is_numbered(l: &[u16]) -> bool {
+    let digits = l.iter().take_while(|&&u| is_ascii_digit(u)).count();
+    digits > 0 && matches!(l.get(digits), Some(0x003A | 0x002D))
+}
+
 /// A grouped grep row (`12:text`, or `12-text` for context, not a date or
 /// a time of day).
 fn is_grep_row(l: &[u16]) -> bool {
@@ -71,6 +77,13 @@ fn is_grep_row(l: &[u16]) -> bool {
             Some(0x002D) => !digit(digits + 1),
             _ => false,
         }
+}
+
+/// A path the grep shapes missed: a line above a numbered one, such as a
+/// path with a space or one whose first row starts with a time.
+fn is_path_above_row(lines: &[&[u16]], i: usize) -> bool {
+    let l = lines[i];
+    !l.is_empty() && !is_numbered(l) && lines.get(i + 1).is_some_and(|n| is_numbered(n))
 }
 
 /// A file name: no whitespace.
@@ -199,9 +212,10 @@ fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
         shown: &[],
         salvaged: 0,
     };
-    for (&line, shape) in lines[start..end].iter().zip(shapes) {
+    for (i, (&line, shape)) in lines[start..end].iter().zip(shapes).enumerate() {
         match shape {
             Some(GrepLine::Header) => p.header(line),
+            None if is_path_above_row(lines, start + i) => p.header(line),
             Some(GrepLine::Match(f)) => p.line(line, f, !p.counts.contains_key(f), false),
             Some(GrepLine::Row) => {
                 let new = std::mem::take(&mut p.first);
@@ -214,7 +228,8 @@ fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
         }
     }
     // Rows that run on into the tail sit under their own path.
-    if lines.get(end).is_some_and(|l| is_grep_row(l)) {
+    let tail = lines[end..].iter().find(|l| !eq_ascii(l, b"--"));
+    if tail.is_some_and(|l| is_grep_row(l)) {
         p.show_file();
     }
     let mut kept = Kept {
@@ -251,7 +266,10 @@ fn keep_salvage(middle: &[&[u16]], header: impl Fn(usize) -> bool) -> Kept {
         {
             if let Some(&next) = middle.get(i).filter(|n| is_location_line(n)) {
                 cand.push(0x000A);
-                push_capped(&mut cand, next);
+                match salvage_line(next) {
+                    Some(window) => cand.extend(window),
+                    None => push_capped(&mut cand, next),
+                }
                 i += 1;
             }
             kept.lines.push(cand);
