@@ -100,12 +100,17 @@ pub fn duplicate_marker(tool_name: &[u16], text: &[u16], is_earlier: bool) -> Ve
 fn append_first_lines(out: &mut Vec<u16>, lines: &[&[u16]]) {
     for line in lines.iter().take(5) {
         out.push(0x000A);
-        if line.len() > MAX_SALVAGE_LINE {
-            out.extend_from_slice(safe_prefix(line, MAX_SALVAGE_LINE - 1));
-            out.push(0x2026);
-        } else {
-            out.extend_from_slice(line);
-        }
+        push_capped(out, line);
+    }
+}
+
+/// `line`, cut to `MAX_SALVAGE_LINE` with an ellipsis when longer.
+fn push_capped(out: &mut Vec<u16>, line: &[u16]) {
+    if line.len() > MAX_SALVAGE_LINE {
+        out.extend_from_slice(safe_prefix(line, MAX_SALVAGE_LINE - 1));
+        out.push(0x2026);
+    } else {
+        out.extend_from_slice(line);
     }
 }
 

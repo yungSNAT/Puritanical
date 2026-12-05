@@ -312,7 +312,7 @@ pub(super) fn arrays(s: &[u16]) -> Option<Vec<Vec<usize>>> {
 
 /// `s` with the middle of each array longer than `2 * keep` replaced by one
 /// string item that counts the items cut, and the number cut. An array
-/// inside a cut goes with it.
+/// inside a cut goes with it; a middle no longer than that item stays.
 pub(super) fn keep_array_ends(s: &[u16], arrays: &[Vec<usize>], keep: usize) -> (Vec<u16>, usize) {
     let mut cuts: Vec<(usize, usize, usize)> = arrays
         .iter()
@@ -324,13 +324,16 @@ pub(super) fn keep_array_ends(s: &[u16], arrays: &[Vec<usize>], keep: usize) -> 
     let mut at = 0;
     let mut elided = 0;
     for (from, to, cut) in cuts {
-        if from < at {
+        let mut item = Vec::with_capacity(40);
+        push_ascii(&mut item, "\"[puritanical: ");
+        push_commas(&mut item, cut);
+        push_ascii(&mut item, if cut == 1 { " item" } else { " items" });
+        push_ascii(&mut item, " elided]\",");
+        if from < at || to - from <= item.len() {
             continue;
         }
         out.extend_from_slice(&s[at..from]);
-        push_ascii(&mut out, "\"[puritanical: ");
-        push_commas(&mut out, cut);
-        push_ascii(&mut out, " items elided]\",");
+        out.extend_from_slice(&item);
         elided += cut;
         at = to;
     }
