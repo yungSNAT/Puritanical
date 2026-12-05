@@ -16,6 +16,7 @@ use std::path::Path;
 mod banner;
 mod coffee;
 mod ladder;
+mod proof;
 mod race;
 mod strings;
 
@@ -360,9 +361,15 @@ pub fn run(root: &Path, check: bool) -> Out {
             out.code = 1;
         }
     }
+    if check {
+        for problem in proof::problems(root) {
+            out.err(problem);
+            out.code = 1;
+        }
+    }
     if out.code == 0 {
         out.say(if check {
-            "README art in sync.".to_string()
+            "README art and Proof section in sync.".to_string()
         } else {
             "wrote assets/readme: line, banner, stats, trim, ladder, commands, strip, support, install (dark, light)".to_string()
         });
