@@ -222,36 +222,59 @@ fn root(o: &Opts, env: &HashMap<String, String>) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Paths `git status` lists, untracked files included; both paths of a
-/// rename or copy.
-fn status(root: &Path, env: &HashMap<String, String>) -> Result<Vec<String>, String> {
-    let out = git(
+#[derive(Default)]
+struct ChangedPaths {
+    files: Vec<String>,
+    non_utf8: Vec<String>,
+}
+
+impl ChangedPaths {
+    fn push(&mut self, path: &[u8]) {
+        match std::str::from_utf8(path) {
+            Ok(name) => self.files.push(name.to_owned()),
+            Err(_) => self.non_utf8.push(format!(
+                "b\"{}\" (non-UTF-8 path outside `prune undo`)",
+                path.escape_ascii()
+            )),
+        }
+    }
+}
+
+/// Both paths of a rename or copy, including names the UTF-8 journal cannot record.
+fn status(root: &Path, env: &HashMap<String, String>) -> Result<ChangedPaths, String> {
+    let out = git_bytes(
         root,
         env,
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
     )?;
-    let mut paths = Vec::new();
+    let mut paths = ChangedPaths::default();
     // Only the trailing field is empty; a rename's original path, which
     // follows its entry bare, can be 1 byte.
-    let mut entries = out.split('\0').filter(|e| !e.is_empty());
+    let mut entries = out.split(|&byte| byte == 0).filter(|e| !e.is_empty());
     while let Some(e) = entries.next() {
-        paths.push(e[3..].to_string());
+        paths.push(&e[3..]);
         // `R` or `C` in either column: a staged or a work-tree rename or copy.
-        if e[..2].contains(['R', 'C']) {
-            paths.extend(entries.next().map(str::to_string));
+        if e[..2].iter().any(|b| matches!(b, b'R' | b'C'))
+            && let Some(old) = entries.next()
+        {
+            paths.push(old);
         }
     }
     Ok(paths)
 }
 
 fn clean(root: &Path, env: &HashMap<String, String>, when: &str) -> Result<(), String> {
-    let changed = status(root, env)?;
-    if changed.is_empty() {
+    let ChangedPaths {
+        mut files,
+        non_utf8,
+    } = status(root, env)?;
+    files.extend(non_utf8);
+    if files.is_empty() {
         return Ok(());
     }
     Err(format!(
         "{when}, the working tree is not clean: {}",
-        changed.join(", ")
+        files.join(", ")
     ))
 }
 

@@ -56,6 +56,8 @@ If you cut risky items, put the other platforms' and profiles' builds in your ch
 
 ## Undo
 
+If a check changes a Unix file whose name contains non-UTF-8 bytes, prune prints its name with those bytes escaped. Recover that file yourself. `prune undo` can still restore the other recorded files.
+
 On Unix, an older run may have recorded the wrong contents for a tracked filename containing a backslash. If undo refuses that entry, it keeps the journal. Save any edits you want to keep. Find the filename’s zero-based position in the `files` array in `.puritanical-prune/journal.json` and compare the numbered file in `orig/` with the original from the run’s starting commit. Once the working file has its verified original bytes, run `prune undo` again.
 
 Before a file's first edit, its original bytes go to `.puritanical-prune/` in the repository (a folder that ignores itself, so `git status` stays clean). Every write replaces the file atomically. For every file prune cut, and every tracked or non-ignored file prune recorded before a stop (including a baseline check), `undo` restores every original byte and removes the journal; it refuses, changing nothing, when a file holds bytes neither prune nor its stopped check left, so a later edit is never overwritten. New stop entries flush both copies to disk before `journal.json` publishes them, and a failed write leaves the index on disk as it was. When a write fails whilst recording what a check changed, prune still tries every other path and the stop message names each one it could not record. `keep` refuses a journal whose run did not finish.
