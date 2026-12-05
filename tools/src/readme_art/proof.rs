@@ -2,7 +2,7 @@
 
 //! The README's Proof section names commands and files. This keeps each
 //! `npm run <script>` / `npm test` in `package.json` and each repository path
-//! (back-ticked or linked) on disk.
+//! (back-ticked, linked or named by `node --test`) on disk.
 
 use serde_json::Value;
 use std::fs;
@@ -36,6 +36,10 @@ pub fn problems(root: &Path) -> Vec<String> {
                 out.push(format!(
                     "README Proof: no npm script `{name}` in package.json"
                 ));
+            }
+        } else if let Some(files) = span.strip_prefix("node --test ") {
+            for file in files.split_whitespace().filter(|f| !root.join(f).exists()) {
+                out.push(format!("README Proof: `{file}` does not exist"));
             }
         } else if is_path(span) && !root.join(span).exists() {
             out.push(format!("README Proof: `{span}` does not exist"));

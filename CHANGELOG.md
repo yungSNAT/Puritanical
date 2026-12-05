@@ -10,6 +10,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 
 - An opt-in guard that refuses a command naming a package to add or upgrade. With `PURITANICAL_GUARD_DEPS=1`, the `PreToolUse` hook (`hooks/puritanical-run.js`) denies a Bash command that names a package for `npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`, `pip install`, `uv add` or `go get`, and tells the agent to ask you. It cannot tell a new package from one already installed. `PURITANICAL_GUARD_DEPS_ALLOW=name,name` allows named packages and `PURITANICAL_GUARD_DEPS=0` turns the guard off. A bare `npm install`, a global install and a `--dry-run` pass; it is off by default, reads the command text only, and fails open if the hook errors. Not on Windows. INSTALL.md lists what it does not inspect.
+- The README's Proof section says how the dependency guard is tested and how to rerun it. `puritanical-tools readme-art --check` now also fails if a `node --test` command there names a file that does not exist.
 
 ### Changed
 

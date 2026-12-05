@@ -126,6 +126,7 @@ fn the_proof_section_must_name_real_scripts_and_files() {
     );
     write(&root.join("codecov.yml"), "");
     write(&root.join("INSTALL.md"), "");
+    write(&root.join("tests/test_run.js"), "");
     let readme = |proof: &str| {
         write(
             &root.join("README.md"),
@@ -138,12 +139,13 @@ fn the_proof_section_must_name_real_scripts_and_files() {
 
     let good = readme(
         "`npm test` and `npm run check:rules`, `codecov.yml`, `SHA256SUMS`, `cd tools && cargo test`, \
-         `gh attest <binary>`, [Steps](INSTALL.md#install) and [site](https://example.com).",
+         `gh attest <binary>`, `node --test tests/test_run.js`, [Steps](INSTALL.md#install) and [site](https://example.com).",
     );
     assert_eq!(ok(&good), "README art and Proof section in sync.\n");
 
     let bad = readme(
-        "`npm run build:nothing`, `.github/workflows/gone.yml`, `docs/` and [Steps](MISSING.md).",
+        "`npm run build:nothing`, `.github/workflows/gone.yml`, `docs/`, \
+         `node --test tests/test_run.js tests/gone.js` and [Steps](MISSING.md).",
     );
     assert_eq!(bad.code, 1);
     assert_eq!(
@@ -151,6 +153,7 @@ fn the_proof_section_must_name_real_scripts_and_files() {
         "README Proof: no npm script `build:nothing` in package.json\n\
          README Proof: `.github/workflows/gone.yml` does not exist\n\
          README Proof: `docs/` does not exist\n\
+         README Proof: `tests/gone.js` does not exist\n\
          README Proof: link target MISSING.md does not exist\n"
     );
 
