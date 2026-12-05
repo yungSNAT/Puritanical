@@ -182,6 +182,16 @@ fn the_read_only_tools_measure_files_in_the_root() {
 }
 
 #[test]
+fn compress_never_returns_more_than_the_file() {
+    let dir = root();
+    let small = "fn main() {\n    println!(\"hi\");\n}\n";
+    std::fs::write(dir.path().join("small.rs"), small).expect("write");
+    let (text, err) = call(dir.path(), "compress", &json!({"path": "small.rs"}));
+    assert!(!err);
+    assert_eq!(text, small);
+}
+
+#[test]
 fn tool_argument_errors_are_tool_results() {
     let dir = root();
     std::fs::create_dir(dir.path().join("sub")).expect("mkdir");

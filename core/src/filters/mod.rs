@@ -25,6 +25,7 @@ use git_branch::compact_branches;
 use git_diff::{compact_diff, compact_stat};
 use git_log::compact_git_log;
 use git_status::short_status;
+pub(crate) use ls_wc_grep::parse_grep_match;
 use ls_wc_grep::{
     collapse_blank_and_trim_newlines, compact_ls, compact_wc, group_grep, trim_newlines,
 };

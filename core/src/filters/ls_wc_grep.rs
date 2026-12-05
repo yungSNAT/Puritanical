@@ -371,7 +371,7 @@ pub(crate) fn compact_wc(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     out
 }
 
-fn parse_grep_match(l: &[u16]) -> Option<(&[u16], &[u16], &[u16])> {
+pub(crate) fn parse_grep_match(l: &[u16]) -> Option<(&[u16], &[u16], &[u16])> {
     for pos in 1..l.len() {
         if l[pos] != u16::from(b':') {
             continue;

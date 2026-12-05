@@ -4,6 +4,9 @@
 
 mod credentials;
 mod json;
+mod keep;
+#[cfg(test)]
+mod keep_tests;
 mod salvage;
 mod scrub;
 
@@ -16,6 +19,7 @@ use crate::utf16::{
     find_ascii_ci, join_u16, push_ascii, push_commas, push_usize, safe_prefix, safe_suffix,
     split_lf,
 };
+use keep::{Kept, keep_middle};
 
 pub const DEFAULT_MAX_CHARS: usize = 8000;
 pub const MAX_SALVAGED: usize = 12;
@@ -96,12 +100,17 @@ pub fn duplicate_marker(tool_name: &[u16], text: &[u16], is_earlier: bool) -> Ve
 fn append_first_lines(out: &mut Vec<u16>, lines: &[&[u16]]) {
     for line in lines.iter().take(5) {
         out.push(0x000A);
-        if line.len() > MAX_SALVAGE_LINE {
-            out.extend_from_slice(safe_prefix(line, MAX_SALVAGE_LINE - 1));
-            out.push(0x2026);
-        } else {
-            out.extend_from_slice(line);
-        }
+        push_capped(out, line);
+    }
+}
+
+/// `line`, cut to `MAX_SALVAGE_LINE` with an ellipsis when longer.
+fn push_capped(out: &mut Vec<u16>, line: &[u16]) {
+    if line.len() > MAX_SALVAGE_LINE {
+        out.extend_from_slice(safe_prefix(line, MAX_SALVAGE_LINE - 1));
+        out.push(0x2026);
+    } else {
+        out.extend_from_slice(line);
     }
 }
 
@@ -120,6 +129,9 @@ fn compress_char_cut(
     max_chars: usize,
     spill_path: Option<&[u16]>,
 ) -> Option<Vec<u16>> {
+    if let Some(out) = compress_json(text, max_chars, spill_path) {
+        return Some(out);
+    }
     let keep = max_chars / 2;
     let elided = text.len().saturating_sub(keep.saturating_mul(2));
     if elided == 0 {
@@ -136,11 +148,36 @@ fn compress_char_cut(
     Some(out)
 }
 
+/// Most items a JSON array keeps from each end when its middle is cut.
+const JSON_KEEP: usize = 10;
+
+/// Valid JSON that fits `max_chars` once each long array keeps only its
+/// first and last items (as many as fit, up to `JSON_KEEP`), every object
+/// key kept. `None` when `text` is not JSON or no such cut fits.
+fn compress_json(text: &[u16], max_chars: usize, spill_path: Option<&[u16]>) -> Option<Vec<u16>> {
+    if text.len() <= max_chars {
+        return None;
+    }
+    let arrays = json::arrays(text)?;
+    let (mut out, elided) = (1..=JSON_KEEP)
+        .rev()
+        .map(|keep| json::keep_array_ends(text, &arrays, keep))
+        .find(|(out, elided)| *elided > 0 && out.len() <= max_chars)?;
+    if spill_path.is_some_and(|sp| !sp.is_empty()) {
+        push_ascii(&mut out, "\n... [puritanical: elided ");
+        push_commas(&mut out, elided);
+        push_ascii(&mut out, " array items.");
+        push_spill_recovery(&mut out, spill_path);
+        push_ascii(&mut out, "] ...");
+    }
+    Some(out)
+}
+
 fn build_elision_marker(
     elided_lines: usize,
     head_lines: usize,
     tail_lines: usize,
-    salvaged_len: usize,
+    kept: &Kept,
     spill_path: Option<&[u16]>,
 ) -> Vec<u16> {
     let mut marker = Vec::with_capacity(160);
@@ -150,10 +187,28 @@ fn build_elision_marker(
     push_usize(&mut marker, head_lines);
     push_ascii(&mut marker, ", last ");
     push_usize(&mut marker, tail_lines);
-    if salvaged_len > 0 {
+    if kept.grep {
+        push_ascii(&mut marker, ", and the first line of each file");
+        if kept.salvaged > 0 {
+            push_ascii(&mut marker, " and ");
+            push_usize(&mut marker, kept.salvaged);
+            push_ascii(&mut marker, " error-like line(s)");
+        }
+        push_ascii(&mut marker, " below, with a count of the rest");
+    } else if kept.diff_headers > 0 || kept.salvaged > 0 {
         push_ascii(&mut marker, ", and ");
-        push_usize(&mut marker, salvaged_len);
-        push_ascii(&mut marker, " error-like line(s) below");
+        if kept.diff_headers > 0 {
+            push_usize(&mut marker, kept.diff_headers);
+            push_ascii(&mut marker, " diff header");
+        }
+        if kept.diff_headers > 0 && kept.salvaged > 0 {
+            push_ascii(&mut marker, " and ");
+        }
+        if kept.salvaged > 0 {
+            push_usize(&mut marker, kept.salvaged);
+            push_ascii(&mut marker, " error-like");
+        }
+        push_ascii(&mut marker, " line(s) below");
     }
     marker.push(u16::from(b'.'));
     push_spill_recovery(&mut marker, spill_path);
@@ -185,32 +240,22 @@ pub fn compress(
     let middle_end = lines.len().saturating_sub(tail_lines);
     let middle = &lines[head_lines..middle_end];
 
-    let mut salvaged: Vec<Vec<u16>> = Vec::new();
-    for &line in middle {
-        if salvaged.len() >= MAX_SALVAGED {
-            break;
+    // A diff or grep shape that keeps too much to shrink the text falls back
+    // to error-like lines alone.
+    [true, false].into_iter().find_map(|structured| {
+        let kept = keep_middle(&lines, head_lines, middle_end, structured);
+        let marker = build_elision_marker(middle.len(), head_lines, tail_lines, &kept, spill_path);
+        let mut parts: Vec<&[u16]> =
+            Vec::with_capacity(head.len() + 1 + kept.lines.len() + tail.len());
+        parts.extend_from_slice(head);
+        parts.push(&marker);
+        for s in &kept.lines {
+            parts.push(s.as_slice());
         }
-        if let Some(cand) = salvage_line(line) {
-            salvaged.push(cand);
-        }
-    }
-
-    let marker = build_elision_marker(
-        middle.len(),
-        head_lines,
-        tail_lines,
-        salvaged.len(),
-        spill_path,
-    );
-    let mut parts: Vec<&[u16]> = Vec::with_capacity(head.len() + 1 + salvaged.len() + tail.len());
-    parts.extend_from_slice(head);
-    parts.push(&marker);
-    for s in &salvaged {
-        parts.push(s.as_slice());
-    }
-    parts.extend_from_slice(tail);
-    let out = join_u16(&parts, 0x000A);
-    (out.len() < text.len()).then_some(out)
+        parts.extend_from_slice(tail);
+        let out = join_u16(&parts, 0x000A);
+        (out.len() < text.len()).then_some(out)
+    })
 }
 
 fn build_bound_marker(output_limit: usize, spill_path: Option<&[u16]>) -> Vec<u16> {
