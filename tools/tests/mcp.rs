@@ -148,6 +148,13 @@ fn the_read_only_tools_measure_files_in_the_root() {
     );
     assert!(text.contains("puritanical: elided"), "{text}");
 
+    // A file the tiers cannot shrink comes back as it is, never larger.
+    let small = "fn main() {\n    println!(\"hi\");\n}\n";
+    std::fs::write(dir.path().join("small.rs"), small).expect("write");
+    let (text, err) = call(dir.path(), "compress", &json!({"path": "small.rs"}));
+    assert!(!err);
+    assert_eq!(text, small);
+
     let (text, err) = call(dir.path(), "audit_findings", &json!({"path": "audit.txt"}));
     assert!(!err);
     assert_eq!(text, "audit.txt: 1 code and 1 prose finding lines.");

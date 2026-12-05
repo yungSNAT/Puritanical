@@ -188,7 +188,7 @@ fn tools() -> Value {
         },
         {
             "name": "compress",
-            "description": "A file's text after the compressor's generic tiers (hook defaults), with its bytes before and after.",
+            "description": "A file's text after the compressor's generic tiers (hook defaults), with its bytes before and after, or the text alone when that would not be smaller.",
             "inputSchema": one_file("The file to compress"),
             "annotations": read_only,
         },
@@ -221,11 +221,13 @@ fn call(root: &Path, params: &Value) -> Result<Value, Fail> {
         "compress" => text_arg(&args, "path").and_then(|p| {
             let text = report::read_text(&read, p)?;
             let out = report::compressed(&text);
-            Ok(format!(
+            let reply = format!(
                 "{p}: {} bytes before, {} bytes after the compressor's generic tiers (hook defaults).\n\n{out}",
                 text.len(),
                 out.len()
-            ))
+            );
+            // Never more to read than the file itself.
+            Ok(if reply.len() < text.len() { reply } else { text })
         }),
         "audit_findings" => text_arg(&args, "path").and_then(|p| {
             let [code, prose] = report::findings(&report::read_text(&read, p)?);
