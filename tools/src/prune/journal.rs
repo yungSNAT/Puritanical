@@ -529,7 +529,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         if done_earlier(&e, rel, &orig, &path) {
             continue;
         }
-        let parts: Vec<&str> = rel.split(['/', '\\']).collect();
+        let parts: Vec<&str> = rel.split(std::path::is_separator).collect();
         // Beneath a link the check made (journalled as made, and removed first
         // below), the file is not there to read: it must be recorded absent. A
         // link that was there before the run is never written through.
