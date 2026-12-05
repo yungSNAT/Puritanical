@@ -100,7 +100,7 @@ fn is_dot_git(part: &str) -> bool {
 pub fn walk(root: &Path, rel: &str) -> Result<(PathBuf, Option<usize>), String> {
     let mut path = root.to_path_buf();
     let (mut link, mut i) = (None, 0);
-    for part in rel.split(['/', '\\']) {
+    for part in rel.split(std::path::is_separator) {
         if part.is_empty() || part == "." || part == ".." || part.contains(':') || is_dot_git(part)
         {
             return Err(format!("{rel}: not a plain path inside the repository"));

@@ -17,6 +17,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Fixed
 
+- On Unix, `puritanical-tools prune undo` restores files whose names contain a backslash. A file with the same name split across directories keeps its own contents.
 - `puritanical-tools prune` no longer stops recording at the first journal write error. A failed write left every later path the check had changed unrecorded, and a failed entry could leave its number in the index for the next one. Prune now tries every path, names each one it could not record in the stop message, and a failed write leaves the index on disk as it was.
 - `puritanical-tools prune`'s journal now has a crash-injection test: a failure at each write step of a run, and `undo` then finds either the earlier index or the complete new one and restores every listed file.
 - On Unix, `puritanical-tools prune` now journals symbolic links, with calls that never follow them. A link a check makes is removed by `undo`, a tracked link the check removes or retargets comes back as the same link, and a tracked file or folder the check replaces with a link has the link removed and the original bytes put back beneath it, with no manual step. A submodule is still named and left as the check left it. Off Unix a link the check made or left is named in the stop message, not journalled: remove it before `prune undo`.

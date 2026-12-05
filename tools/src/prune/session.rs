@@ -298,7 +298,7 @@ fn unjournalled(
             "{path}: a folder where a file or link was: remove it, then run `prune undo`"
         ));
     }
-    let parts: Vec<&str> = path.split(['/', '\\']).collect();
+    let parts: Vec<&str> = path.split(std::path::is_separator).collect();
     let i = link?;
     if i + 1 == parts.len() {
         // The link at `path` itself, which prune journals on Unix only.
@@ -317,7 +317,7 @@ fn unjournalled(
 /// What the check left at `path`: a file's bytes, or a link's target. A link
 /// the check made or left is recorded as a link, and nothing is read beneath one.
 fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
-    let leaf = path.split(['/', '\\']).count() - 1;
+    let leaf = path.split(std::path::is_separator).count() - 1;
     match link {
         None => std::fs::read(full).ok().map(|b| (b, false)),
         Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),

@@ -26,7 +26,7 @@ pub type Saved<'a> = (&'a [u8], bool);
 /// Refuses `rel` when a folder above it is a link now.
 pub(super) fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
     match crate::prune::walk(root, rel)?.1 {
-        Some(i) if i + 1 < rel.split(['/', '\\']).count() => {
+        Some(i) if i + 1 < rel.split(std::path::is_separator).count() => {
             Err(format!("{rel}: passes through a symbolic link"))
         }
         _ => Ok(()),
