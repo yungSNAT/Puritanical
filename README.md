@@ -71,6 +71,7 @@ For dead code already in a Rust repository, `puritanical-tools prune` cuts what 
 Every check below is public and you can run it yourself.
 
 - **Tests and coverage.** `npm test` runs the Node suite. CI holds it to 100% line coverage on Node 22 and fails a pull request whose patch coverage on Codecov is under 100% ([`codecov.yml`](codecov.yml), [test workflow](.github/workflows/test.yml)). The Rust tools crate has its own tests: `cd tools && cargo test`.
+- **The dependency guard.** `node --test tests/test_run.js` runs the opt-in guard ([what it refuses](INSTALL.md)) over a table of commands. Each command that adds or upgrades a package must be refused. A bare `npm install`, a global install, a `--dry-run` and commands such as `npm ci` and `cargo build` must pass, because a wrong refusal costs more than a miss. It also checks that the guard is off by default and that the command still runs if the hook fails.
 - **Generated files match their source.** `npm run check:rules` and `npm run check:readme-art` fail if a generated copy has drifted, and `check:readme-art` also fails if this section names an npm script or file that does not exist.
 - **Releases.** Each prebuilt `puritanical-tools` binary on the [releases page](https://github.com/yungSNAT/Puritanical/releases) has a `SHA256SUMS` entry and a signed provenance attestation: `gh attestation verify <binary> --repo yungSNAT/Puritanical`. [Steps](INSTALL.md)
 - **Scans.** CodeQL, OSV-Scanner, Codacy, SonarQube Cloud and OpenSSF Scorecard results are behind the badges at the top.
