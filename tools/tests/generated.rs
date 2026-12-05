@@ -114,3 +114,50 @@ fn unwritable_targets_report_the_path() {
     assert!(bad(&["rules"]).contains("puritanical.mdc"));
     assert!(bad(&["readme-art"]).contains("line.svg"));
 }
+
+#[test]
+fn the_proof_section_must_name_real_scripts_and_files() {
+    let tmp = inputs();
+    let root = tmp.path();
+    ok(&cmd(root, &[], &["readme-art"]));
+    write(
+        &root.join("package.json"),
+        r#"{"name":"puritanical","scripts":{"test":"x","check:rules":"x"}}"#,
+    );
+    write(&root.join("codecov.yml"), "");
+    write(&root.join("INSTALL.md"), "");
+    let readme = |proof: &str| {
+        write(
+            &root.join("README.md"),
+            &format!(
+                "# T\n\n## Proof\n\n{proof}\n\n## FAQ\n\n`npm run gone` and `gone.yml` are not checked here.\n"
+            ),
+        );
+        cmd(root, &[], &["readme-art", "--check"])
+    };
+
+    let good = readme(
+        "`npm test` and `npm run check:rules`, `codecov.yml`, `SHA256SUMS`, `cd tools && cargo test`, \
+         `gh attest <binary>`, [Steps](INSTALL.md#install) and [site](https://example.com).",
+    );
+    assert_eq!(ok(&good), "README art and Proof section in sync.\n");
+
+    let bad = readme(
+        "`npm run build:nothing`, `.github/workflows/gone.yml`, `docs/` and [Steps](MISSING.md).",
+    );
+    assert_eq!(bad.code, 1);
+    assert_eq!(
+        bad.stderr,
+        "README Proof: no npm script `build:nothing` in package.json\n\
+         README Proof: `.github/workflows/gone.yml` does not exist\n\
+         README Proof: `docs/` does not exist\n\
+         README Proof: link target MISSING.md does not exist\n"
+    );
+
+    // No package.json scripts at all: `npm test` is unbacked.
+    write(&root.join("package.json"), r#"{"name":"puritanical"}"#);
+    assert_eq!(
+        readme("`npm test`").stderr,
+        "README Proof: no npm script `test` in package.json\n"
+    );
+}

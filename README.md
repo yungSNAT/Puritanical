@@ -13,7 +13,7 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yungSNAT/Puritanical/badge)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/Puritanical)<br>
 [![Code licence](https://img.shields.io/github/license/yungSNAT/Puritanical?label=licence&color=66023C&labelColor=000000)](LICENSE) [![GitHub release](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fgithub.com%2FyungSNAT%2FPuritanical%2Freleases.atom&query=concat%28substring%28%27none%20published%27%2C1%2C14%20%2A%20not%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%29%29%2Csubstring-after%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%5B1%5D%2F%2A%5Blocal-name%28%29%3D%27link%27%5D%2F%40href%2C%27%2Freleases%2Ftag%2F%27%29%29&label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/Puritanical/releases) [![Fork parent](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FyungSNAT%2FPuritanical&query=%24.parent.full_name&label=fork%20of&color=66023C&labelColor=000000)](https://github.com/JayPokale/Chisle)
 
-[Install](#install) · [Use](#use) · [The rules](#the-rules) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
+[Install](#install) · [Use](#use) · [The rules](#the-rules) · [Proof](#proof) · [FAQ](#faq) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
 </div>
 
@@ -65,6 +65,31 @@ For dead code already in a Rust repository, `puritanical-tools prune` cuts what 
 5. Write in plain, answer-first Australian English that follows [Laconic](https://github.com/yungSNAT/Laconic)'s prose rules: no preamble or recap, and every fact, caveat and exact literal kept.
 
 [Full rules](skills/puritanical/SKILL.md)
+
+## Proof
+
+Every check below is public and you can run it yourself.
+
+- **Tests and coverage.** `npm test` runs the Node suite. CI holds it to 100% line coverage on Node 22 and fails a pull request whose patch coverage on Codecov is under 100% ([`codecov.yml`](codecov.yml), [test workflow](.github/workflows/test.yml)). The Rust tools crate has its own tests: `cd tools && cargo test`.
+- **Generated files match their source.** `npm run check:rules` and `npm run check:readme-art` fail if a generated copy has drifted, and `check:readme-art` also fails if this section names an npm script or file that does not exist.
+- **Releases.** Each prebuilt `puritanical-tools` binary on the [releases page](https://github.com/yungSNAT/Puritanical/releases) has a `SHA256SUMS` entry and a signed provenance attestation: `gh attestation verify <binary> --repo yungSNAT/Puritanical`. [Steps](INSTALL.md)
+- **Scans.** CodeQL, OSV-Scanner, Codacy, SonarQube Cloud and OpenSSF Scorecard results are behind the badges at the top.
+
+These checks show the code works as written. They do not measure token or cost savings; see [the usage notes](docs/usage.md) for what has and has not been measured.
+
+## FAQ
+
+**How do I remove it?** Run `npx github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
+
+**Will it make the agent write clever one-liners?** No. It prefers the plainest code that meets the request, and deleting code over adding it.
+
+**Does it skip safety work to keep a change small?** No. Input validation, security, accessibility and error handling that prevents data loss stay.
+
+**Can the output compressor drop a line I needed?** It is built not to: error-looking lines are kept, `Read` and `Edit` output stays exact and each tier has a switch. If it does, file an issue. [Details](docs/usage.md#faq)
+
+**Which agents does it support, and what does it need?** 13 agents, listed in [INSTALL.md](INSTALL.md). The installer needs Node.js 18 or later.
+
+**Is it on npm?** Not yet. Install with `npx github:yungSNAT/Puritanical`.
 
 ## Development
 
