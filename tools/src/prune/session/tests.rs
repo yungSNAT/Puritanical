@@ -211,6 +211,25 @@ fn a_path_that_is_not_plain_is_named_and_its_original_kept() {
     );
 }
 
+/// Safety property: a path that is not plain and had no original (the check
+/// made it) is named in the error, and no journal entry is made for it.
+#[test]
+fn a_path_that_is_not_plain_and_was_not_there_before_is_named_not_journalled() {
+    let (d, env, mut journal) = stopped_fixture();
+    let empty = BTreeMap::new();
+    let changed = [("a/./b".to_string(), false)];
+    let err = record_stopped(
+        (d.path(), &env, EMPTY_TREE),
+        &mut journal,
+        (&empty, &empty),
+        false,
+        &changed,
+    )
+    .expect_err("not plain");
+    assert_eq!(err, "a/./b: not a plain path inside the repository");
+    assert!(!d.path().join(journal::DIR).join("orig/0").exists());
+}
+
 /// Safety property: a trial check killed for running past its limit is never
 /// read as 'the check failed without the cut': the run stops with the limit
 /// named and prune's edit is put back.
