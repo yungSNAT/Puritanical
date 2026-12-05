@@ -6,7 +6,7 @@
 use super::check::{self, Counts};
 use super::edit::{self, Range};
 use super::journal::{self, Journal};
-use super::{ChangedPaths, Cut, Opts, git, git_bytes, io, safe_path, status, walk};
+use super::{ChangedPaths, Cut, Opts, changed_names, git, git_bytes, io, safe_path, status, walk};
 use crate::Out;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -142,16 +142,11 @@ impl Session<'_> {
                 .orig
                 .iter()
                 .any(|(p, t)| !self.journal.keeps(p, t.as_bytes(), self.disk[p].as_bytes()));
-        if changed.is_empty() && non_utf8.is_empty() && !lost {
+        let names = changed_names(&changed, &non_utf8, lost);
+        if names.is_empty() {
             return Ok(());
         }
-        let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
-        names.extend(non_utf8.iter().map(String::as_str));
-        names.extend(lost.then_some(journal::DIR));
-        let why = format!(
-            "{who} changed files itself, so the run stopped: {}",
-            names.join(", ")
-        );
+        let why = format!("{who} changed files itself, so the run stopped: {names}");
         Err(with_record_err(why, self.stop(lost, &changed)))
     }
 
@@ -412,16 +407,11 @@ fn baseline_dirty(
         .map(|p| (p, false))
         .collect();
     let lost = !journal.intact();
-    let mut names: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
-    names.extend(non_utf8.iter().map(String::as_str));
-    names.extend(lost.then_some(journal::DIR));
+    let names = changed_names(&changed, &non_utf8, lost);
     if names.is_empty() {
         return Ok(None);
     }
-    let msg = format!(
-        "after the baseline check, the working tree is not clean: {}",
-        names.join(", ")
-    );
+    let msg = format!("after the baseline check, the working tree is not clean: {names}");
     if changed.is_empty() {
         return Ok(Some((msg, false)));
     }

@@ -7,13 +7,24 @@ use super::{
 };
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
+use std::process::Command;
+
+/// Git's index can contain byte names even on filesystems that cannot materialise them.
+fn stage_raw(name: &str) -> String {
+    format!(
+        r#"blob=$(printf raw | git hash-object -w --stdin) && printf '100644 %s\t{name}\0' "$blob" | git update-index -z --index-info"#
+    )
+}
 
 #[test]
 fn baseline_and_preflight_name_the_raw_file_without_losing_other_changes() {
     let fixture = repo_d();
     let dir = fixture.path();
-    let alias = r#"alias.chk=!printf new > plain.txt; printf raw > "new-$(printf '\376')"; echo 'test result: ok. 1 passed;'"#;
-    let run = prune(dir, &["--apply", "--", "git", "-c", alias, "chk"]);
+    let alias = format!(
+        "alias.chk=!printf new > plain.txt; {}; echo 'test result: ok. 1 passed;'",
+        stage_raw(r"new-\376")
+    );
+    let run = prune(dir, &["--apply", "--", "git", "-c", &alias, "chk"]);
     assert_ne!(run.code, 0);
     assert!(run.stderr.contains(r#"b"new-\xfe""#), "{}", run.stderr);
     assert!(run.stderr.contains("puts back the recorded files"));
@@ -36,10 +47,16 @@ fn a_check_names_raw_paths_separately_and_undo_restores_the_recorded_files() {
     write(&dir.join(lookalike), "separate\n");
     commit(dir);
 
-    let run = once_cut(
-        dir,
-        r#"printf changed > notes.txt; printf raw > "report-$(printf '\377')""#,
-    );
+    let name = OsStr::from_bytes(b"report-\xff");
+    let probe = tempfile::tempdir_in(dir).unwrap();
+    let on_disk = fs::write(probe.path().join(name), b"raw").is_ok();
+    drop(probe);
+    let raw = if on_disk {
+        r#"printf raw > "report-$(printf '\377')""#.to_owned()
+    } else {
+        stage_raw(r"report-\377")
+    };
+    let run = once_cut(dir, &format!("printf changed > notes.txt; {raw}"));
     assert_ne!(run.code, 0);
     assert!(run.stderr.contains(r#"b"report-\xff""#), "{}", run.stderr);
     assert!(run.stderr.contains("non-UTF-8"));
@@ -47,10 +64,22 @@ fn a_check_names_raw_paths_separately_and_undo_restores_the_recorded_files() {
     assert_eq!(undone.code, 0, "{}", undone.stderr);
     assert_eq!(read(dir, normal), "before\n");
     assert_eq!(read(dir, lookalike), "separate\n");
-    assert_eq!(
-        fs::read(dir.join(OsStr::from_bytes(b"report-\xff"))).unwrap(),
-        b"raw"
-    );
+    if on_disk {
+        assert_eq!(fs::read(dir.join(name)).unwrap(), b"raw");
+    } else {
+        let index = Command::new("git")
+            .current_dir(dir)
+            .args(["ls-files", "-z"])
+            .output()
+            .unwrap();
+        assert!(index.status.success());
+        assert!(
+            index
+                .stdout
+                .split(|&b| b == 0)
+                .any(|p| p == name.as_bytes())
+        );
+    }
 }
 
 #[test]

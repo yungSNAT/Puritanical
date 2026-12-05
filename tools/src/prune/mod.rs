@@ -240,6 +240,16 @@ impl ChangedPaths {
     }
 }
 
+fn changed_names(changed: &[(String, bool)], non_utf8: &[String], lost: bool) -> String {
+    changed
+        .iter()
+        .map(|(path, _)| path.as_str())
+        .chain(non_utf8.iter().map(String::as_str))
+        .chain(lost.then_some(journal::DIR))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Both paths of a rename or copy, including names the UTF-8 journal cannot record.
 fn status(root: &Path, env: &HashMap<String, String>) -> Result<ChangedPaths, String> {
     let out = git_bytes(
