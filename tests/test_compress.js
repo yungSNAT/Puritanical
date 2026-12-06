@@ -47,7 +47,7 @@ test('compress never returns a cut as long as its input', () => {
   for (const text of inputs) {
     for (const maxChars of [20, 200]) {
       for (const headLines of [0, 3]) {
-        for (const spill of [null, '/tmp/s.txt']) {
+        for (const spill of [null, 's.txt']) {
           const out = compress(text, { maxChars, headLines, tailLines: 1 }, spill);
           assert.ok(out === null || out.length < text.length, `${text.slice(0, 20)} ${maxChars} ${headLines}`);
         }
