@@ -161,13 +161,24 @@ function uninstallCopilotCli(ctx) {
 // hook running the runner copy under root, its path single-quoted for the
 // hook's shell.
 function antigravityHook(root) {
+  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node ${quotedRunner(root)} --antigravity`, timeout: 10 }] }] };
+}
+
+function quotedRunner(root) {
   const runner = path.join(root, NAME + '-hooks', 'puritanical-run.js'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node '${runner.replace(/'/g, `'\\''`)}' --antigravity`, timeout: 10 }] }] };
+  return `'${runner.replace(/'/g, `'\\''`)}'`;
+}
+
+// A group is ours, whatever its shape, when one of its strings runs the runner
+// copy under root, so a later installer still updates or removes it.
+function ourAntigravityGroup(group, root) {
+  const strings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+  return strings(group).some(s => s.includes(quotedRunner(root)));
 }
 
 // That group (the file goes once nothing else is in it), the runner copy and
 // its state. The user's other hook groups stay as they are. A group of that
-// name it did not write, or a hooks.json it cannot read, leaves everything,
+// name that does not run the runner copy, or a hooks.json it cannot read, leaves everything,
 // since a hook there may still call the runner copy.
 function uninstallAntigravity(ctx) {
   const root = ENV.antigravityDir();
@@ -181,7 +192,7 @@ function uninstallAntigravity(ctx) {
     return 0;
   }
   const { [NAME]: group, ...others } = cfg;
-  if (group !== undefined && JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
+  if (group !== undefined && !ourAntigravityGroup(group, root)) {
     ctx.note('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes');
     return 0;
   }
@@ -243,4 +254,4 @@ function piSources(output) {
     .map(source => source.replace(/@[^/@]+$/, ''));
 }
 
-module.exports = { uninstall, piSources, antigravityHook };
+module.exports = { uninstall, piSources, antigravityHook, ourAntigravityGroup };

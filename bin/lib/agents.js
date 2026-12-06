@@ -9,7 +9,7 @@
 const path = require('path');
 const ENV = require('./env');
 const FENCE = require('./fence');
-const { piSources, antigravityHook } = require('./uninstall');
+const { piSources, antigravityHook, ourAntigravityGroup } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
 const OLD_RULES = require('./old-rules');
@@ -289,8 +289,9 @@ function writeProjectRule(ctx, prov) {
 // its own group name, so the user's other groups are never rewritten, and runs
 // a copy of the runner beside that file by absolute path (antigravityHook in
 // uninstall.js). Not on Windows, where Claude Code's Bash pre-hook is skipped
-// too: the rewrite quotes for POSIX shells. A group of that name the installer
-// did not write is left alone, and uninstall leaves it too.
+// too: the rewrite quotes for POSIX shells. A group of that name that does not
+// run the runner copy is left alone, and uninstall leaves it too; one that does
+// is brought up to date.
 function installAntigravity(ctx, prov) {
   const { note, warn, opts, results } = ctx;
   writeProjectRule(ctx, prov);
@@ -304,12 +305,12 @@ function installAntigravity(ctx, prov) {
       const cfg = FENCE.exists(file) ? JSON.parse(FENCE.readText(file)) : {};
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error(file + ' does not hold a JSON object');
       const { [NAME]: group, ...others } = cfg;
-      if (group !== undefined && JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
+      if (group !== undefined && !ourAntigravityGroup(group, root)) {
         warn('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes; rename or remove it, then rerun to add the hook');
       } else {
         copyCompressor(hooksDir);
         FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', 'puritanical-run.js'), path.join(hooksDir, 'puritanical-run.js'));
-        if (group === undefined) {
+        if (JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
           FENCE.writeText(file, JSON.stringify({ ...others, [NAME]: antigravityHook(root) }, null, 2) + '\n');
           process.stdout.write('  installed: PreToolUse hook in ' + file + '\n');
         }

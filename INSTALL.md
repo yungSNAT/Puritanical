@@ -19,7 +19,7 @@ Detects supported agents and installs Puritanical for each:
 | Copilot CLI | fenced ruleset in `~/.copilot/copilot-instructions.md` + `postToolUse` compression hook | global |
 | OpenCode | fenced ruleset + skills + compression plugin under the configured OpenCode root | global |
 | Hermes Agent | skills in `~/.hermes/skills` (Agent Skills standard, `/puritanical` commands) | global |
-| Antigravity | rule file in current project + `PreToolUse` command hook in `~/.gemini/config/hooks.json` (rewrites commands in CLI sessions only; not on Windows) | project rule, global hook |
+| Antigravity | rule file in current project + `PreToolUse` command hook in `~/.gemini/config/hooks.json` (rewrites commands only in CLI sessions with `PURITANICAL_COMPRESS_WRAP=1`; not on Windows) | project rule, global hook |
 | Cursor / Windsurf / Cline / Kiro / Copilot | rule file in current project | project |
 
 ```bash
@@ -321,22 +321,33 @@ installer adds it to `~/.gemini/config/hooks.json` under its own `puritanical` g
 any hooks you already have, and copies the wrapper to `~/.gemini/config/puritanical-hooks/`;
 `--uninstall --only antigravity` removes both and leaves your other groups as they were
 (it rewrites the file with 2-space indentation). Install and uninstall leave alone a
-`puritanical` group the installer did not write, and uninstall removes nothing while
+`puritanical` group that does not run the copied wrapper, and uninstall removes nothing while
 `hooks.json` cannot be read. The hook command runs `node`, so `node` must be on the PATH
 Antigravity gives its hooks; an app started from the desktop may not see a version manager's `node`.
 
-The hook rewrites commands only in Antigravity CLI sessions, which it recognises by the
-payload's `transcriptPath` under `~/.gemini/antigravity-cli/`. The Antigravity app and IDE
-load the same `hooks.json` but keep their permission rules where the hook cannot read them,
-and a rewritten command might no longer match one of those rules, so in their sessions the
-hook always answers a plain `allow` and changes nothing, with or without
-`PURITANICAL_COMPRESS_WRAP=1`: they get the rule file only. In a CLI session the hook wraps
-only when `toolPermission` is `always-proceed` in `~/.gemini/antigravity-cli/settings.json`
-or `PURITANICAL_COMPRESS_WRAP=1` is set (expect prompts for the wrapped command unless you
-allow it). It never touches a command segment holding any word of a deny or ask
-`command(...)` or `unsandboxed(...)` rule there, wraps nothing when a rule uses `*` or
-`regex:` or when it cannot read the settings file or a rule, leaves daemon commands alone,
-and answers `allow`, which leaves the decision to Antigravity's own permission policy.
+The rewrite is opt-in: without `PURITANICAL_COMPRESS_WRAP=1` in the environment Antigravity
+gives its hooks, the installed hook answers a plain `allow` for every command and changes
+nothing, whatever `toolPermission` says. Before you set it, know what the hook can and cannot
+see. It reads deny and ask rules from one file, `~/.gemini/antigravity-cli/settings.json`:
+the Global scope of `/permissions`. It does not see rules in the Project or Shared scopes,
+which have no documented file, or the remote settings a remote agent session uses.
+Antigravity may check a deny or ask rule against the rewritten command line, which starts
+with the path to `node`, so a rule the hook cannot read may no longer match a wrapped
+command. If you rely on deny or ask rules outside that file, do not set the variable.
+
+With the variable set, the hook rewrites commands only in Antigravity CLI sessions, which it
+recognises by the payload's `transcriptPath` under `~/.gemini/antigravity-cli/`. The
+Antigravity app and IDE load the same `hooks.json` but keep their permission rules where the
+hook cannot read them, so in their sessions the hook always answers a plain `allow` and
+changes nothing: they get the rule file only. No documented field of the hook payload marks
+a remote agent session, so the hook cannot tell one apart from a local CLI session. Expect prompts for
+the wrapped command unless you allow it. The hook never touches a command segment holding
+any word of a deny or ask `command(...)` or `unsandboxed(...)` rule in that file, and while
+such a rule exists it also leaves a segment whose program or leading assignment holds a
+quote or a backslash. It wraps nothing when a rule uses `*` or `regex:`, when it cannot read
+the settings file, or when a rule is not one of the documented `action(target)` forms
+(`Command(npm)` or ` command(npm)`, say). It leaves daemon commands alone and answers
+`allow`, which leaves the decision to Antigravity's own permission policy.
 Antigravity prepends a notice naming the changed `CommandLine` to each wrapped command's
 result, and a later `PreToolUse` hook or a `PostToolUse` hook may see the wrapped command
 line. Not on Windows: the installer adds no hook there.

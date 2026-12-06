@@ -104,8 +104,11 @@ function rewriteCommand(cmd, prefix, guarded = new Set()) {
   for (const [a, b] of segs) {
     const text = cmd.slice(a, b);
     const at = envAssignEnd(text, text.length - text.trimStart().length);
-    // Leading assignments count for the guard too: a rule may name one.
-    if (SKIP_FIRST.has(text.slice(at).split(/\s+/)[0]) || text.split(/\s+/).some(w => guarded.has(w)) || !wrappable(text)) continue;
+    const program = text.slice(at).split(/\s+/)[0];
+    // Leading assignments count for the guard too: a rule may name one. While a
+    // rule guards anything, a quoted or escaped program word or assignment is
+    // left alone: the shell reads it as a word the rule may name.
+    if (SKIP_FIRST.has(program) || text.split(/\s+/).some(w => guarded.has(w)) || (guarded.size && /["'\\]/.test(text.slice(0, at) + program)) || !wrappable(text)) continue;
     out += cmd.slice(Math.max(last, 0), a + at) + prefix;
     last = a + at;
   }
@@ -223,17 +226,18 @@ function hook(input) {
 // `unsandboxed(prefix)` (https://antigravity.google/docs/permissions). Every
 // word counts, so `command(FOO=1 npm install)` still guards npm. A wildcard or
 // regex rule could name any program, and so could a rule or list it cannot
-// read, so each of those guards them all.
+// read, so each of those guards them all. Rules for the other documented
+// actions guard nothing; any other rule, `Command(npm)` included, guards all.
 function antigravityGuarded(perms) {
   if (perms === undefined) return new Set();
   if (!perms || typeof perms !== 'object' || Array.isArray(perms)) return new Set(['*']);
   const out = new Set();
   for (const list of [perms.deny, perms.ask]) {
     for (const rule of list === undefined ? [] : [].concat(Array.isArray(list) ? list : null)) {
-      if (typeof rule !== 'string') { out.add('*'); continue; }
-      const m = rule.match(/^(?:command|unsandboxed)\((.*)\)$/);
-      if (!m) continue;
-      const target = m[1].trim();
+      const m = typeof rule === 'string' && rule.match(/^(command|unsandboxed|read_file|write_file|read_url|execute_url|download_url|mcp)\((.*)\)$/);
+      if (!m) { out.add('*'); continue; }
+      if (m[1] !== 'command' && m[1] !== 'unsandboxed') continue;
+      const target = m[2].trim();
       for (const word of !target || target.includes('*') || target.startsWith('regex:') ? ['*'] : target.split(/\s+/)) out.add(word);
     }
   }
@@ -247,7 +251,7 @@ function antigravityGuarded(perms) {
 // be read as a JSON object. POSIX paths: the hook does nothing on Windows.
 function cliSettings(payload) {
   const cli = path.join(os.homedir(), '.gemini', 'antigravity-cli');
-  const transcript = typeof payload.transcriptPath === 'string' ? payload.transcriptPath.replace(/^~(?=\/)/, os.homedir()) : '';
+  const transcript = typeof payload.transcriptPath === 'string' ? payload.transcriptPath.replace(/^~(?=\/)/, () => os.homedir()) : '';
   const m = transcript.startsWith(cli + '/') && transcript.slice(cli.length).match(/^\/brain\/([\w-]+)\/\.system_generated\/logs\/transcript\.jsonl$/);
   if (!m || m[1] !== payload.conversationId) return null;
   let settings;
@@ -261,19 +265,20 @@ function cliSettings(payload) {
 // (https://antigravity.google/docs/hooks). Only an Antigravity CLI session is
 // rewritten, known by its transcript under ~/.gemini/antigravity-cli: the App
 // and the IDE keep their permission rules where this hook cannot read them.
-// The CLI keeps toolPermission and its rules in
-// ~/.gemini/antigravity-cli/settings.json: wrap only under always-proceed
-// (PURITANICAL_COMPRESS_WRAP=1 opts in for every setting, =0 turns it off),
-// never a program a deny or ask rule names, nothing when the file is there but
+// Opt-in only (PURITANICAL_COMPRESS_WRAP=1): the hook reads the Global-scope
+// rules in ~/.gemini/antigravity-cli/settings.json, but not the Project and
+// Shared scopes or a remote agent's rules, which have no documented file, and
+// a rule there might not match the rewritten command. It never wraps a program
+// a deny or ask rule it can read names, nothing when the file is there but
 // unreadable, and never a daemon, whose output the runner would hold until it exits.
 function antigravityRewrite(payload) {
   const env = process.env;
   const { getDefaultMode } = require('./puritanical-config');
   const call = (payload && payload.toolCall) || {};
-  if (process.platform === 'win32' || call.name !== 'run_command' || !call.args || call.args.IsDaemon || env.PURITANICAL_COMPRESS === '0' ||
-      env.PURITANICAL_COMPRESS_FILTERS === '0' || env.PURITANICAL_COMPRESS_WRAP === '0' || getDefaultMode() === 'off') return null;
+  if (process.platform === 'win32' || env.PURITANICAL_COMPRESS_WRAP !== '1' || call.name !== 'run_command' || !call.args || call.args.IsDaemon ||
+      env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' || getDefaultMode() === 'off') return null;
   const settings = cliSettings(payload);
-  if (!settings || (settings.toolPermission !== 'always-proceed' && env.PURITANICAL_COMPRESS_WRAP !== '1')) return null;
+  if (!settings) return null;
   const prefix = `${quote(process.execPath)} ${quote(__filename)} --state-dir ${quote(path.join(os.homedir(), '.gemini', 'config'))} -- `;
   return rewriteCommand(call.args.CommandLine, prefix, antigravityGuarded(settings.permissions));
 }
