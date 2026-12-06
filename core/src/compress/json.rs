@@ -365,9 +365,7 @@ pub fn minify_json(text: &[u16]) -> Option<Vec<u16>> {
             out.push(c);
             if c == 0x005C {
                 i += 1;
-                if let Some(&next) = s.get(i) {
-                    out.push(next);
-                }
+                out.extend(s.get(i));
             } else if c == 0x0022 {
                 in_str = false;
             }
