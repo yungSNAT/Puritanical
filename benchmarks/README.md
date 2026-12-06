@@ -62,7 +62,7 @@ RAW_DIR=benchmarks/quality/raw-nov cargo run --quiet --locked --manifest-path to
 
 ## 3. Agentic (real repos, hidden tests)
 
-Seven fixture repos with planted traps, driven by the real agent with real
+Nine fixture repos with planted traps (7 scored; the 2 newest are unscored), driven by the real agent with real
 tools; the test arrives only after the run. Arms: `vanilla`, `chisle`,
 `chisle-hook`, `chisle-trim`, `ponytail`. Details:
 [agentic/README.md](agentic/README.md).
