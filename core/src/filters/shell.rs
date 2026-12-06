@@ -192,7 +192,9 @@ pub(crate) fn strip_runners(segment: &[u16]) -> Vec<u16> {
     }
 }
 
-/// Splits stripped command on `&&`, `||`, `;`, `\n`.
+/// Splits stripped command on `&&`, `||`, `;`, `\n` and a lone `&`, which
+/// runs the command before it in the background. `&` in a redirection such
+/// as `2>&1` or `&>` does not split.
 pub(crate) fn split_segments(s: &[u16]) -> Vec<&[u16]> {
     let mut segs = Vec::new();
     let mut start = 0usize;
@@ -204,7 +206,11 @@ pub(crate) fn split_segments(s: &[u16]) -> Vec<&[u16]> {
             segs.push(&s[start..i]);
             i += 2;
             start = i;
-        } else if matches!(s[i], 0x003B | 0x000A) {
+        } else if matches!(s[i], 0x003B | 0x000A)
+            || (s[i] == u16::from(b'&')
+                && s.get(i + 1) != Some(&u16::from(b'>'))
+                && !(i > 0 && matches!(s[i - 1], 0x003C | 0x003E)))
+        {
             segs.push(&s[start..i]);
             i += 1;
             start = i;
@@ -304,6 +310,11 @@ mod tests {
         assert_eq!(
             strings(&split_segments(&input)),
             ["cd app", " npm test", "npm run lint ", " echo failed"]
+        );
+        let input = u16_from_str("npm test 2>&1 & git status &> log <&3 &");
+        assert_eq!(
+            strings(&split_segments(&input)),
+            ["npm test 2>&1 ", " git status &> log <&3 ", ""]
         );
     }
 }

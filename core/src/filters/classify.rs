@@ -2,7 +2,7 @@
 
 //! Shell command classification, ordered `KIND_RULES` matching and `wrappable`.
 
-use super::shell::{split_segments, split_ws, strip_quotes, strip_runners};
+use super::shell::{env_assign_end, split_segments, split_ws, strip_quotes, strip_runners};
 use super::{is_ascii_alpha, is_ascii_digit};
 use crate::utf16::{
     contains_ascii_word, eq_ascii, eq_ascii_ci, is_js_whitespace, is_js_word, push_ascii,
@@ -45,10 +45,6 @@ impl Classified {
     pub fn sub_in(&self, names: &[&[u8]]) -> bool {
         names.iter().any(|&n| eq_ascii(&self.sub, n))
     }
-}
-
-pub(crate) fn cmd_has_flag(segs: &[Classified], flag: &[u8]) -> bool {
-    segs.iter().any(|c| c.has_flag(flag))
 }
 
 fn extract_prog(words: &[&[u16]]) -> Vec<u16> {
@@ -265,6 +261,15 @@ fn push_kind(c: &mut Classified, bit: u16, name: &'static str) {
     c.ordered_kinds.push(name);
 }
 
+fn is_plain_revision(w: &[u16]) -> bool {
+    !w.iter()
+        .any(|&u| matches!(u, 0x0022 | 0x0024 | 0x0027 | 0x003A | 0x0060))
+        && !w.windows(2).any(|p| p == [0x005E, 0x007B])
+        && !(w.len() >= 4
+            && w.iter()
+                .all(|&u| u8::try_from(u).is_ok_and(|b| b.is_ascii_hexdigit())))
+}
+
 fn compute_git_kinds(c: &mut Classified) {
     if !c.prog_eq(b"git") {
         return;
@@ -275,6 +280,17 @@ fn compute_git_kinds(c: &mut Classified) {
         && !c.has_flag(b"--porcelain")
     {
         push_kind(c, KIND_GIT_STATUS, "git-status");
+    }
+    // `git show` prints a commit only for plain revisions: `REV:PATH` names a
+    // file, `REV^{tree}` a tree, a hash may name a blob, and a quote, variable
+    // or substitution may hide any of them.
+    if c.sub_in(&[b"show"])
+        && split_ws(&c.text)
+            .iter()
+            .skip_while(|w| !eq_ascii(w, b"show"))
+            .any(|w| w[0] != u16::from(b'-') && !is_plain_revision(w))
+    {
+        return;
     }
     if c.sub_in(&[b"push", b"pull", b"fetch", b"clone"]) {
         push_kind(c, KIND_PROGRESS, "progress");
@@ -310,46 +326,100 @@ fn compute_kinds(c: &mut Classified) {
     }
 }
 
-#[must_use]
-pub fn kinds_for(command: &[u16]) -> u16 {
-    if trim(command).is_empty() {
-        return 0;
+/// A segment that prints nothing when it succeeds: `true`, `:`, `cd` other
+/// than `cd -`, `export NAME`, or assignments alone. A pipe means another
+/// command prints.
+fn is_silent(seg: &[u16]) -> bool {
+    if seg.contains(&u16::from(b'|')) {
+        return false;
     }
-    let stripped = strip_quotes(command);
-    let mut kinds = 0u16;
-    for seg in split_segments(&stripped) {
-        let t = trim(seg);
-        if !t.is_empty()
-            && let Some(c) = classify(t)
-        {
-            kinds |= c.kinds;
+    let words = split_ws(seg);
+    match words.as_slice() {
+        [w] if eq_ascii(w, b"true") || eq_ascii(w, b":") => true,
+        [cd, rest @ ..] if eq_ascii(cd, b"cd") => !rest.iter().any(|w| eq_ascii(w, b"-")),
+        [export, names @ ..] if eq_ascii(export, b"export") => {
+            !names.is_empty()
+                && names
+                    .iter()
+                    .all(|w| is_ascii_alpha(w[0]) || w[0] == u16::from(b'_'))
+        }
+        _ => {
+            let mut s = seg.to_vec();
+            s.push(u16::from(b' '));
+            env_assign_end(&s, 0) == s.len()
         }
     }
-    kinds
+}
+
+/// Blanks each backslash-newline, which continues a line, so it does not
+/// split a segment. An even run of backslashes escapes itself instead, and a
+/// line with a `#`, which may open a comment, is never continued.
+fn join_continued_lines(s: &mut [u16]) {
+    let mut from = 0;
+    while let Some(p) = s[from..].iter().position(|&u| u == 0x000A) {
+        let lf = from + p;
+        let end = lf - usize::from(lf > 0 && s[lf - 1] == 0x000D);
+        let slashes = s[..end].iter().rev().take_while(|&&u| u == 0x005C).count();
+        if !slashes.is_multiple_of(2) && !s[from..end].contains(&u16::from(b'#')) {
+            s[end - 1..=lf].fill(u16::from(b' '));
+        }
+        from = lf + 1;
+    }
+}
+
+/// Whether the text after a `#`, which may open a comment, holds a quote:
+/// the shell pairs no quote there, so a pair `strip_quotes` made may hide a
+/// command.
+fn has_quote_after_hash(stripped: &[u16]) -> bool {
+    stripped.split(|&u| u == 0x000A).any(|line| {
+        line.iter()
+            .position(|&u| u == u16::from(b'#'))
+            .is_some_and(|h| line[h..].iter().any(|&u| matches!(u, 0x0022 | 0x0027)))
+    })
+}
+
+/// The one command in `command` that prints, classified, or `None` when
+/// another prints too: the filters run over the whole call's output, and
+/// those that read across lines would treat 2 outputs as one. A command
+/// substitution can print from any segment, and a quoted `-` can be `cd -`,
+/// so with either no segment counts as silent. A backslash before a quote
+/// outside quotes escapes it, so the quotes `strip_quotes` paired may hide a
+/// command.
+pub(crate) fn classified_command(command: &[u16]) -> Option<Classified> {
+    let silent_ok = !(command.contains(&0x0060)
+        || command.windows(2).any(|w| w == [0x0024, 0x0028])
+        || command
+            .windows(3)
+            .any(|w| matches!(w, [0x0022, 0x002D, 0x0022] | [0x0027, 0x002D, 0x0027])));
+    let mut stripped = strip_quotes(command);
+    if has_quote_after_hash(&stripped)
+        || stripped
+            .windows(2)
+            .any(|w| w[0] == 0x005C && matches!(w[1], 0x0022 | 0x0027))
+    {
+        return None;
+    }
+    join_continued_lines(&mut stripped);
+    let mut printing = split_segments(&stripped)
+        .into_iter()
+        .map(trim)
+        .filter(|t| !t.is_empty() && !(silent_ok && is_silent(t)));
+    let first = printing.next()?;
+    if printing.next().is_some() {
+        return None;
+    }
+    classify(first)
+}
+
+#[must_use]
+pub fn kinds_for(command: &[u16]) -> u16 {
+    classified_command(command).map_or(0, |c| c.kinds)
 }
 
 #[must_use]
 pub fn kinds_for_csv(command: &[u16]) -> Option<Vec<u16>> {
-    if trim(command).is_empty() {
-        return None;
-    }
-    let stripped = strip_quotes(command);
-    let mut names: Vec<&'static str> = Vec::new();
-    for seg in split_segments(&stripped) {
-        let t = trim(seg);
-        if !t.is_empty()
-            && let Some(c) = classify(t)
-        {
-            for name in c.ordered_kinds {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
-            }
-        }
-    }
-    if names.is_empty() {
-        return None;
-    }
+    let c = classified_command(command)?;
+    let names = &c.ordered_kinds;
     let mut out = Vec::new();
     for (i, name) in names.iter().enumerate() {
         if i > 0 {
@@ -384,138 +454,4 @@ pub fn wrappable(segment: &[u16]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        KIND_GIT_BRANCH, KIND_GIT_DIFF, KIND_GIT_LOG, KIND_GIT_STATUS, KIND_GREP, KIND_PROGRESS,
-        KIND_TEST, KIND_WC, kinds_for, kinds_for_csv, wrappable,
-    };
-    use crate::utf16::{str_from_u16_lossy, u16_from_str};
-
-    #[test]
-    fn r_commands_map_to_their_filter_kinds() {
-        let log = KIND_GIT_LOG | KIND_GIT_DIFF;
-        let cases: &[(&str, u16)] = &[
-            // Program paths, Windows suffixes and git's `-C`/`-c` options.
-            ("/usr/bin/git status", KIND_GIT_STATUS),
-            ("C:\\Tools\\Git\\cmd\\git.exe log -3", log),
-            ("npm.cmd ci", KIND_PROGRESS),
-            ("git -C services/api status", KIND_GIT_STATUS),
-            ("git -c core.pager=cat branch", KIND_GIT_BRANCH),
-            // Flags that opt out of a compactor.
-            ("git status --porcelain=v2", 0),
-            ("git status -s", 0),
-            ("git branch --verbose", 0),
-            ("git branch -a", KIND_GIT_BRANCH),
-            ("git diff --stat", KIND_GIT_DIFF),
-            ("git show --stat HEAD~1", log),
-            ("git log --oneline -10", KIND_GIT_DIFF),
-            ("git log --format=%h%x09%s", KIND_GIT_DIFF),
-            ("git log --graph --all", KIND_GIT_DIFF),
-            // Pipes: only `head` and `tail` keep a command filterable.
-            ("git log -5 | head -n 40", log),
-            ("git log | grep fixup", 0),
-            ("cargo test 2>&1 | tail -n 20", KIND_TEST | KIND_PROGRESS),
-            ("rtk git status", 0),
-        ];
-        for &(cmd, kinds) in cases {
-            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
-        }
-    }
-
-    #[test]
-    fn r_runner_installer_and_search_commands_map_to_their_filter_kinds() {
-        let cases: &[(&str, u16)] = &[
-            // Test runners.
-            ("node --test tests/", KIND_TEST),
-            ("node scripts/build.js", 0),
-            ("pytest -x tests/", KIND_TEST),
-            ("npx vitest run", KIND_TEST),
-            ("npm run test", KIND_TEST),
-            ("npm run-script test:unit", KIND_TEST),
-            ("pnpm run  test", KIND_TEST),
-            ("npm run build", 0),
-            ("npm run", 0),
-            ("pnpm t", KIND_TEST),
-            ("yarn test", KIND_TEST),
-            ("make check", KIND_TEST),
-            ("make test-unit", KIND_TEST),
-            ("make build", 0),
-            ("deno test", KIND_TEST),
-            ("go test ./...", KIND_TEST | KIND_PROGRESS),
-            ("uv run pytest -q", KIND_TEST),
-            // Installers and builds that print progress.
-            ("go vet ./...", KIND_PROGRESS),
-            ("npm ci", KIND_PROGRESS),
-            ("yarn add left-pad", KIND_PROGRESS),
-            ("pip3.12 install requests", KIND_PROGRESS),
-            ("python -m pip install requests", KIND_PROGRESS),
-            ("pipx install black", 0),
-            ("pip3.x install black", 0),
-            ("uv pip sync requirements.txt", KIND_PROGRESS),
-            ("poetry install", KIND_PROGRESS),
-            ("docker build -t widget .", KIND_PROGRESS),
-            ("docker run widget", 0),
-            ("composer install", KIND_PROGRESS),
-            ("bundle install", KIND_PROGRESS),
-        ];
-        for &(cmd, kinds) in cases {
-            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
-        }
-    }
-
-    #[test]
-    fn r_search_and_count_commands_map_to_their_filter_kinds() {
-        let cases: &[(&str, u16)] = &[
-            // Searches and counts.
-            ("grep -rn TODO src", KIND_GREP),
-            ("grep --line-number --recursive TODO src", KIND_GREP),
-            ("grep -nH TODO notes.md", KIND_GREP),
-            ("egrep -n TODO notes.md", 0),
-            ("grep TODO notes.md", 0),
-            ("rg TODO", KIND_GREP),
-            ("wc -l src/main.rs src/lib.rs", KIND_WC),
-            // Segments that do not classify are skipped.
-            ("cd services/api && npm test", KIND_TEST),
-            ("npm test &&", KIND_TEST),
-            ("   ", 0),
-        ];
-        for &(cmd, kinds) in cases {
-            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
-        }
-    }
-
-    #[test]
-    fn r_kind_names_list_each_kind_once_in_first_seen_order() {
-        let csv = |cmd: &str| kinds_for_csv(&u16_from_str(cmd)).map(|v| str_from_u16_lossy(&v));
-        assert_eq!(csv("  "), None);
-        assert_eq!(csv("echo hello"), None);
-        assert_eq!(
-            csv("cd services/api && cargo build && cargo test").as_deref(),
-            Some("progress,test")
-        );
-        assert_eq!(csv("git show HEAD").as_deref(), Some("git-log,git-diff"));
-        assert_eq!(
-            csv("go test ./... | tail -n 30").as_deref(),
-            Some("test,progress")
-        );
-    }
-
-    #[test]
-    fn r_only_tests_and_plain_installs_are_wrappable() {
-        let cases: &[(&str, bool)] = &[
-            ("echo hello", false),
-            ("ls -la | grep notes", false),
-            ("jest --watch", false),
-            ("vitest --watchAll=false", true),
-            ("uv run pytest -q", true),
-            ("npm install", true),
-            ("docker build -t widget .", false),
-            ("docker-compose pull", false),
-            ("cargo run --release", false),
-            ("grep -rn TODO src", false),
-        ];
-        for &(cmd, expected) in cases {
-            assert_eq!(wrappable(&u16_from_str(cmd)), expected, "command: {cmd:?}");
-        }
-    }
-}
+mod tests;

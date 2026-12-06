@@ -300,10 +300,18 @@ also reformat: long `git status` becomes the short `XY path` form, default `git 
 `git show` get one header line per commit, `git diff` headers shrink to a path line,
 `git branch -a` folds remotes onto one line, and `ls -l`, `wc` and `grep -rn` lose
 padding and repeated paths. Failures, errors and summaries are never dropped. With more
-than one commit, `git log` keeps 3 body lines per commit and counts the rest
-(`git show <hash>` has it all; `--stat` file lists are never cut); `ls -l` drops dates unless sorted by
+than one commit, `git log` keeps 3 body lines per commit and counts the rest, but keeps
+its last 12 trailers such as `Signed-off-by:` (one commit, as from `git show HEAD`, has it all; `--stat` file lists are never cut); `ls -l` drops dates unless sorted by
 time (`-t`). A command piped into anything but `head`/`tail` is left alone, so
-`git status | cat` shows raw output; commands already run through `rtk` are skipped.
+`git status | cat` shows raw output; commands already run through `rtk` are skipped,
+and so is `git show` with anything but options and plain revisions: `REV:PATH` (a file),
+`REV^{tree}`, a quoted word, a variable or a bare hash, which may name a blob.
+A call that runs several commands (`&&`, `||`, `;`, `&` or a newline) is filtered only
+when exactly one command in it prints, so `git status && cat m.py`,
+`git status && git diff` and `cargo build && cargo test` are left whole; `cd`,
+`export NAME`, assignments, `true` and `:` do not count. A quote after a `#` leaves the
+call unfiltered. The scrub tier leaves output with a patch hunk header (`@@ -`) as it
+is, apart from ANSI escapes.
 
 Claude Code passes a failed command's output to `PostToolUseFailure`, which cannot
 rewrite it, so a `PreToolUse` hook (`hooks/puritanical-run.js`) runs test, build and install

@@ -179,9 +179,18 @@ fn collapse_noise_runs(lines: &[Vec<u16>]) -> Vec<u16> {
     join_u16(&slices, 0x000A)
 }
 
+/// A line opening a patch hunk, whose counts cover every line after it.
+fn is_hunk_header(line: &[u16]) -> bool {
+    starts_with_ascii(line, b"@@ -") || starts_with_ascii(line, b"@@@ -")
+}
+
 #[must_use]
 pub fn scrub(text: &[u16]) -> Vec<u16> {
     let no_ansi = strip_ansi(text);
+    // Blank, repeated and progress-like lines of a patch are its content.
+    if split_lf(&no_ansi).iter().any(|l| is_hunk_header(l)) {
+        return no_ansi;
+    }
     let min = minify_json(&no_ansi);
     let source = min.as_deref().unwrap_or(&no_ansi);
     let normalised = normalise_whitespace_lines(source);
@@ -243,6 +252,17 @@ mod rab_tests {
     fn rab_a_run_of_5_progress_lines_stays() {
         let log = "   Compiling widget-core v0.3.1\n   Compiling widget-db v0.3.1\n   Compiling widget-api v0.3.1\n   Compiling widget-cli v0.3.1\n   Compiling widget-web v0.3.1";
         assert_eq!(scrubbed(log), log);
+    }
+
+    #[test]
+    fn r_a_patch_loses_only_its_ansi_escapes() {
+        let hunk = " def a():\n \n \n\n\n-old\n+new\n+}\n+}\n+}\n+}\n   Compiling a\n   Compiling b\n   Compiling c\n   Compiling d\n   Compiling e\n   Compiling f\n";
+        for header in ["@@ -1,14 +1,17 @@", "@@@ -1,3 -1,3 +1,3 @@@"] {
+            let patch = format!("m.py\n{header}\n{hunk}");
+            let coloured = format!("m.py\n\u{1b}[36m{header}\u{1b}[m\n{hunk}");
+            assert_eq!(scrubbed(&coloured), patch);
+        }
+        assert_eq!(scrubbed("x @@ -1 +1 @@ \n\n\n\ny"), "x @@ -1 +1 @@\n\ny");
     }
 
     #[test]

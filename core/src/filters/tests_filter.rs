@@ -130,24 +130,43 @@ pub(crate) fn matches_test_drop(l: &[u16]) -> bool {
         || matches_cargo_scaffold_drop(l, ws)
 }
 
+/// Tests that failed, were skipped, or ran more often than they reported:
+/// `log.Fatal`, `os.Exit` or a timeout ends a run with no result line.
 fn collect_go_keep_names(lines: &[Vec<u16>]) -> Vec<Vec<u16>> {
     let mut keep: Vec<Vec<u16>> = Vec::new();
+    let mut runs: Vec<Vec<u16>> = Vec::new();
+    let mut results: Vec<Vec<u16>> = Vec::new();
     for l in lines {
-        let ws = trim_start(l);
-        let rest = starts_with_ascii(ws, b"--- FAIL: ")
-            .then(|| &ws[10..])
-            .or_else(|| starts_with_ascii(ws, b"--- SKIP: ").then(|| &ws[10..]));
-        if let Some(r) = rest {
-            let name: Vec<u16> = r
-                .iter()
-                .copied()
-                .take_while(|&u| !is_js_whitespace(u))
-                .collect();
-            if !name.is_empty() && !keep.iter().any(|k| k == &name) {
-                keep.push(name);
-            }
+        if starts_with_ascii(l, b"=== RUN")
+            && let Some((_, name)) = parse_go_frame_header(l)
+        {
+            runs.push(name);
+            continue;
         }
+        let ws = trim_start(l);
+        let Some(r) = [&b"--- FAIL: "[..], b"--- SKIP: ", b"--- PASS: "]
+            .iter()
+            .find(|p| starts_with_ascii(ws, p))
+            .map(|p| &ws[p.len()..])
+        else {
+            continue;
+        };
+        let name: Vec<u16> = r
+            .iter()
+            .copied()
+            .take_while(|&u| !is_js_whitespace(u))
+            .collect();
+        if !starts_with_ascii(ws, b"--- PASS: ") {
+            keep.push(name.clone());
+        }
+        results.push(name);
     }
+    let count = |names: &[Vec<u16>], name: &Vec<u16>| names.iter().filter(|n| *n == name).count();
+    keep.extend(
+        runs.iter()
+            .filter(|n| count(&runs, n) > count(&results, n))
+            .cloned(),
+    );
     keep
 }
 
@@ -230,7 +249,8 @@ pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
                 while j < lines.len() && !eq_ascii(trim_start(&lines[j]), b"...") {
                     j += 1;
                 }
-                i = j + 1;
+                // A block that never closes holds what the run printed last.
+                i = if j < lines.len() { j + 1 } else { i + 1 };
             } else {
                 i += 1;
             }
