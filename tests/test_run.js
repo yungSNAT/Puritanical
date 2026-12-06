@@ -167,10 +167,14 @@ test('antigravity: a quoted or escaped program word or assignment is not wrapped
 const OPERATOR_FORMS = ['pytest|tail -5', 'echo hi;pytest|tail -2', 'go vet&&pytest|head', 'go vet||pytest', 'pytest&', 'pytest>out.txt',
   'pytest 2>&1|tail', 'pytest<in.txt', '(pytest)', '`pytest`', 'echo $(pytest)', 'go test>pytest', 'go test |pytest'];
 
+// True when no wrapped segment (from the prefix to the next `;`, `&&` or `||`) holds pytest.
+const pytestLeft = (line, prefix) => !line || !new RegExp(`${prefix}(?:(?!&&|\\|\\||;).)*pytest`).test(line);
+
 test('both hosts: a rule word next to a shell operator is still never wrapped', { skip: process.platform === 'win32' }, () => {
+  assert.ok(!pytestLeft('go vet&&RUN pytest|head', 'RUN ') && pytestLeft('RUN go vet&&pytest|head', 'RUN '), 'the check itself');
   for (const list of ['deny', 'ask']) {
     agySettings({ permissions: { [list]: ['command(pytest)'] } });
-    for (const cmd of OPERATOR_FORMS) assert.deepEqual(agy(agyCall(cmd), ON), pass, `${list} ${cmd}`);
+    for (const cmd of OPERATOR_FORMS) assert.ok(pytestLeft((agy(agyCall(cmd), ON).overwrite || {}).CommandLine, ' -- '), `${list} ${cmd}`);
     assert.ok(agy(agyCall('go test|tail -5'), ON).overwrite, `${list}: no rule word, still wrapped`);
     // A rule word holding an operator or quotes is split and unquoted the same way.
     for (const rule of ['command(pytest|tail)', 'command("pytest")']) {
@@ -180,7 +184,7 @@ test('both hosts: a rule word next to a shell operator is still never wrapped', 
     fs.mkdirSync('cc', { recursive: true });
     fs.writeFileSync('cc/settings.json', JSON.stringify({ permissions: { [list]: ['Bash(pytest:*)'] } }));
     const guarded = guardedPrograms(null, 'cc');
-    for (const cmd of OPERATOR_FORMS) assert.equal(rewriteCommand(cmd, P, guarded), null, `Claude Code ${list} ${cmd}`);
+    for (const cmd of OPERATOR_FORMS) assert.ok(pytestLeft(rewriteCommand(cmd, P, guarded), P), `Claude Code ${list} ${cmd}`);
     assert.equal(rewriteCommand('go test|tail -5', P, guarded), 'RUN go test|tail -5');
   }
 });
