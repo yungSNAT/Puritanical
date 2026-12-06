@@ -15,7 +15,7 @@
 // net that re-compresses any full output the store still holds (e.g. recorded
 // before this plugin was installed). Neither needs a schema rebuild.
 //
-// Load it by installing via `npx github:yungSNAT/Puritanical --only opencode`, which drops this file
+// Load it by installing via `npx --allow-git=root github:yungSNAT/Puritanical --only opencode`, which drops this file
 // and the shared compressor core into the configured OpenCode plugins dir. OpenCode
 // loads every file in that dir at startup.
 //

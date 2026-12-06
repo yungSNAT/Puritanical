@@ -14,7 +14,7 @@
 // the same scrub + elide core as every other harness (head/tail kept, error
 // lines salvaged, full original spilled to disk). Everything else — init,
 // tools/list, notifications, resources, malformed lines — is forwarded
-// byte-identical. `npx github:yungSNAT/Puritanical mcp wrap` rewrites host configs to use it.
+// byte-identical. `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap` rewrites host configs to use it.
 //
 // Deliberately absent:
 //   - dedup markers: one server process can outlive a chat and serve the
