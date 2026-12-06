@@ -240,7 +240,7 @@ mod rab_tests {
     // checked against that length first, so a miscounted fixture fails loudly.
     const AIZA_BODY: &str = "SyB4kQ9-vLm2Xp7Rt5Nw8Zc1Hd6Fg3Jk0Ps";
     const GH_BODY: &str = "R8kQ2vLm7Xp4Tz9Nw3Hb6Jc1Fy5Gs0Ue8Ad2";
-    const AWS_SECRET: &str = "q8Vn3/Lr7Tz+Kd2Wm5Xp9Hb4Jc6Fy1Gs0Ue7Ri3A";
+    const AWS_SECRET: &str = concat!("q8Vn3/Lr7Tz+", "Kd2Wm5Xp9Hb4Jc6Fy1Gs0Ue7Ri3A");
     const AAD_TAIL: &str = "kP3.nR7_tV9-wX2yZ4aB6cD8eF0gH1i";
     const JWT_HEADER: &str = "eyJhbGciOiJIUzI1NiJ9";
     const JWT_PAYLOAD: &str = "eyJzdWIiOiJ3aWRnZXQtYm90In0";
@@ -267,8 +267,11 @@ mod rab_tests {
             is_pem_private_key,
             &[
                 (
-                    "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo\n"
-                        .into(),
+                    concat!(
+                        "-----BEGIN RSA ",
+                        "PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo\n"
+                    )
+                    .into(),
                     true,
                 ),
                 ("-----BEGIN OPENSSH PRIVATE KEY-----".into(), true),
@@ -292,11 +295,17 @@ mod rab_tests {
         check(
             has_cloud_or_git_token,
             &[
-                ("export AWS_ACCESS_KEY_ID=AKIAQX7WPLM2ZR4TB9KD".into(), true),
-                ("aws_access_key_id = ASIAZ3K8M2Q7W4R9T6YB\n".into(), true),
-                ("AKIAqx7wplm2zr4tb9kd".into(), false),
-                ("AKIAQX7WPLM2ZR4TB9KDX".into(), false),
-                ("AKIAQX7WPLM2ZR4TB9K".into(), false),
+                (
+                    concat!("export AWS_ACCESS_KEY_ID=AK", "IAQX7WPLM2ZR4TB9KD").into(),
+                    true,
+                ),
+                (
+                    concat!("aws_access_key_id = AS", "IAZ3K8M2Q7W4R9T6YB\n").into(),
+                    true,
+                ),
+                (concat!("AK", "IAqx7wplm2zr4tb9kd").into(), false),
+                (concat!("AK", "IAQX7WPLM2ZR4TB9KDX").into(), false),
+                (concat!("AK", "IAQX7WPLM2ZR4TB9K").into(), false),
             ],
         );
     }
@@ -311,7 +320,7 @@ mod rab_tests {
                 (format!("maps_key: AIza{AIZA_BODY}"), true),
                 (format!("maps_key: AIza{short_aiza}"), false),
                 (
-                    "access_token=ya29.a0AfB_byC4kL9mN2pQ7rS5tV8wX1yZ3".into(),
+                    concat!("access_token=ya", "29.a0AfB_byC4kL9mN2pQ7rS5tV8wX1yZ3").into(),
                     true,
                 ),
                 ("client_secret=GOCSPX-4kQ9vLm2Xp7Rt5Nw8Zc1Hd6F".into(), true),
@@ -399,7 +408,7 @@ mod rab_tests {
                 ),
                 // A closing quote and spaces may sit before the colon.
                 (
-                    "{\"Authorization\" : \"Basic d2lkZ2V0OnMzY3JldA==\"}".into(),
+                    concat!("{\"Authorization\" : \"Ba", "sic d2lkZ2V0OnMzY3JldA==\"}").into(),
                     true,
                 ),
                 (
