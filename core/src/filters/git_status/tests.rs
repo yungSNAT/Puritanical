@@ -228,20 +228,19 @@ fn malformed_divergence_lines_leave_a_plain_branch_header() {
                 "and have 1 and 2 commits each.",
             ],
         ),
-        (
-            &[
-                "HEAD detached at 1a2b3c4",
-                "nothing to commit, working tree clean",
-            ],
-            &[
-                "HEAD detached at 1a2b3c4",
-                "nothing to commit, working tree clean",
-            ],
-        ),
     ];
     for (input, expected) in cases {
         assert_eq!(run(input), *expected, "input: {input:?}");
     }
+}
+
+#[test]
+fn a_detached_head_header_passes_through() {
+    let lines = [
+        "HEAD detached at 1a2b3c4",
+        "nothing to commit, working tree clean",
+    ];
+    assert_eq!(run(&lines), lines);
 }
 
 #[test]

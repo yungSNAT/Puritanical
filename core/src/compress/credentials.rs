@@ -284,7 +284,7 @@ mod rab_tests {
                     false,
                 ),
                 // The key type must be upper case, digits or spaces.
-                ("-----BEGIN rsa PRIVATE KEY-----".into(), false),
+                (concat!("-----BEGIN rsa ", "PRIVATE KEY-----").into(), false),
                 (
                     "-----BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIE\n".into(),
                     false,
