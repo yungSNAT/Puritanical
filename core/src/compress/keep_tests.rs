@@ -273,6 +273,22 @@ fn no_cut_is_longer_than_its_input() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// `rg --heading --line-number --sort path TODO` over files named
+/// `123-alpha` and `45:beta`, and over `5-gamma` and `7-delta`.
+const RG_NUMBERED: &str = include_str!("../../../tests/fixtures/rg-heading-numbered.txt");
+const RG_UNSURE: &str = include_str!("../../../tests/fixtures/rg-heading-unsure.txt");
+
+#[test]
+fn a_numbered_first_path_reads_as_a_path_unless_it_fits_as_a_row() {
+    let cut = |s: &str| str_from_u16_lossy(&compress(&u16_from_str(s), 20, 0, 1, None).unwrap());
+    let out = cut(RG_NUMBERED);
+    let kept = "\n123-alpha\n1:TODO alpha task 1\n... +29 more\n45:beta\n1:TODO beta task 1\n... +29 more\n";
+    assert!(out.contains(kept), "{out}");
+    // `5-gamma` above `10:` could be row 5 of the file: keep as main does.
+    let out = cut(RG_UNSURE);
+    assert!(!out.contains("5-gamma") && !out.contains("... +"), "{out}");
+}
+
 #[test]
 fn a_json_cut_never_grows_an_array() {
     let cut = |s: &str| {

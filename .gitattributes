@@ -7,3 +7,5 @@
 .agents/rules/puritanical.md text eol=lf
 assets/readme/**/*.svg text eol=lf
 hooks/*.wasm binary
+# Captured command output: byte-exact on every platform.
+tests/fixtures/*.txt text eol=lf

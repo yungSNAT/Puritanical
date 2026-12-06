@@ -6,7 +6,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  exists, listDir, makeTempDir, readText, remove, under, writeText,
+  exists, listDir, makeTempDir, readText, remove, repoPath, under, writeText,
 } = require('./helpers/sandbox');
 
 const {
@@ -30,6 +30,33 @@ test('extractText handles string, object, and array shapes', () => {
 });
 
 // ── compress ─────────────────────────────────────────────────────────────────
+
+// The shipped Wasm through the hook: near the limit on each cut path, and
+// real `rg --heading` output whose file names start with a number.
+test('compress never returns a cut as long as its input', () => {
+  const rg = ['rg-heading-numbered.txt', 'rg-heading-unsure.txt']
+    .map((name) => readText(repoPath('tests', 'fixtures', name)));
+  const inputs = [...rg];
+  for (let over = 1; over <= 200; over++) {
+    inputs.push(
+      'line one\n'.repeat(19) + 'y'.repeat(over + 29),
+      JSON.stringify(['x'.repeat(60), 'z'.repeat(over + 70), 'x'.repeat(60)]),
+      'c'.repeat(200 + over),
+    );
+  }
+  for (const text of inputs) {
+    for (const maxChars of [20, 200]) {
+      for (const headLines of [0, 3]) {
+        for (const spill of [null, '/tmp/s.txt']) {
+          const out = compress(text, { maxChars, headLines, tailLines: 1 }, spill);
+          assert.ok(out === null || out.length < text.length, `${text.slice(0, 20)} ${maxChars} ${headLines}`);
+        }
+      }
+    }
+  }
+  const numbered = compress(rg[0], { maxChars: 20, headLines: 0, tailLines: 1 }, null);
+  assert.ok(numbered.includes('\n123-alpha\n1:TODO alpha task 1\n... +29 more\n'), numbered);
+});
 
 test('compress keeps head and tail, elides middle', () => {
   const text = bigOutput(500);

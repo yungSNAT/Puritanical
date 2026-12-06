@@ -86,6 +86,31 @@ fn is_path_above_row(lines: &[&[u16]], i: usize) -> bool {
     !l.is_empty() && !is_numbered(l) && lines.get(i + 1).is_some_and(|n| is_numbered(n))
 }
 
+/// Named like a file above a grouped row: a path, or a row such as `5-x`
+/// above `10:y`.
+fn is_header_shaped(lines: &[&[u16]], i: usize) -> bool {
+    is_name(lines[i]) && lines.get(i + 1).is_some_and(|n| is_grep_row(n))
+}
+
+/// The number a line starts with.
+fn row_number(l: &[u16]) -> u64 {
+    l.iter()
+        .take_while(|&&u| is_ascii_digit(u))
+        .fold(0, |n, &u| {
+            n.saturating_mul(10).saturating_add(u64::from(u - 0x30))
+        })
+}
+
+/// Whether header-shaped `lines[i]`, a row too (such as `123-file`), is a
+/// path: after the blank line `rg --heading` prints between files, or first
+/// with a number no lower than the next row's, as rows of one file rise.
+fn is_numbered_path(lines: &[&[u16]], i: usize) -> bool {
+    match i.checked_sub(1) {
+        Some(above) => lines[above].is_empty(),
+        None => row_number(lines[0]) >= row_number(lines[1]),
+    }
+}
+
 /// A file name: no whitespace.
 fn is_name(p: &[u16]) -> bool {
     !p.is_empty() && !p.iter().any(|&u| is_js_whitespace(u))
@@ -111,9 +136,8 @@ fn grep_line<'a>(lines: &[&'a [u16]], i: usize) -> Option<GrepLine<'a>> {
     if eq_ascii(l, b"--") {
         return Some(GrepLine::Separator);
     }
-    let header = is_name(l) && lines.get(i + 1).is_some_and(|n| is_grep_row(n));
-    // A path such as `123-file` after the blank line between files.
-    if is_grep_row(l) && !(header && i > 0 && lines[i - 1].is_empty()) {
+    let header = is_header_shaped(lines, i);
+    if is_grep_row(l) && !(header && is_numbered_path(lines, i)) {
         return Some(GrepLine::Row);
     }
     if let Some((file, _, _)) = parse_grep_match(l).filter(|m| is_path(m.0)) {
@@ -130,6 +154,13 @@ fn grep_shapes<'a>(
     end: usize,
 ) -> Option<Vec<Option<GrepLine<'a>>>> {
     let shapes: Vec<_> = (start..end).map(|i| grep_line(lines, i)).collect();
+    // A first line that may be a path or a row is left to the plain cut.
+    if start == 0
+        && matches!(shapes.first(), Some(Some(GrepLine::Row)))
+        && is_header_shaped(lines, 0)
+    {
+        return None;
+    }
     let shaped = shapes.iter().flatten().count();
     let lines = lines[start..end].iter().filter(|l| !l.is_empty()).count();
     let mut files = shapes.iter().filter_map(|s| match s {
