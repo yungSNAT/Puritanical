@@ -450,23 +450,21 @@ test('hook: a PowerShell result of unknown or partial shape passes through untou
   assert.equal(run(GIT_STATUS), '* main\n M src/a.js\n?? src/b.js');
 }));
 
-test('hook process: a PowerShell result it cannot rebuild exits 0 and prints nothing', () => {
-  const fs = require('node:fs');
-  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'puritanical-ps-'));
+test('hook process: a PowerShell result it cannot rebuild exits 0 and prints nothing', t => {
+  const { tempRoot, under, writeText } = require('./helpers/sandbox');
+  const dir = tempRoot(t, 'puritanical-ps-');
   const hook = input => require('node:child_process').spawnSync(process.execPath,
     [require.resolve('../hooks/puritanical-compress-output.js')],
     { input, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: dir, PURITANICAL_COMPRESS: '', PURITANICAL_COMPRESS_FILTERS: '' } });
   const payload = response => JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'git status' }, tool_response: response });
-  try {
-    fs.writeFileSync(`${dir}/.puritanical-active`, 'on');
-    const ok = hook(payload({ stdout: GIT_STATUS, stderr: '' }));
-    assert.equal(JSON.parse(ok.stdout).hookSpecificOutput.updatedToolOutput.stdout, '* main\n M src/a.js\n?? src/b.js');
-    for (const input of [payload([{ type: 'text', text: GIT_STATUS }]), payload({ stdout: { text: GIT_STATUS } }),
-      '{"tool_name":"PowerShell"']) {
-      const r = hook(input);
-      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], input);
-    }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  writeText(under(dir, '.puritanical-active'), 'on');
+  const ok = hook(payload({ stdout: GIT_STATUS, stderr: '' }));
+  assert.equal(JSON.parse(ok.stdout).hookSpecificOutput.updatedToolOutput.stdout, '* main\n M src/a.js\n?? src/b.js');
+  for (const input of [payload([{ type: 'text', text: GIT_STATUS }]), payload({ stdout: { text: GIT_STATUS } }),
+    '{"tool_name":"PowerShell"']) {
+    const r = hook(input);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], input);
+  }
 });
 
 test('hook: non-shell tools and an allowlist without PowerShell ignore a command', () => withFilters(() => {
