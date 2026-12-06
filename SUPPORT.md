@@ -20,16 +20,16 @@ Three places, depending on what you have:
 
 Puritanical wires thirteen agents with different config layouts, so most "it isn't
 working" reports come down to *which* agent and *where* it installed. Running
-`npx github:yungSNAT/Puritanical --list` and pasting the output answers that in one step.
+`npx --allow-git=root github:yungSNAT/Puritanical --list` and pasting the output answers that in one step.
 
 ## What helps a question get answered
 
 - The agent and version (Claude Code, Pi, OpenCode, …).
 - OS and `node --version` — the installer needs Node ≥18.
-- Output of `npx github:yungSNAT/Puritanical --list`, and `npx github:yungSNAT/Puritanical --dry-run` if the install
+- Output of `npx --allow-git=root github:yungSNAT/Puritanical --list`, and `npx --allow-git=root github:yungSNAT/Puritanical --dry-run` if the install
   itself is the problem.
 - For compression questions, whether `PURITANICAL_COMPRESS=0` is set, and what
-  `npx github:yungSNAT/Puritanical --stats` reports.
+  `npx --allow-git=root github:yungSNAT/Puritanical --stats` reports.
 
 ## Response expectations
 

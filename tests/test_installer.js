@@ -330,7 +330,7 @@ test('--help and --list advertise --stats', () => {
 });
 
 // ── --update ────────────────────────────────────────────────────────────────
-// The bug this flag exists for: `npx github:yungSNAT/Puritanical` skips whatever is already there,
+// The bug this flag exists for: `npx --allow-git=root github:yungSNAT/Puritanical` skips whatever is already there,
 // so the documented upgrade command reported success and changed nothing.
 
 function piUpdateFixture(installed) {

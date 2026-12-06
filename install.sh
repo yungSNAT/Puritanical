@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/yungSNAT/Puritanical/main/install.sh | bash
 #
 # Or, from a local clone:  ./install.sh [flags]
-# All flags are forwarded to bin/install.js (see: npx github:yungSNAT/Puritanical --help).
+# All flags are forwarded to bin/install.js (see: npx --allow-git=root github:yungSNAT/Puritanical --help).
 set -euo pipefail
 
 REPO="yungSNAT/Puritanical"
@@ -25,4 +25,4 @@ if ! command -v npx >/dev/null 2>&1; then
   exit 1
 fi
 
-exec npx -y "github:${REPO}" -- "$@"
+exec npx -y --allow-git=root "github:${REPO}" -- "$@"

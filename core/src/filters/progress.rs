@@ -225,3 +225,139 @@ fn matches_progress_drop(l: &[u16]) -> bool {
         || matches_cargo_go_progress(l)
         || matches_docker_progress(l)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{KIND_GIT_STATUS, KIND_PROGRESS, KIND_TEST, should_drop_line};
+    use crate::utf16::u16_from_str;
+
+    fn check(kinds: u16, cases: &[(&str, bool)]) {
+        for &(line, dropped) in cases {
+            assert_eq!(
+                should_drop_line(kinds, &u16_from_str(line)),
+                dropped,
+                "line: {line:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn git_status_hints_are_dropped_and_other_parentheses_kept() {
+        check(
+            KIND_GIT_STATUS,
+            &[
+                (
+                    "  (use \"git add <file>...\" to update what will be committed)",
+                    true,
+                ),
+                ("  (use \"git push\" to publish your local commits)", true),
+                (
+                    "  (commit or discard the untracked or modified content in submodules)",
+                    true,
+                ),
+                ("  (all conflicts fixed: run \"git commit\")", false),
+                ("  (use \"git restore <file>...\") then retry", false),
+                ("nothing to commit, working tree clean", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn git_transfer_progress_is_dropped() {
+        check(
+            KIND_PROGRESS,
+            &[
+                ("remote: Enumerating objects: 42, done.", true),
+                (
+                    "Receiving objects: 100% (42/42), 18.20 KiB | 3.64 MiB/s, done.",
+                    true,
+                ),
+                (
+                    "Total 42 (delta 10), reused 30 (delta 5), pack-reused 0",
+                    true,
+                ),
+                (
+                    "remote: Total 42 (delta 10), reused 30 (delta 5), pack-reused 0",
+                    true,
+                ),
+                ("Total 3 files", false),
+                ("Delta compression using up to 8 threads", true),
+                ("remote: Delta compression using up to 8 threads", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn package_manager_noise_is_dropped() {
+        check(
+            KIND_PROGRESS,
+            &[
+                ("3 packages are looking for funding", true),
+                ("1 package is looking for funding", true),
+                ("  run `npm fund` for details", true),
+                (
+                    "Progress: resolved 120, reused 118, downloaded 2, added 120, done",
+                    true,
+                ),
+                ("++++++++++", true),
+                ("2 vulnerabilities (1 moderate, 1 high)", false),
+                (
+                    "Requirement already satisfied: requests in ./venv/lib/python3.12/site-packages (2.32.3)",
+                    true,
+                ),
+                ("Collecting requests", true),
+                ("Successfully installed requests-2.32.3", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn cargo_and_go_progress_is_dropped() {
+        check(
+            KIND_PROGRESS,
+            &[
+                ("    Updating crates.io index", true),
+                ("   Compiling serde v1.0.210", true),
+                ("  Downloaded tokio v1.40.0", true),
+                (
+                    "    Finished `release` profile [optimized] target(s) in 12.34s",
+                    false,
+                ),
+                ("go: downloading github.com/example/widget v1.2.3", true),
+            ],
+        );
+    }
+
+    #[test]
+    fn docker_layer_and_buildkit_transfers_are_dropped() {
+        check(
+            KIND_PROGRESS,
+            &[
+                ("a1b2c3d4e5f6: Pull complete", true),
+                ("a1b2c3d4e5f6: Mounted from library/node", false),
+                ("#5 transferring context: 2.1kB done", true),
+                (
+                    "#7 extracting sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08 0.5s done",
+                    true,
+                ),
+                ("#7 sha256:9f86d081884c 12.58MB / 29.15MB 0.6s", true),
+                ("#7 sha256:ABCDEF 1.2MB / 3.4MB 0.1s", false),
+                ("#7 sha256:9f86d081884c done", false),
+                ("#7 resolve docker.io/library/node:22", false),
+                ("#12 DONE 0.4s", false),
+                ("#hashtag", false),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_kind_delegates_to_the_test_runner_drops() {
+        check(
+            KIND_TEST,
+            &[
+                ("test parser::tests::parses_empty_input ... ok", true),
+                ("test parser::tests::rejects_bad_input ... FAILED", false),
+            ],
+        );
+    }
+}

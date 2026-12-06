@@ -297,4 +297,52 @@ mod tests {
         assert_eq!(eval("enable\nchisle"), None);
         assert_eq!(eval("enable chisle"), Some(Mode::On));
     }
+
+    #[test]
+    fn r_prompts_map_to_mode_changes() {
+        let cases: &[(&str, Option<Mode>)] = &[
+            ("   ", None),
+            // `normal mode` only as 2 whole words.
+            ("normal modes are fine", None),
+            ("normal output please", None),
+            // Legacy command words.
+            ("stop chisle", Some(Mode::Off)),
+            ("chisle off", Some(Mode::Off)),
+            ("Chisle Mode OFF", Some(Mode::Off)),
+            ("chisle mode stop", Some(Mode::Off)),
+            ("/chisle off", Some(Mode::Off)),
+            ("chisle mode", Some(Mode::On)),
+            ("chisle offline docs", None),
+            ("started chisle yesterday", None),
+            ("/chisle", Some(Mode::On)),
+            ("/chisle:chisle", Some(Mode::On)),
+            ("/chisleboard", None),
+            ("chislify this", Some(Mode::On)),
+            ("chislifier", Some(Mode::On)),
+            ("chislifies", None),
+            ("chislifying", None),
+            // This fork's command words.
+            ("/puritanical:puritanical", Some(Mode::On)),
+            ("/puritanical:puritanical off", Some(Mode::Off)),
+            ("/puritanical now", Some(Mode::On)),
+            ("/puritanicals", None),
+            ("puritanical mode", Some(Mode::On)),
+            ("puritanical mode off", Some(Mode::Off)),
+            ("puritanical mode please", None),
+            ("puritanical modes", None),
+            ("puritanical on", Some(Mode::On)),
+            ("puritanical off", Some(Mode::Off)),
+            ("puritanical.", None),
+            ("activate puritanical", Some(Mode::On)),
+            ("turn on puritanical mode", Some(Mode::On)),
+            ("Turn OFF Puritanical Mode", Some(Mode::Off)),
+            ("stop puritanical", Some(Mode::Off)),
+            ("disable puritanicalmode", None),
+            ("start the build", None),
+            ("please", None),
+        ];
+        for &(prompt, mode) in cases {
+            assert_eq!(eval(prompt), mode, "prompt: {prompt:?}");
+        }
+    }
 }

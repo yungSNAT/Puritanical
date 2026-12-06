@@ -446,3 +446,6 @@ pub(crate) fn trim_newlines(s: &[u16]) -> &[u16] {
         .map_or(start, |i| i + 1);
     &s[start..end]
 }
+
+#[cfg(test)]
+mod tests;

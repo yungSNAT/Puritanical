@@ -141,3 +141,79 @@ pub fn salvage_line(line: &[u16]) -> Option<Vec<u16>> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{find_salvage_match, has_raw_salvage, salvage_line};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn found(line: &str) -> Option<(usize, usize)> {
+        find_salvage_match(&u16_from_str(line))
+    }
+
+    fn check(cases: &[(&str, Option<(usize, usize)>)]) {
+        for &(line, want) in cases {
+            assert_eq!(found(line), want, "{line}");
+        }
+    }
+
+    #[test]
+    fn rab_timeouts_with_and_without_a_separator() {
+        check(&[
+            ("request timed out after 30s", Some((8, 9))),
+            ("Timeout waiting for lock on widget.db", Some((0, 7))),
+            ("TIMED-OUT: upstream widget-api", Some((0, 9))),
+            ("job time_out reached", Some((4, 8))),
+            ("timeouts are configured in widget.toml", None),
+            ("timestamp 2026-12-06T10:00:00Z", None),
+        ]);
+    }
+
+    #[test]
+    fn rab_fail_words_and_their_suffixes() {
+        check(&[
+            ("FAILED tests/test_invoice.py::test_total", Some((0, 6))),
+            ("Test failure in widget::parser", Some((5, 7))),
+            ("retrying failing job 3 of 5", Some((9, 7))),
+            ("FAIL src/invoice.test.ts", Some((0, 4))),
+            ("failover to replica-2 complete", None),
+        ]);
+    }
+
+    #[test]
+    fn rab_assert_words_and_npm_err() {
+        check(&[
+            ("assertion failed: left == right", Some((0, 9))),
+            ("    assert response.status_code == 200", Some((4, 6))),
+            ("asserts.rs:12: helper", None),
+            ("npm ERR! code ELIFECYCLE", Some((4, 4))),
+        ]);
+    }
+
+    #[test]
+    fn rab_raw_salvage_is_any_match() {
+        assert!(has_raw_salvage(&u16_from_str(
+            "Error: connection refused (os error 111)"
+        )));
+        assert!(!has_raw_salvage(&u16_from_str(
+            "Compiling widget-api v0.3.1"
+        )));
+    }
+
+    #[test]
+    fn rab_long_lines_are_cut_around_the_match() {
+        let pad = "0123456789".repeat(20);
+        // 442 chars; the match "error" starts at 201. Of the 298 content
+        // chars, (298 - 5) / 2 = 146 go before it, so the cut is 55..353.
+        let line = format!("{pad} error: bundle exceeds the 250 KiB budget {pad}");
+        let out = str_from_u16_lossy(&salvage_line(&u16_from_str(&line)).unwrap());
+        assert_eq!(out, format!("\u{2026}{}\u{2026}", &line[55..353]));
+        assert_eq!(out.chars().count(), 300);
+
+        // A match at the start keeps the first 298 chars and only a closing
+        // ellipsis.
+        let head = format!("error: widget-api failed to build {pad}{pad}");
+        let out = str_from_u16_lossy(&salvage_line(&u16_from_str(&head)).unwrap());
+        assert_eq!(out, format!("{}\u{2026}", &head[..298]));
+    }
+}

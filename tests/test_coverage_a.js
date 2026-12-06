@@ -422,7 +422,7 @@ test('tools rejects unknown arguments with its usage message', (t) => {
   const dir = tempDir(t, 'puritanical-tools-coverage-');
   assert.throws(
     () => TOOLS.main(['--unknown-option'], dir, () => {}),
-    /usage: npx github:yungSNAT\/Puritanical tools/,
+    /usage: npx --allow-git=root github:yungSNAT\/Puritanical tools/,
   );
   assert.deepEqual(listDir(dir), []);
 });
@@ -455,7 +455,7 @@ test('tools report prints an apply command including requested additional tools 
   assert.match(rendered, /Artifact.*unused → deny/);
   assert.match(
     rendered,
-    /apply with: npx github:yungSNAT\/Puritanical tools trim --also Artifact\s+\(undo: npx github:yungSNAT\/Puritanical tools restore\)/,
+    /apply with: npx --allow-git=root github:yungSNAT\/Puritanical tools trim --also Artifact\s+\(undo: npx --allow-git=root github:yungSNAT\/Puritanical tools restore\)/,
   );
   assert.equal(exists(under(dir, 'settings.json')), false);
   assert.equal(exists(under(dir, '.puritanical-trimmed-tools.json')), false);
