@@ -1,6 +1,6 @@
 {
   "name": "puritanical",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "private": true,
   "description": "Plain, answer-first Laconic prose, YAGNI-first code and safe tool-output compression for 13 AI coding agents.",
   "keywords": [

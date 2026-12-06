@@ -285,6 +285,7 @@ PURITANICAL_COMPRESS=0
 PURITANICAL_COMPRESS_SCRUB=0
 PURITANICAL_COMPRESS_FILTERS=0       # command-aware filters (git, tests, installs)
 PURITANICAL_COMPRESS_WRAP=0          # Claude Code: never wrap commands (=1: wrap in every permission mode)
+PURITANICAL_ANTIGRAVITY_WRAP=1       # Antigravity CLI: wrap commands (off unless set; see below)
 PURITANICAL_COMPRESS_DEDUP=0
 PURITANICAL_COMPRESS_MAX_CHARS=8000  # also the final OpenCode output bound
 PURITANICAL_COMPRESS_HEAD_LINES=60
@@ -356,10 +357,12 @@ Antigravity app and IDE load the same `hooks.json` but keep their permission rul
 hook cannot read them, so in their sessions the hook always answers a plain `allow` and
 changes nothing: they get the rule file only. No documented field of the hook payload marks
 a remote agent session, so the hook cannot tell one apart from a local CLI session. Expect prompts for
-the wrapped command unless you allow it. The hook never touches a command segment holding
-any word of a deny or ask `command(...)` or `unsandboxed(...)` rule in that file, splitting
+the wrapped command unless you allow it. An allow rule that covers the runner prefix also
+covers any command run through it. The hook never touches a command segment holding
+any literal word of a deny or ask `command(...)` or `unsandboxed(...)` rule in that file, splitting
 both into words at shell operators such as `|`, `;` and `>` as well as at whitespace, with
-quotes and backslashes dropped. While such a rule exists it also leaves a segment whose
+quotes and backslashes dropped. It matches literal words only: a program name reached through
+a variable expansion behind `env` or `npx`, such as `env ${Y}\pytest`, is still wrapped. While such a rule exists it also leaves a segment whose
 program or leading assignment holds a quote or a backslash. It wraps nothing when a rule uses
 `*` or `regex:`, when the settings file is there but cannot be read, or when a rule is not one of the documented `action(target)` forms
 (`Command(npm)` or ` command(npm)`, say). It leaves daemon commands alone and answers
