@@ -19,7 +19,7 @@
 Puritanical guides coding agents towards the smallest correct change. It is for anyone who uses an AI coding agent (13 are supported, including Claude Code, Codex and Gemini CLI) and wants fewer needless edits. Install it with Node.js 18 or later:
 
 ```bash
-npx github:yungSNAT/Puritanical --only codex
+npx --allow-git=root github:yungSNAT/Puritanical --only codex
 ```
 
 Swap `codex` for another agent id, or drop `--only` to install for every agent it detects; add `--dry-run` to preview. [All install routes](INSTALL.md)
@@ -79,7 +79,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 ## FAQ
 
-**How do I remove it?** Run `npx github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
+**How do I remove it?** Run `npx --allow-git=root github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
 
 **Will it make the agent write clever one-liners?** No. It prefers the plainest code that meets the request, and deleting code over adding it.
 
@@ -89,7 +89,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 **Which agents does it support, and what does it need?** 13 agents, listed in [INSTALL.md](INSTALL.md). The installer needs Node.js 18 or later.
 
-**Is it on npm?** Not yet. Install with `npx github:yungSNAT/Puritanical`.
+**Is it on npm?** Not yet. Install with `npx --allow-git=root github:yungSNAT/Puritanical`.
 
 ## Development
 

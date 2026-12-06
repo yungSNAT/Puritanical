@@ -1,5 +1,5 @@
 /* global __dirname, module, process, require -- Node.js runtime */
-// puritanical — `npx github:yungSNAT/Puritanical mcp <wrap|unwrap|status>`: route stdio MCP servers
+// puritanical — `npx --allow-git=root github:yungSNAT/Puritanical mcp <wrap|unwrap|status>`: route stdio MCP servers
 // through hooks/puritanical-mcp-proxy.js so their oversized tool results get the
 // same compression Claude Code and Pi get from PostToolUse.
 //
@@ -292,7 +292,7 @@ function parse(argv) {
     else if (a === '--no-color' || a === '--') continue;
     else throw new Error('unknown option: ' + a);
   }
-  if (!['wrap', 'unwrap', 'status', 'rewrap'].includes(o.action)) throw new Error('usage: npx github:yungSNAT/Puritanical mcp <wrap|unwrap|status> [--only <agent>] [--file <mcp.json>] [--dry-run]');
+  if (!['wrap', 'unwrap', 'status', 'rewrap'].includes(o.action)) throw new Error('usage: npx --allow-git=root github:yungSNAT/Puritanical mcp <wrap|unwrap|status> [--only <agent>] [--file <mcp.json>] [--dry-run]');
   return o;
 }
 

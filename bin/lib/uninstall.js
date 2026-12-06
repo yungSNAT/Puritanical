@@ -63,7 +63,7 @@ function uninstallClaudeSettings(ctx, cfg) {
   return 1;
 }
 
-// Tool schemas denied by `npx github:yungSNAT/Puritanical tools trim`: remove exactly those entries.
+// Tool schemas denied by `npx --allow-git=root github:yungSNAT/Puritanical tools trim`: remove exactly those entries.
 function uninstallClaudeTools(ctx, cfg) {
   try {
     const restored = TOOLS.restore(cfg, { dryRun: ctx.opts.dryRun });
@@ -157,7 +157,7 @@ function uninstallCopilotCli(ctx) {
       'puritanical-dedup', '.puritanical-compress-stats.json']));
 }
 
-// MCP servers routed through the proxy by `npx github:yungSNAT/Puritanical mcp wrap`: restore
+// MCP servers routed through the proxy by `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap`: restore
 // their original commands before anything else could remove the proxy.
 function uninstallMcp(ctx) {
   let n = 0;

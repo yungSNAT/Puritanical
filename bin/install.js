@@ -14,13 +14,13 @@
 //   - Cursor/Windsurf/Cline/Kiro/Copilot/Antigravity → project rule file dropped into CWD
 //
 // Usage:
-//   npx github:yungSNAT/Puritanical                 auto-detect + install
-//   npx github:yungSNAT/Puritanical --list          show detected agents, install nothing
-//   npx github:yungSNAT/Puritanical --only claude   install for one agent
-//   npx github:yungSNAT/Puritanical --dry-run       print actions, change nothing
-//   npx github:yungSNAT/Puritanical --uninstall     remove what we installed
-//   npx github:yungSNAT/Puritanical mcp wrap        route stdio MCP servers through the compressor
-//   npx github:yungSNAT/Puritanical --help
+//   npx --allow-git=root github:yungSNAT/Puritanical                 auto-detect + install
+//   npx --allow-git=root github:yungSNAT/Puritanical --list          show detected agents, install nothing
+//   npx --allow-git=root github:yungSNAT/Puritanical --only claude   install for one agent
+//   npx --allow-git=root github:yungSNAT/Puritanical --dry-run       print actions, change nothing
+//   npx --allow-git=root github:yungSNAT/Puritanical --uninstall     remove what we installed
+//   npx --allow-git=root github:yungSNAT/Puritanical mcp wrap        route stdio MCP servers through the compressor
+//   npx --allow-git=root github:yungSNAT/Puritanical --help
 //
 // Pure stdlib, zero runtime deps.
 
@@ -107,10 +107,10 @@ function parseArgs(argv) {
     if (a === '--') continue; // npx sometimes forwards the literal end-of-options marker
     if (FLAGS.has(a)) { FLAGS.get(a)(opts); continue; }
     if (VALUE_FLAGS.has(a)) { VALUE_FLAGS.get(a)(opts, args.shift()); continue; }
-    die(`error: unknown flag: ${a}\nrun 'npx github:yungSNAT/Puritanical --help' for usage`);
+    die(`error: unknown flag: ${a}\nrun 'npx --allow-git=root github:yungSNAT/Puritanical --help' for usage`);
   }
   const known = new Set(PROVIDERS.map(p => p.id));
-  for (const id of opts.only) if (!known.has(id)) die(`error: unknown agent: ${id}\n  see 'npx github:yungSNAT/Puritanical --list'`);
+  for (const id of opts.only) if (!known.has(id)) die(`error: unknown agent: ${id}\n  see 'npx --allow-git=root github:yungSNAT/Puritanical --list'`);
   return opts;
 }
 
@@ -155,7 +155,7 @@ function providerDetected(provider) {
 
 // ── what is already installed ───────────────────────────────────────────────
 // Every install path skips when Puritanical is already present, which is right for
-// `npx github:yungSNAT/Puritanical` and useless for an upgrade: the run reports success and changes
+// `npx --allow-git=root github:yungSNAT/Puritanical` and useless for an upgrade: the run reports success and changes
 // nothing. --update pairs this check with --force so a refresh touches exactly
 // the agents that already have it.
 // An install from before 4.0.0 counts too, under its old names, so --update
@@ -198,7 +198,7 @@ function printHelp(c) {
   process.stdout.write(`${c.orange('puritanical')}: maximum-efficiency dev mode installer
 
 Usage:
-  npx github:yungSNAT/Puritanical [flags]
+  npx --allow-git=root github:yungSNAT/Puritanical [flags]
 
 Flags:
   --list           Detect agents and print them; install nothing
@@ -215,24 +215,24 @@ Flags:
 Agents: ${PROVIDERS.map(p => p.id).join(', ')}
 
 MCP output compression (opt-in, any agent that launches stdio MCP servers):
-  npx github:yungSNAT/Puritanical mcp wrap   [--only <id>] [--file <mcp.json>] [--dry-run]
-  npx github:yungSNAT/Puritanical mcp unwrap [--only <id>] [--file <mcp.json>] [--dry-run]
-  npx github:yungSNAT/Puritanical mcp status
+  npx --allow-git=root github:yungSNAT/Puritanical mcp wrap   [--only <id>] [--file <mcp.json>] [--dry-run]
+  npx --allow-git=root github:yungSNAT/Puritanical mcp unwrap [--only <id>] [--file <mcp.json>] [--dry-run]
+  npx --allow-git=root github:yungSNAT/Puritanical mcp status
   Targets: ${[...new Set(MCP.targets().map(t => t.id))].join(', ')}. Never Claude Code
   (its own hook already compresses MCP output).
 
 Tool schemas (Claude Code; every request carries every loaded tool's schema):
-  npx github:yungSNAT/Puritanical tools            # schema size vs. your own calls, last 30 days
-  npx github:yungSNAT/Puritanical tools trim       # deny the heavy tools you have not used [--days N] [--dry-run]
-  npx github:yungSNAT/Puritanical tools restore    # remove exactly what trim added
+  npx --allow-git=root github:yungSNAT/Puritanical tools            # schema size vs. your own calls, last 30 days
+  npx --allow-git=root github:yungSNAT/Puritanical tools trim       # deny the heavy tools you have not used [--days N] [--dry-run]
+  npx --allow-git=root github:yungSNAT/Puritanical tools restore    # remove exactly what trim added
 
 Examples:
-  npx github:yungSNAT/Puritanical                  # auto-detect + install
-  npx github:yungSNAT/Puritanical --only claude    # just Claude Code
-  npx github:yungSNAT/Puritanical --dry-run        # preview
-  npx github:yungSNAT/Puritanical --stats          # what the compressor has saved
-  npx github:yungSNAT/Puritanical mcp wrap         # compress MCP tool output in Cursor, Codex, Gemini, ...
-  npx github:yungSNAT/Puritanical --update  # upgrade what is already installed
+  npx --allow-git=root github:yungSNAT/Puritanical                  # auto-detect + install
+  npx --allow-git=root github:yungSNAT/Puritanical --only claude    # just Claude Code
+  npx --allow-git=root github:yungSNAT/Puritanical --dry-run        # preview
+  npx --allow-git=root github:yungSNAT/Puritanical --stats          # what the compressor has saved
+  npx --allow-git=root github:yungSNAT/Puritanical mcp wrap         # compress MCP tool output in Cursor, Codex, Gemini, ...
+  npx --allow-git=root github:yungSNAT/Puritanical --update  # upgrade what is already installed
 `);
 }
 
@@ -255,7 +255,7 @@ function printStats(c, opts) {
     process.stdout.write('  no compression recorded yet\n\n');
     process.stdout.write(c.dim(`  ledger: ${p}\n`));
     process.stdout.write(c.dim('  it fills as the compressor elides oversized tool output.\n'));
-    process.stdout.write(c.dim("  nothing there after real use? check `npx github:yungSNAT/Puritanical --list` and that Puritanical is active.\n"));
+    process.stdout.write(c.dim("  nothing there after real use? check `npx --allow-git=root github:yungSNAT/Puritanical --list` and that Puritanical is active.\n"));
     return;
   }
 
@@ -279,7 +279,7 @@ function printList(c) {
     const scope = p.scope === 'project' ? c.dim(' (project-scoped)') : '';
     process.stdout.write(`  ${mark} ${p.label}${scope}\n`);
   }
-  process.stdout.write('\nRun ' + c.orange('npx github:yungSNAT/Puritanical') + ' to install for the detected (✓) agents.\n');
+  process.stdout.write('\nRun ' + c.orange('npx --allow-git=root github:yungSNAT/Puritanical') + ' to install for the detected (✓) agents.\n');
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -294,13 +294,13 @@ function runTools() {
 function reportNothingToDo({ opts, warn, note }) {
   if (opts.update) {
     warn('Nothing to update: Puritanical is not installed for any detected agent.');
-    note('Run `npx github:yungSNAT/Puritanical` to install it, or `npx github:yungSNAT/Puritanical --list` to see what we look for.');
+    note('Run `npx --allow-git=root github:yungSNAT/Puritanical` to install it, or `npx --allow-git=root github:yungSNAT/Puritanical --list` to see what we look for.');
     note('Project-scoped agents (Cursor, Windsurf, Cline, Kiro, Copilot, Antigravity) are per-repo:');
     note('run this from the project that has the rule file.');
     return;
   }
   warn('No supported agents detected.');
-  note('Run `npx github:yungSNAT/Puritanical --list` to see what we look for, or `--only <id>` to force one.');
+  note('Run `npx --allow-git=root github:yungSNAT/Puritanical --list` to see what we look for, or `--only <id>` to force one.');
 }
 
 function installFor(ctx, p) {
