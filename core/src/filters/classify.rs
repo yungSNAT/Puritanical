@@ -261,9 +261,8 @@ fn is_grep_cmd(c: &Classified) -> bool {
 
 fn push_kind(c: &mut Classified, bit: u16, name: &'static str) {
     c.kinds |= bit;
-    if !c.ordered_kinds.contains(&name) {
-        c.ordered_kinds.push(name);
-    }
+    debug_assert!(!c.ordered_kinds.contains(&name));
+    c.ordered_kinds.push(name);
 }
 
 fn compute_git_kinds(c: &mut Classified) {
