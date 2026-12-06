@@ -274,8 +274,11 @@ mod rab_tests {
                     .into(),
                     true,
                 ),
-                ("-----BEGIN OPENSSH PRIVATE KEY-----".into(), true),
-                ("-----BEGIN PRIVATE KEY-----".into(), true),
+                (
+                    concat!("-----BEGIN OPENSSH ", "PRIVATE KEY-----").into(),
+                    true,
+                ),
+                (concat!("-----BEGIN ", "PRIVATE KEY-----").into(), true),
                 (
                     "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n".into(),
                     false,
@@ -442,7 +445,7 @@ mod rab_tests {
         check(
             contains_credential,
             &[
-                ("-----BEGIN EC PRIVATE KEY-----".into(), true),
+                (concat!("-----BEGIN EC ", "PRIVATE KEY-----").into(), true),
                 (format!("ghp_{GH_BODY}"), true),
                 (format!("aws_secret_access_key={AWS_SECRET}"), true),
                 (format!("{JWT_HEADER}.{JWT_PAYLOAD}.{JWT_SIGNATURE}"), true),
