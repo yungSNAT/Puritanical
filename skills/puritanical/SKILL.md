@@ -37,7 +37,13 @@ Stop at the first rung that holds:
 6. One line?
 7. Only then: minimum code that works.
 
-Check a bug report against the current code and its callers. If the reported case and related cases already satisfy the contract, explain the evidence and leave the files alone. Otherwise fix where behaviour first diverges.
+For a reported defect, obtain evidence before editing:
+
+1. Identify the promised behaviour, then run the smallest existing check (or a read-only reproduction) for the reported case and one neighbouring case.
+2. If both pass and the relevant callers already satisfy the contract, make no tracked changes. Name the checks and the current behaviour. If a check cannot run or the evidence conflicts, state what remains unverified; do not call the report fixed.
+3. If the report reproduces, fix the earliest shared point that breaks the contract. Preserve caller-specific error handling and checks. Rerun the reproduction and neighbouring cases, then review changed paths for unrelated edits.
+
+Do not add a permanent diagnostic or test file merely to prove that an already-correct checkout needs no patch. For an actual fix, keep a regression test when the repository's conventions call for one.
 
 ## Thinking Is Billed Too
 
