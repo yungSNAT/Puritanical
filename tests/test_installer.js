@@ -265,6 +265,18 @@ test('dry-run changes nothing on disk', () => {
   assert.ok(!exists(under(proj, '.clinerules')), 'dry-run wrote nothing');
 });
 
+test('REGRESSION: --dry-run summary prints would install rather than installed', () => {
+  const home = absolutePath('home');
+  makeDir('home');
+  const r = runCLI(['--only', 'codex', '--dry-run'], {
+    env: { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home },
+  });
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /^\s+would install:\s+codex$/m);
+  assert.doesNotMatch(r.out, /\binstalled:/);
+  assert.ok(!exists(under(home, '.codex')), 'dry-run wrote into ~/.codex');
+});
+
 test('Pi install, dry-run, and uninstall delegate settings changes to Pi', { skip: process.platform === 'win32' }, () => {
   const home = absolutePath('home');
   makeDir('home');
@@ -839,7 +851,8 @@ test('--dry-run still reports success for shell-out agents', () => {
   const home = absolutePath('home');
   makeDir('home');
   const r = runCLI(['--only', 'gemini', '--dry-run'], { env: { HOME: home, USERPROFILE: home } });
-  assert.match(r.out, /installed:\s+gemini/);
+  assert.match(r.out, /would install:\s+gemini/);
+  assert.doesNotMatch(r.out, /\binstalled:/);
   assert.equal(r.status, 0);
 });
 

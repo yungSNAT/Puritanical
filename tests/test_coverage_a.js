@@ -369,7 +369,8 @@ test('Copilot CLI dry-run describes all files and writes nothing', (t) => {
   assert.match(result.out, /would write puritanical ruleset to/);
   assert.match(result.out, /would copy compressor to/);
   assert.match(result.out, /would write postToolUse hook/);
-  assert.match(result.out, /installed:\s+copilot-cli/);
+  assert.match(result.out, /would install:\s+copilot-cli/);
+  assert.doesNotMatch(result.out, /\binstalled:/);
   assert.equal(exists(copilot), false);
 });
 
