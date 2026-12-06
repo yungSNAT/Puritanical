@@ -23,6 +23,17 @@ fn the_tasks_are_tab_separated_triples() {
     assert_eq!(TASKS.lines().count() + TASKS_LARGE.lines().count(), 13);
 }
 
+#[test]
+fn a_skill_file_that_cannot_be_written_says_where() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, "---\nname: x\n---\nBody\n").unwrap();
+    let under = file.join("iso");
+    let e = write_skills(&under, &[("chisle", file.clone())]).unwrap_err();
+    let want = format!("{}: ", under.join("chisle.txt").display());
+    assert!(e.starts_with(&want), "{e}");
+}
+
 #[cfg(unix)]
 mod runs {
     use super::*;

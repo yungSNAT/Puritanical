@@ -93,6 +93,20 @@ fn the_ponytail_skill_is_found_in_the_plugin_cache() {
     );
 }
 
+#[test]
+fn a_ponytail_prompt_that_cannot_be_saved_says_where() {
+    let dir = repo();
+    let d = dir.path();
+    let pony = d.join("pony.md");
+    let iso = pony.join("iso");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let con = Console::new(&mut out, &mut err);
+    let c = ctx(d, &[("PONYTAIL_SKILL", &pony.to_string_lossy())]);
+    let e = ponytail(&c, &iso, &con).unwrap_err();
+    let want = format!("{}: ", iso.join("ponytail.txt").display());
+    assert!(e.starts_with(&want), "{e}");
+}
+
 #[cfg(unix)]
 mod runs {
     use super::*;

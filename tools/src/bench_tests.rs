@@ -309,6 +309,31 @@ fn exec_returns_at_the_deadline_whatever_descendants_hold() {
     );
 }
 
+/// Output still in the pipes when a child exits on its own is read before
+/// the result is fixed: its overflow counts, and it gets a grace past the
+/// deadline. A grandchild writing late stands in for a slow reader.
+#[cfg(unix)]
+#[test]
+fn exec_reads_what_a_child_left_in_the_pipes() {
+    let r = exec(&mut sh("printf 01234567890"), b"", limits(5000, 10, false));
+    assert!(r.overflow && !r.ok());
+    assert_eq!(r.stdout, "0123456789");
+    let r = exec(
+        &mut sh("printf 0123456789; (sleep 0.2; printf x) &"),
+        b"",
+        limits(5000, 10, false),
+    );
+    assert!(r.overflow && !r.timed_out && !r.ok());
+    assert_eq!(r.stdout, "0123456789");
+    let r = exec(
+        &mut sh("sleep 0.9; printf a; (sleep 0.25; printf b) &"),
+        b"",
+        limits(1000, 100, false),
+    );
+    assert!(r.ok(), "timed out: {}", r.timed_out);
+    assert_eq!(r.stdout, "ab");
+}
+
 /// An executable shell script named `name` in `dir`.
 #[cfg(unix)]
 pub fn stub(dir: &Path, name: &str, body: &str) -> PathBuf {
