@@ -157,6 +157,24 @@ function uninstallCopilotCli(ctx) {
       'puritanical-dedup', '.puritanical-compress-stats.json']));
 }
 
+// The hook group the installer added to Antigravity's hooks.json (the file
+// goes once nothing else is in it), the runner copy and its state. The
+// user's other hook groups stay as they are.
+function uninstallAntigravity(ctx) {
+  const root = ENV.antigravityDir();
+  const file = path.join(root, 'hooks.json');
+  const n = removeEntries(ctx, root, [NAME + '-hooks', NAME + '-spill', NAME + '-dedup', '.' + NAME + '-compress-stats.json',
+    '.' + NAME + '-compress-last.json']);
+  let cfg;
+  try { cfg = JSON.parse(FENCE.readText(file)); } catch { return n; }
+  if (!cfg || !Object.hasOwn(cfg, NAME)) return n;
+  delete cfg[NAME];
+  if (!ctx.opts.dryRun && Object.keys(cfg).length) FENCE.writeText(file, JSON.stringify(cfg, null, 2) + '\n');
+  else if (!ctx.opts.dryRun) FENCE.removeTree(file);
+  ctx.note('  removed the ' + NAME + ' hook from ' + file);
+  return n + 1;
+}
+
 // MCP servers routed through the proxy by `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap`: restore
 // their original commands before anything else could remove the proxy.
 function uninstallMcp(ctx) {
@@ -176,6 +194,7 @@ const STEPS = [
   ['opencode', uninstallOpencode],
   ['hermes', uninstallHermes],
   ['copilot-cli', uninstallCopilotCli],
+  ['antigravity', uninstallAntigravity],
 ];
 
 function uninstall(ctx, providers) {

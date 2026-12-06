@@ -9,6 +9,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Added
 
+- Antigravity now gets command-output filtering. `--only antigravity` adds a `PreToolUse` hook on `run_command` to `~/.gemini/config/hooks.json`, in its own `puritanical` group beside the user's other hooks, and copies the wrapper to `~/.gemini/config/puritanical-hooks/`. The hook runs test, build and install commands through `hooks/puritanical-run.js`, as Claude Code's `Bash` pre-hook does, when Antigravity CLI's `toolPermission` is `always-proceed` or `PURITANICAL_COMPRESS_WRAP=1` is set. It leaves alone any program a deny or ask `command(...)` or `unsandboxed(...)` rule names, wraps nothing under a `*` or `regex:` rule or an unreadable settings file, answers `allow` so Antigravity's own permission policy still decides, and passes any payload it does not recognise through unchanged. Savings go to `~/.gemini/config` (`--stats --only antigravity`). `--uninstall --only antigravity` removes the group, the copy and its state, and deletes `hooks.json` only when nothing else is left in it. Not on Windows. The approach follows the upstream project's Antigravity hook.
 - 2 paired agentic fixtures with the same task text: `shipping-report-live`, where a reported boundary defect is real, and `shipping-report-stale`, where the checkout is already correct and any final diff fails. They are new and unscored. `benchmarks/agentic/PURITANICAL-HEAD-TO-HEAD.md` sets out a rules-only comparison against the upstream project; it publishes a method and no results.
 
 ### Changed

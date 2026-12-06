@@ -246,6 +246,7 @@ function printStats(c, opts) {
   const only = opts.only.length === 1 ? opts.only[0] : null;
   const dir = only === 'opencode' ? ENV.opencodeStateDir()
     : only === 'copilot-cli' ? ENV.copilotDir()
+    : only === 'antigravity' ? ENV.antigravityDir()
     : ENV.claudeDir(opts);
   const p = path.join(dir, '.puritanical-compress-stats.json'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   process.stdout.write(c.orange('puritanical') + ': tool-output savings\n\n');
@@ -305,7 +306,7 @@ function reportNothingToDo({ opts, warn, note }) {
 
 function installFor(ctx, p) {
   if (p.id === 'claude') CLAUDE.installClaude(ctx);
-  else if (INSTALLERS.has(p.id)) INSTALLERS.get(p.id)(ctx);
+  else if (INSTALLERS.has(p.id)) INSTALLERS.get(p.id)(ctx, p);
   else installProjectRule(ctx, p);
 }
 

@@ -19,7 +19,8 @@ Detects supported agents and installs Puritanical for each:
 | Copilot CLI | fenced ruleset in `~/.copilot/copilot-instructions.md` + `postToolUse` compression hook | global |
 | OpenCode | fenced ruleset + skills + compression plugin under the configured OpenCode root | global |
 | Hermes Agent | skills in `~/.hermes/skills` (Agent Skills standard, `/puritanical` commands) | global |
-| Cursor / Windsurf / Cline / Kiro / Copilot / Antigravity | rule file in current project | project |
+| Antigravity | rule file in current project + `PreToolUse` command hook in `~/.gemini/config/hooks.json` (not on Windows) | project rule, global hook |
+| Cursor / Windsurf / Cline / Kiro / Copilot | rule file in current project | project |
 
 ```bash
 npx --allow-git=root github:yungSNAT/Puritanical --list          # detect only
@@ -207,7 +208,7 @@ Add `--only <id>` to update one agent. The native command is listed where the ag
 | Cline | `npx --allow-git=root github:yungSNAT/Puritanical --update --only cline` | **Run inside the project.** |
 | Kiro | `npx --allow-git=root github:yungSNAT/Puritanical --update --only kiro` | **Run inside the project.** |
 | GitHub Copilot | `npx --allow-git=root github:yungSNAT/Puritanical --update --only copilot` | **Run inside the project.** |
-| Antigravity | `npx --allow-git=root github:yungSNAT/Puritanical --update --only antigravity` | **Run inside the project.** Writes `.agents/rules/puritanical.md`. |
+| Antigravity | `npx --allow-git=root github:yungSNAT/Puritanical --update --only antigravity` | **Run inside the project.** Writes `.agents/rules/puritanical.md` and refreshes the command hook under `~/.gemini/config`. |
 
 The last six keep their rule file inside the repo, because that is how those agents load rules. `--update` looks for that file in the current directory, so running it from `~` reports *"Nothing to update"* even when the project is set up correctly. Run it once per repo that has one.
 
@@ -314,6 +315,17 @@ safely (subshells, `$(...)`, background jobs, watch mode). Output reaches Claude
 the command ends, not as it streams. `PURITANICAL_COMPRESS_WRAP=1` turns it on in every
 permission mode (expect prompts for the wrapped command unless you allow it);
 `PURITANICAL_COMPRESS_WRAP=0` turns it off. Not on Windows.
+
+Antigravity gets the same wrapper through a `PreToolUse` hook on `run_command`. The
+installer adds it to `~/.gemini/config/hooks.json` under its own `puritanical` group, beside
+any hooks you already have, and copies the wrapper to `~/.gemini/config/puritanical-hooks/`;
+`--uninstall --only antigravity` removes both and leaves your other groups as they were. The
+hook wraps only when Antigravity CLI's `toolPermission` is `always-proceed` in
+`~/.gemini/antigravity-cli/settings.json`, never touches a program named by a deny or ask
+`command(...)` or `unsandboxed(...)` rule there, wraps nothing when a rule uses `*` or
+`regex:`, and answers `allow`, which leaves the decision to Antigravity's own permission
+policy. The Antigravity app keeps its permission settings elsewhere, so there it needs
+`PURITANICAL_COMPRESS_WRAP=1`. Not on Windows: the installer adds no hook there.
 
 The same hook can also refuse. It is off by default; `PURITANICAL_GUARD_DEPS=1` makes it deny a Bash
 command that names a package to add or upgrade (`npm`, `pnpm`, `yarn` or `bun` add and install,

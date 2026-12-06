@@ -11,7 +11,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
 
-const { rewriteCommand, guardedPrograms } = require('../hooks/puritanical-run');
+const { rewriteCommand, guardedPrograms, antigravityGuarded } = require('../hooks/puritanical-run');
 
 const RUNNER = path.join(__dirname, '..', 'hooks', 'puritanical-run.js');
 const P = 'RUN ';
@@ -74,6 +74,78 @@ test('hook: wraps only in bypassPermissions mode unless PURITANICAL_COMPRESS_WRA
   assert.ok(hook({ ...base, permission_mode: 'default' }, { ...env, PURITANICAL_COMPRESS_WRAP: '1' }));
   assert.equal(hook({ ...base, permission_mode: 'bypassPermissions' }, { ...env, PURITANICAL_COMPRESS_WRAP: '0' }), null);
   assert.equal(hook({ ...base, tool_name: 'Read', permission_mode: 'bypassPermissions' }, env), null);
+});
+
+// Antigravity's PreToolUse answer for one run_command payload, with HOME as the fixture home.
+function agy(input, env = {}) {
+  const r = spawnSync(process.execPath, [RUNNER, '--antigravity'], {
+    input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8',
+    env: { ...process.env, HOME: process.cwd(), PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS_WRAP: '', ...env },
+  });
+  assert.equal(r.status, 0);
+  return JSON.parse(r.stdout);
+}
+const agyCall = (CommandLine, name = 'run_command') => ({ toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse' });
+const agySettings = (s) => {
+  fs.mkdirSync('.gemini/antigravity-cli', { recursive: true });
+  fs.writeFileSync('.gemini/antigravity-cli/settings.json', typeof s === 'string' ? s : JSON.stringify(s));
+};
+
+test('antigravity: wraps run_command only under always-proceed or PURITANICAL_COMPRESS_WRAP=1', { skip: process.platform === 'win32' }, () => {
+  const pass = { decision: 'allow' };
+  assert.deepEqual(agy(agyCall('npm test')), pass, 'no settings file: default request-review');
+  assert.ok(agy(agyCall('npm test'), { PURITANICAL_COMPRESS_WRAP: '1' }).overwrite, 'opt-in without settings');
+  agySettings({ toolPermission: 'always-proceed' });
+  const out = agy(agyCall('cd app && npm test'));
+  assert.equal(out.decision, 'allow', 'never approves on its own');
+  const state = path.join(process.cwd(), '.gemini', 'config');
+  assert.equal(out.overwrite.CommandLine, `cd app && ${process.execPath} ${RUNNER} --state-dir ${state} -- npm test`);
+  assert.deepEqual(Object.keys(out.overwrite), ['CommandLine'], 'only CommandLine is replaced');
+  assert.deepEqual(agy(agyCall(out.overwrite.CommandLine)), pass, 'already wrapped');
+  assert.deepEqual(agy(agyCall('git status')), pass, 'nothing to wrap');
+  assert.deepEqual(agy(agyCall('npm test', 'read_file')), pass, 'not run_command');
+  for (const env of [{ PURITANICAL_COMPRESS_WRAP: '0' }, { PURITANICAL_COMPRESS: '0' }, { PURITANICAL_COMPRESS_FILTERS: '0' }, { PURITANICAL_DEFAULT_MODE: 'off' }]) {
+    assert.deepEqual(agy(agyCall('npm test'), env), pass, JSON.stringify(env));
+  }
+  agySettings({ toolPermission: 'request-review' });
+  assert.deepEqual(agy(agyCall('npm test')), pass, 'request-review');
+  assert.ok(agy(agyCall('npm test'), { PURITANICAL_COMPRESS_WRAP: '1' }).overwrite, 'opt-in');
+  agySettings('{"toolPermission": "always-proceed",');
+  assert.deepEqual(agy(agyCall('npm test'), { PURITANICAL_COMPRESS_WRAP: '1' }), pass, 'unreadable settings: its rules are unknown');
+});
+
+test('antigravity: programs named by deny or ask rules are never wrapped', { skip: process.platform === 'win32' }, () => {
+  agySettings({ toolPermission: 'always-proceed', permissions: { deny: ['command(npm install)', 'read_file(.env)', 7], ask: ['unsandboxed(cargo)'] } });
+  const line = agy(agyCall('npm install x && cargo test && go test ./...')).overwrite.CommandLine;
+  assert.ok(line.startsWith('npm install x && cargo test && ') && line.endsWith(' -- go test ./...'), line);
+  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)']) {
+    agySettings({ toolPermission: 'always-proceed', permissions: { ask: [rule] } });
+    assert.deepEqual(agy(agyCall('go test ./...')), { decision: 'allow' }, rule);
+  }
+  assert.deepEqual(antigravityGuarded(undefined), new Set());
+  assert.deepEqual(antigravityGuarded({ deny: 'command(npm)' }), new Set(['npm']));
+});
+
+test('antigravity: any payload it does not recognise passes through unchanged', () => {
+  for (const input of ['{not json', 'null', '7', '{}', { toolCall: null }, { toolCall: { name: 'run_command' } },
+    { toolCall: { name: 'run_command', args: { CommandLine: 42 } } }, { tool_name: 'Bash', tool_input: { command: 'npm test' } }]) {
+    assert.deepEqual(agy(input, { PURITANICAL_COMPRESS_WRAP: '1' }), { decision: 'allow' }, JSON.stringify(input));
+  }
+});
+
+test('runner: --state-dir keeps savings out of the Claude Code folder', { skip: process.platform === 'win32' }, () => {
+  const dir = process.cwd();
+  const lines = Array.from({ length: 30 }, (_, i) => `--- PASS: TestOk${i} (0.00s)`).join('\n');
+  fs.writeFileSync('fake-test.js', `process.stdout.write(${JSON.stringify(lines + '\n--- FAIL: TestBad (0.00s)\nFAIL\n')}); process.exit(3);`);
+  fs.writeFileSync('go', `#!/bin/sh\nexec "${process.execPath}" "${path.resolve('fake-test.js')}"\n`, { mode: 0o755 });
+  fs.mkdirSync('claude');
+  const r = spawnSync(process.execPath, [RUNNER, '--state-dir', path.resolve('agy'), '--', 'go', 'test'], {
+    encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}`, CLAUDE_CONFIG_DIR: path.resolve('claude') },
+  });
+  assert.equal(r.status, 3);
+  assert.equal(r.stdout, '--- FAIL: TestBad (0.00s)\nFAIL\n');
+  assert.ok(JSON.parse(fs.readFileSync('agy/.puritanical-compress-stats.json', 'utf8')).savedChars > 0);
+  assert.deepEqual(fs.readdirSync('claude'), []);
 });
 
 test('runner: filters a failing run and keeps its exit status and streams', { skip: process.platform === 'win32' }, () => {
