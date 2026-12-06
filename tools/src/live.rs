@@ -83,7 +83,6 @@ pub fn run(ctx: &Ctx, args: &[String], con: &Console) -> u8 {
 fn find_skill(ctx: &Ctx, name: &str) -> PathBuf {
     let home = bench::home(ctx);
     let found = [
-        PathBuf::from(format!("/home/jay/Desktop/{name}/skills/{name}/SKILL.md")),
         home.join(format!(".agents/skills/{name}/SKILL.md")),
         home.join(format!(
             ".pi/agent/git/github.com/DietrichGebert/{name}/skills/{name}/SKILL.md"

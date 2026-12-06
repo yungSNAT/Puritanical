@@ -131,10 +131,15 @@ pub struct Limits {
 /// How long the pipes may still drain once a killed child has exited.
 const DRAIN: Duration = Duration::from_millis(100);
 
+/// How long past the deadline the pipes may still drain once a child has
+/// exited on its own.
+const GRACE: Duration = Duration::from_millis(500);
+
 /// Runs `cmd` with `input` on stdin and both outputs captured.
 ///
-/// Like Node, it stops reading at a kill, and it never reads past the
-/// deadline, so a descendant still holding the pipes cannot hold the call.
+/// Like Node, it stops reading at a kill. A child that exits on its own has
+/// its pipes read to their end, but not past the later of the deadline and
+/// a short grace, so a descendant still holding them cannot hold the call.
 pub fn exec(cmd: &mut Command, input: &[u8], limits: Limits) -> Done {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -155,18 +160,20 @@ pub fn exec(cmd: &mut Command, input: &[u8], limits: Limits) -> Done {
     let out = read_off(child.stdout.take(), limits.max_buffer, &over);
     let err = read_off(child.stderr.take(), limits.max_buffer, &over);
     let (status, timed_out) = wait(&mut child, limits, &over);
-    let overflow = over.load(Ordering::SeqCst);
-    let until = if timed_out || overflow {
-        Instant::now() + DRAIN
+    let now = Instant::now();
+    let until = if timed_out || over.load(Ordering::SeqCst) {
+        now + DRAIN
     } else {
-        deadline
+        deadline.max(now + GRACE)
     };
+    // The readers may still find an overflow, so it is read after them.
+    let (stdout, stderr) = (out.taken(until), err.taken(until));
     Done {
-        stdout: out.taken(until),
-        stderr: err.taken(until),
+        stdout,
+        stderr,
         status: Some(status),
         timed_out,
-        overflow,
+        overflow: over.load(Ordering::SeqCst),
         spawn_error: None,
     }
 }
