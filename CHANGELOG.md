@@ -7,6 +7,12 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Changed
+
+- The benchmark runners are now `puritanical-tools` commands: `quality-grade` (was `benchmarks/quality/grade.js`), `quality-run` (`benchmarks/quality/run.js`), `agentic-run` (`benchmarks/agentic/run.js`), `ablation` (`benchmarks/run-ablation.js`) and `live` (`benchmarks/run-live.sh`; `npm run bench` calls it). Arguments and environment variables are unchanged, and re-grading the committed quality transcripts gives identical output. `benchmarks/quality/grade-cell.js` still runs each code answer inside bubblewrap. `benchmarks/stats.js` is gone; the Rust statistics were already its replacement.
+
+## [4.1.0] - 2026-12-06
+
 ### Added
 
 - An opt-in guard that refuses a command naming a package to add or upgrade. With `PURITANICAL_GUARD_DEPS=1`, the `PreToolUse` hook (`hooks/puritanical-run.js`) denies a Bash command that names a package for `npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`, `pip install`, `uv add` or `go get`, and tells the agent to ask you. It cannot tell a new package from one already installed. `PURITANICAL_GUARD_DEPS_ALLOW=name,name` allows named packages and `PURITANICAL_GUARD_DEPS=0` turns the guard off. A bare `npm install`, a global install and a `--dry-run` pass; it is off by default, reads the command text only, and fails open if the hook errors. Not on Windows. INSTALL.md lists what it does not inspect.
@@ -14,7 +20,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
-- The benchmark runners are now `puritanical-tools` commands: `quality-grade` (was `benchmarks/quality/grade.js`), `quality-run` (`benchmarks/quality/run.js`), `agentic-run` (`benchmarks/agentic/run.js`), `ablation` (`benchmarks/run-ablation.js`) and `live` (`benchmarks/run-live.sh`; `npm run bench` calls it). Arguments and environment variables are unchanged, and re-grading the committed quality transcripts gives identical output. `benchmarks/quality/grade-cell.js` still runs each code answer inside bubblewrap. `benchmarks/stats.js` is gone; the Rust statistics were already its replacement.
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.1.0; the Wasm core crate is 4.1.0. The committed Wasm file is unchanged by the version bump.
 - The input-axis replay is now `puritanical-tools replay [claude|pi] [dir]`, a Rust port of `benchmarks/replay-compress.js` that needs Rust 1.100 or later, not Node. It prints the same report for the same transcripts, apart from the differences listed in the module doc of `tools/src/replay.rs`. `benchmarks/replay-compress.js` and `benchmarks/replay-commands.js` (which nothing called) are removed, and `tests/test_replay.js` goes with them.
 
 ### Fixed

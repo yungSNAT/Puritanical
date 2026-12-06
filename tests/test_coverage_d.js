@@ -77,6 +77,38 @@ test('OpenCode plugin remains a no-op when neither compressor nor config module 
   ]);
 });
 
+test('OpenCode plugin rethrows a compressor load failure other than a missing module', (t) => {
+  const home = tempRoot(t, 'puritanical-cov-plugin-rethrow-');
+
+  const script = `
+    const Module = require('node:module');
+    const originalLoad = Module._load;
+    const requests = [];
+    Module._load = function(request, parent, isMain) {
+      if (typeof request === 'string' && request.endsWith('puritanical-compress-output.js')) {
+        requests.push(request);
+        const error = new Error('local hook access denied');
+        error.code = 'EACCES';
+        throw error;
+      }
+      return originalLoad.call(this, request, parent, isMain);
+    };
+
+    import(${JSON.stringify(pathToFileURL(OPENCODE_PLUGIN).href)}).then(
+      () => process.stdout.write(JSON.stringify({ loaded: true, requests })),
+      error => process.stdout.write(JSON.stringify({ code: error.code, message: error.message, requests }))
+    );
+  `;
+
+  const result = runScript(script, [], isolatedCompressionEnv(home));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    code: 'EACCES',
+    message: 'local hook access denied',
+    requests: ['./puritanical-hooks/puritanical-compress-output.js'],
+  });
+});
+
 test('OpenCode plugin uses fallback mode and legacy state-directory accessors', (t) => {
   const home = tempRoot(t, 'puritanical-cov-plugin-config-');
   const stateDir = under(home, 'legacy-state');
