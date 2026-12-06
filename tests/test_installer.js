@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /* global __dirname, process, require -- Node.js runtime */
 // Integration tests for bin/install.js — runs the real CLI against temp dirs.
 // Covers the no-shell-out paths: project rule install, dry-run, list, idempotency.
@@ -272,7 +272,7 @@ test('REGRESSION: --dry-run summary prints would install rather than installed',
     env: { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home },
   });
   assert.equal(r.status, 0, r.out);
-  assert.match(r.out, /^\s+would install:\s+codex$/m);
+  assert.match(r.out, /^ {2}would install: codex$/m);
   assert.doesNotMatch(r.out, /\binstalled:/);
   assert.ok(!exists(under(home, '.codex')), 'dry-run wrote into ~/.codex');
 });

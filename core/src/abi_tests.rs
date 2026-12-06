@@ -1,9 +1,9 @@
-use super::{
-    ARG0, ARG1, ARG2, MAX_CACHED_U16, arg_buf, bound_for_opencode_u16, compress_u16,
+﻿use super::{
+    ARG0, ARG1, ARG2, MAX_CACHED_U16, RESULT, arg_buf, bound_for_opencode_u16, compress_u16,
     contains_credential_u16, duplicate_marker_u16, env_assign_end_u16, filter_command_u16,
     filter_sections_u16, is_old_statusline_u16, is_owned_statusline_u16, kinds_for_u16,
     minify_json_u16, requested_mode_u16, result_ptr, salvage_line_u16, scrub_u16, split_nul,
-    unsafe_tool_name_u16, wrappable_u16,
+    unsafe_tool_name_u16, with_slot, wrappable_u16,
 };
 use crate::utf16::{str_from_u16_lossy, u16_from_str};
 
@@ -11,10 +11,10 @@ fn write_slot_u16(slot: u32, units: &[u16]) {
     let ptr = arg_buf(slot, units.len());
     assert!(!ptr.is_null());
     if !units.is_empty() {
-        // SAFETY: `arg_buf(slot, units.len())` sized the slot buffer to `units.len()` `u16` elements
-        // and returned its writable linear pointer; no other reference into that slot is active.
-        let dst = unsafe { std::slice::from_raw_parts_mut(ptr, units.len()) };
-        dst.copy_from_slice(units);
+        with_slot(slot, |buf| {
+            assert!(std::ptr::eq(buf.as_ptr(), ptr));
+            buf.copy_from_slice(units);
+        });
     }
 }
 
@@ -29,10 +29,12 @@ fn read_result_opt(len: isize) -> Option<String> {
     let n = usize::try_from(len).expect("non-negative result length");
     let ptr = result_ptr();
     assert!(!ptr.is_null());
-    // SAFETY: `store_result` populated `RESULT` with `n` `u16` elements and no ABI call mutates
-    // `RESULT` while this slice is read.
-    let slice = unsafe { std::slice::from_raw_parts(ptr, n) };
-    Some(str_from_u16_lossy(slice))
+    RESULT.with(|r| {
+        let buf = r.borrow();
+        assert_eq!(buf.len(), n);
+        assert!(std::ptr::eq(buf.as_ptr(), ptr));
+        Some(str_from_u16_lossy(&buf))
+    })
 }
 
 #[test]
