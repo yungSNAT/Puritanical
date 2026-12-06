@@ -134,14 +134,7 @@ fn go(ctx: &Ctx, args: &[String], con: &Console) -> Result<(), (String, u8)> {
     };
     let (seeds, par) = (&args[1], &args[2]);
     let model = ctx.var("MODEL").unwrap_or("claude-haiku-4-5-20251001");
-    let names = specs
-        .iter()
-        .map(|s| s.split('=').next().unwrap_or_default());
-    if let Some(bad) = names.into_iter().find(|n| !valid(n)) {
-        let shown = js::stringify(&Value::String(bad.into()), 0);
-        let why = "use letters, digits, '-', '_' and '.', not leading '.'";
-        return Err((format!("ablation: invalid arm name {shown}: {why}"), 2));
-    }
+    check_names(specs)?;
     let fail = |e: String| (e, 1);
     let iso = bench::temp(ctx, "chisle-ablation-").map_err(fail)?;
     let work = bench::temp(ctx, "chisle-ablation-work-").map_err(fail)?;
@@ -175,6 +168,19 @@ fn go(ctx: &Ctx, args: &[String], con: &Console) -> Result<(), (String, u8)> {
         con.say("STOPPED after repeated failures (usage limit?). Re-run to resume.");
     } else {
         con.say(&format!("done -> {out}"));
+    }
+    Ok(())
+}
+
+/// Each spec's arm name, before `=`, must be a safe file name part.
+fn check_names(specs: &[String]) -> Result<(), (String, u8)> {
+    let names = specs
+        .iter()
+        .map(|s| s.split('=').next().unwrap_or_default());
+    if let Some(bad) = names.into_iter().find(|n| !valid(n)) {
+        let shown = js::stringify(&Value::String(bad.into()), 0);
+        let why = "use letters, digits, '-', '_' and '.', not leading '.'";
+        return Err((format!("ablation: invalid arm name {shown}: {why}"), 2));
     }
     Ok(())
 }

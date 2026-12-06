@@ -173,12 +173,17 @@ fn isolate(ctx: &Ctx, pi: bool, root: &Path) -> Result<tempfile::TempDir, (Strin
     if let Some((_, f)) = skills.iter().find(|(_, f)| !f.is_file()) {
         return Err((format!("missing skill: {}", f.display()), 1));
     }
-    for (name, f) in &skills {
-        let text = js::read(f).unwrap_or_default();
-        crate::write(&iso.path().join(format!("{name}.txt")), &strip_fm(&text))
-            .map_err(|e| (e, 1))?;
-    }
+    write_skills(iso.path(), &skills).map_err(|e| (e, 1))?;
     Ok(iso)
+}
+
+/// Each skill's body, front matter stripped, as `<name>.txt` in `dir`.
+fn write_skills(dir: &Path, skills: &[(&str, PathBuf)]) -> Result<(), String> {
+    for (name, f) in skills {
+        let text = js::read(f).unwrap_or_default();
+        crate::write(&dir.join(format!("{name}.txt")), &strip_fm(&text))?;
+    }
+    Ok(())
 }
 
 /// The task list `SUITE` picks. The default stays byte-identical so committed
@@ -232,27 +237,28 @@ fn go(ctx: &Ctx, args: &[String], con: &Console) -> Result<(), (String, u8)> {
         .split_whitespace()
         .collect();
     for line in tasks.split('\n') {
-        let mut fields = line.splitn(3, '\t').chain(["", "", ""]);
-        let mut field = || fields.next().unwrap_or_default();
-        let (id, kind, prompt) = (field(), field(), field());
-        if id.is_empty() {
-            continue;
-        }
-        con.say(&format!("task: {id} ({kind})"));
-        // Arms are independent, so they run at once; waiting per task keeps
-        // rate-limit pressure bounded and output readable.
-        std::thread::scope(|s| {
-            for arm in &arms {
-                let live = &live;
-                s.spawn(move || live.cell(con, arm, id, prompt));
-            }
-        });
+        live.task(con, &arms, line);
     }
     con.say(&format!("done. raw JSON in {}/", raw.display()));
     Ok(())
 }
 
 impl Live<'_> {
+    /// Runs one `id<TAB>kind<TAB>prompt` line of the suite on every arm.
+    fn task(&self, con: &Console, arms: &[&str], line: &str) {
+        let mut fields = line.splitn(3, '\t').chain(["", "", ""]);
+        let mut field = || fields.next().unwrap_or_default();
+        let (id, kind, prompt) = (field(), field(), field());
+        con.say(&format!("task: {id} ({kind})"));
+        // Arms are independent, so they run at once; waiting per task keeps
+        // rate-limit pressure bounded and output readable.
+        std::thread::scope(|s| {
+            for arm in arms {
+                s.spawn(move || self.cell(con, arm, id, prompt));
+            }
+        });
+    }
+
     /// Pi's event stream kept as `<cell>.jsonl`, then normalised into `tmp`.
     fn pi(
         &self,

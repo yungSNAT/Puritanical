@@ -56,7 +56,7 @@ mod runs {
     use super::*;
     use crate::bench::tests::{path_with, stub};
 
-    const ANSWER: &str = r#"case "$*" in *fail*) exit 1;; *limit*) printf '{"result":"usage limit","usage":{"output_tokens":1}}';; esac; echo "$*" >> "$STUB_LOG"; printf '{"result":"4","usage":{"output_tokens":2}}'"#;
+    const ANSWER: &str = r#"case "$*" in *break*) rm -rf "$RAW_DIR"; : > "$RAW_DIR";; *fail*) exit 1;; *limit*) printf '{"result":"usage limit","usage":{"output_tokens":1}}';; esac; echo "$*" >> "$STUB_LOG"; printf '{"result":"4","usage":{"output_tokens":2}}'"#;
 
     fn quality(dir: &Path, env: &[(&str, &str)], args: &[&str]) -> crate::Out {
         stub(&dir.join("bin"), "claude", ANSWER);
@@ -101,6 +101,35 @@ mod runs {
         assert!(again.stdout.starts_with(
             "model claude-haiku-4-5-20251001 | seeds 3 | parallel 8 | 0 of 12 cells to run\n"
         ));
+    }
+
+    #[test]
+    fn a_cell_that_cannot_be_saved_says_why() {
+        let dir = repo("---\n---\nRules");
+        let d = dir.path();
+        std::fs::write(
+            d.join("benchmarks/quality/code.json"),
+            r#"[{"id":"c","prompt":"break"}]"#,
+        )
+        .unwrap();
+        std::fs::write(d.join("benchmarks/quality/math.json"), "[]").unwrap();
+        let out = quality(d, &[], &["m", "1", "1"]);
+        let raw = d.join("raw");
+        assert!(
+            out.stdout.contains("done. 0 written, 0 failed"),
+            "{}",
+            out.stdout
+        );
+        let lines: Vec<&str> = out.stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", out.stderr);
+        let cell = raw.join("code__c__");
+        assert!(
+            lines
+                .iter()
+                .all(|l| l.starts_with(&cell.display().to_string()) && l.contains("__1.json: ")),
+            "{}",
+            out.stderr
+        );
     }
 
     #[test]

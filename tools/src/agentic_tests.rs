@@ -1,82 +1,6 @@
 use super::*;
 use crate::bench::tests::{ctx, streamed};
 
-#[test]
-fn summaries_and_blocks_follow_the_old_records() {
-    assert_eq!(
-        summarize(&json!({ "command": "npm test", "path": "x" })),
-        "npm test"
-    );
-    assert_eq!(summarize(&json!({ "pattern": "fn main" })), "fn main");
-    assert_eq!(
-        summarize(&json!({ "file_path": "/a/b.js", "offset": 10 })),
-        "b.js [10+]"
-    );
-    assert_eq!(
-        summarize(&json!({ "file_path": "/a/b.js", "limit": 5 })),
-        "b.js [1+5]"
-    );
-    assert_eq!(
-        summarize(&json!({ "file_path": "/", "path": "src" })),
-        "src"
-    );
-    assert_eq!(
-        summarize(&json!({ "command": "x".repeat(150) })),
-        "x".repeat(100)
-    );
-    let mut calls = Vec::new();
-    record_block(
-        &mut calls,
-        &json!({ "type": "tool_use", "name": "Read", "input": { "file_path": "a.js" } }),
-    );
-    record_block(
-        &mut calls,
-        &json!({ "type": "tool_result", "content": [{ "text": "ab" }, { "x": 1 }], "is_error": true }),
-    );
-    record_block(
-        &mut calls,
-        &json!({ "type": "tool_result", "content": "ignored" }),
-    );
-    record_block(&mut calls, &json!({ "type": "tool_use" }));
-    record_block(&mut calls, &json!({ "type": "tool_result", "content": 5 }));
-    assert_eq!(
-        Value::Array(calls.into_iter().map(Value::Object).collect()),
-        json!([{ "tool": "Read", "input": "a.js", "chars": 2, "error": true }, { "input": "", "chars": 0 }])
-    );
-}
-
-#[test]
-fn a_run_record_holds_totals_calls_and_prompts() {
-    let norm = |v: &Value| serde_json::from_str::<Value>(&stringify(v, 0)).unwrap();
-    let stream = [
-        json!({ "type": "assistant", "message": { "id": "a", "usage": { "input_tokens": 1, "cache_read_input_tokens": 2 }, "content": [] } }),
-        json!({ "type": "assistant", "message": { "id": "b", "usage": { "input_tokens": 5 } } }),
-        json!({ "type": "assistant", "message": { "id": "a", "usage": { "input_tokens": 4 } } }),
-        json!({ "type": "assistant", "message": { "id": {}, "usage": { "input_tokens": 1 } } }),
-        json!({ "type": "assistant", "message": { "id": {}, "usage": { "input_tokens": 1 } } }),
-        json!({ "type": "result", "result": " done ", "usage": { "output_tokens": 7, "input_tokens": 3 }, "total_cost_usd": 0.5, "num_turns": 2 }),
-    ]
-    .map(|v| v.to_string())
-    .join("\n");
-    let mut rec = Map::new();
-    record_run(&mut rec, &format!("{stream}\nnot json"));
-    assert_eq!(
-        norm(&Value::Object(rec.clone())),
-        json!({ "out_tokens": 7, "input_tokens": 3, "cost_usd": 0.5, "turns": 2, "answer": "done", "tool_calls": [], "request_prompts": [4, 5, 1, 1] })
-    );
-    assert!(!limit_hit(&rec));
-    let mut rec = Map::new();
-    record_run(&mut rec, r#"{"type":"result","usage":{}}"#);
-    assert_eq!(
-        norm(&Value::Object(rec.clone())),
-        json!({ "input_tokens": 0, "cost_usd": 0, "turns": 0, "answer": "", "tool_calls": [], "request_prompts": [] })
-    );
-    assert!(limit_hit(&rec));
-    let mut rec = Map::new();
-    record_run(&mut rec, "");
-    assert_eq!(rec["out_tokens"], json!(0));
-}
-
 fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
@@ -125,6 +49,23 @@ fn setup_failures_stop_the_run() {
         go(&[("ARMS", "ponytail")]),
         "ponytail SKILL.md not found; set PONYTAIL_SKILL\n"
     );
+    let cache = d.join(".claude/plugins/cache/ponytail/ponytail");
+    std::fs::create_dir_all(cache.join("0.9")).unwrap();
+    let skill = cache.join("1.0/skills/ponytail/SKILL.md");
+    crate::write(&skill, "---\nname: p\n---\nPony\n").unwrap();
+    let env = [
+        ("HOME", home.as_str()),
+        ("ARMS", "ponytail"),
+        ("FIXTURES", "nope"),
+    ];
+    let out = streamed(run, &ctx(d, &env), &[]);
+    assert_eq!(
+        (out.stdout, out.stderr),
+        (
+            format!("ponytail skill: {}\n", skill.display()),
+            "unknown fixture in FIXTURES=nope\n".into()
+        )
+    );
     assert_eq!(
         go(&[("FIXTURES", "fx,nope")]),
         "unknown fixture in FIXTURES=fx,nope\n"
@@ -150,6 +91,9 @@ mod runs {
     const AGENT: &str = r#"echo "$*" > "$HOME/args"
 case "$*" in *limit*) printf '{"type":"result","result":"usage limit","usage":{"output_tokens":1}}\n'; exit 0;; esac
 [ -n "$STUB_FAIL" ] && { echo broken >&2; exit 1; }
+[ -n "$STUB_DROP" ] && rm "$CLAUDE_CONFIG_DIR/.credentials.json"
+[ -n "$STUB_TMP" ] && { rm -rf "$TMPDIR"; : > "$TMPDIR"; }
+[ -n "$STUB_RAW" ] && { rm -rf "$RAW_DIR"; : > "$RAW_DIR"; }
 printf 'module.exports = 2;\n' > src/a.js; printf 'x\n' > src/new.js
 [ -f "$CLAUDE_CONFIG_DIR/.puritanical-active" ] && printf '{"savedChars":9,"events":2}' > "$CLAUDE_CONFIG_DIR/.puritanical-compress-stats.json"
 printf '%s\n' '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10},"content":[{"type":"tool_use","name":"Bash","input":{"command":"npm test"}}]}}' '{"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}}' '{"type":"result","result":"Fixed.","usage":{"output_tokens":3,"input_tokens":10},"total_cost_usd":0.01,"num_turns":2}'"#;
@@ -262,5 +206,59 @@ printf '%s\n' '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":
         fs::remove_dir_all(d.join("benchmarks/agentic/fixtures/fx/repo")).unwrap();
         let out = agentic(d, &[("ARMS", "chisle-trim")], &["m", "1", "1"]);
         assert!(out.stderr.contains("fx/chisle-trim/1: "), "{}", out.stderr);
+    }
+
+    #[test]
+    fn a_cell_that_cannot_start_or_be_saved_says_why() {
+        // The first cell's agent takes the hook arm's credentials.
+        let dir = repo();
+        let d = dir.path();
+        let env = [("ARMS", "vanilla,chisle-hook"), ("STUB_DROP", "1")];
+        let out = agentic(d, &env, &["m", "1", "1"]);
+        assert!(
+            out.stdout.contains("  fx/vanilla/1 PASS\n"),
+            "{}",
+            out.stdout
+        );
+        assert!(
+            out.stderr
+                .starts_with("  fx/chisle-hook/1: No such file or directory"),
+            "{}",
+            out.stderr
+        );
+        assert!(!d.join("raw/fx__chisle-hook__1.json").exists());
+        // The first cell's agent leaves no temporary directory for the second.
+        let dir = repo();
+        let d = dir.path();
+        let tmp = d.join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        let tmp = tmp.to_string_lossy();
+        let env = [("ARMS", "vanilla"), ("STUB_TMP", "1"), ("TMPDIR", &*tmp)];
+        let out = agentic(d, &env, &["m", "2", "1"]);
+        assert_eq!(out.stderr.lines().count(), 1, "{}", out.stderr);
+        assert!(
+            out.stderr.starts_with("  fx/vanilla/2: ") && out.stderr.contains("Not a directory"),
+            "{}",
+            out.stderr
+        );
+        // The agent replaces the results directory with a file.
+        let dir = repo();
+        let d = dir.path();
+        let out = agentic(
+            d,
+            &[("ARMS", "vanilla"), ("STUB_RAW", "1")],
+            &["m", "1", "1"],
+        );
+        let raw = d.join("raw").join("fx__vanilla__1.json");
+        assert!(
+            out.stderr.starts_with(&format!("{}: ", raw.display())),
+            "{}",
+            out.stderr
+        );
+        assert!(
+            out.stdout.contains("  fx/vanilla/1 PASS\n"),
+            "{}",
+            out.stdout
+        );
     }
 }

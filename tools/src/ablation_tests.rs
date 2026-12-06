@@ -102,6 +102,30 @@ mod runs {
     }
 
     #[test]
+    fn a_cell_that_cannot_be_saved_says_why() {
+        // The call replaces the output directory, next to the stub's log, with a file.
+        let (dir, c) = setup(
+            r#"o="${STUB_LOG%/log}/out"; rm -rf "$o"; : > "$o"; printf '%s\n' '{"type":"result","result":"answer","usage":{"output_tokens":5}}'"#,
+        );
+        let out_dir = dir.path().join("out").to_string_lossy().into_owned();
+        let out = streamed(run, &c, &[&out_dir, "1", "1", "vanilla"]);
+        assert_eq!(out.code, 0);
+        assert_eq!(
+            out.stdout,
+            format!("m | 13/13 cells | parallel 1\ndone -> {out_dir}\n")
+        );
+        assert_eq!(out.stderr.lines().count(), 13, "{}", out.stderr);
+        assert!(
+            out.stderr
+                .lines()
+                .all(|l| l.starts_with(&format!("{out_dir}/"))
+                    && l.ends_with(".json: Not a directory (os error 20)")),
+            "{}",
+            out.stderr
+        );
+    }
+
+    #[test]
     fn unrecorded_cells_are_retried_then_stop_the_run() {
         let (dir, c) = setup(r#"printf '%s\n' '{"type":"result","result":"usage limit"}'"#);
         let out_dir = dir.path().join("out").to_string_lossy().into_owned();

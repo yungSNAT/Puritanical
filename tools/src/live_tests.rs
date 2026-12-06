@@ -14,7 +14,11 @@ fn the_awk_filter_keeps_the_frontmatter_lines() {
 #[test]
 fn the_tasks_are_tab_separated_triples() {
     for tasks in [TASKS, TASKS_LARGE, TASKS_SONNET] {
-        assert!(tasks.split('\n').all(|l| l.split('\t').count() == 3));
+        assert!(
+            tasks
+                .split('\n')
+                .all(|l| l.split('\t').count() == 3 && !l.starts_with('\t'))
+        );
     }
     assert_eq!(TASKS.lines().count() + TASKS_LARGE.lines().count(), 13);
 }
@@ -90,6 +94,17 @@ mod runs {
         streamed(run, &ctx(d, &all), args)
     }
 
+    /// claude ran from the temporary directory, with it as HOME, and got the
+    /// skill as a system prompt.
+    fn assert_claude_ran_in_tmp(h: &Home) {
+        let log = fs::read_to_string(h.dir.path().join("log")).unwrap();
+        let call = format!("{0}|{0}|-p Explain how database connection pooling", h.tmp);
+        assert!(
+            log.lines()
+                .any(|l| l.starts_with(&call) && l.contains("--append"))
+        );
+    }
+
     #[test]
     fn claude_cells_are_written_once_and_failures_retried() {
         let h = home();
@@ -113,12 +128,7 @@ mod runs {
             !raw.join("debounce__vanilla.json").exists()
                 && !raw.join("debounce__vanilla.json.part").exists()
         );
-        let log = fs::read_to_string(h.dir.path().join("log")).unwrap();
-        let call = format!("{0}|{0}|-p Explain how database connection pooling", h.tmp);
-        assert!(
-            log.lines()
-                .any(|l| l.starts_with(&call) && l.contains("--append"))
-        );
+        assert_claude_ran_in_tmp(&h);
         let out = live(
             &h,
             &[("STUB_RUN", "printf '{}'"), ("SUITE", "sonnet")],
@@ -141,6 +151,56 @@ mod runs {
         assert!(
             out.stdout
                 .starts_with("suite: large (long-answer prompts)\n")
+        );
+    }
+
+    #[test]
+    fn calls_that_cannot_start_or_be_read_fail_the_cell() {
+        let h = home();
+        let d = h.dir.path();
+        let not_dir = d.join("chisle.md").to_string_lossy().into_owned();
+        let out = live(&h, &[("ARMS", "vanilla")], &["", &not_dir]);
+        assert!(
+            out.stdout
+                .contains("    (call failed for debounce/vanilla)")
+        );
+        let raw = d.join("raw").to_string_lossy().into_owned();
+        let out = live(&h, &[("ARMS", "vanilla"), ("PATH", "/none")], &["", &raw]);
+        assert!(
+            out.stdout
+                .contains("    (call failed for debounce/vanilla)")
+        );
+        assert!(!d.join("log").exists(), "no call should have started");
+        let reserved = r"printf '\364\217\240\200\n'";
+        let env = [
+            ("HARNESS", "pi"),
+            ("ARMS", "vanilla"),
+            ("STUB_RUN", reserved),
+        ];
+        let out = live(&h, &env, &["", &raw]);
+        let events = d.join("raw").join("debounce__vanilla.jsonl");
+        assert!(
+            out.stderr
+                .contains(&format!("{}: {}\n", events.display(), js::RESERVED)),
+            "{}",
+            out.stderr
+        );
+        assert!(
+            out.stdout
+                .contains("    (call failed for debounce/vanilla)")
+        );
+        assert!(!d.join("raw/debounce__vanilla.json").exists());
+    }
+
+    #[test]
+    fn the_ruleset_defaults_to_the_repository_skill() {
+        let h = home();
+        let out = live(&h, &[("CHISLE_SKILL", "")], &[]);
+        let root = fs::canonicalize(h.dir.path()).unwrap();
+        let want = root.join("skills").join("puritanical").join("SKILL.md");
+        assert_eq!(
+            (out.code, out.stdout),
+            (1, format!("missing skill: {}\n", want.display()))
         );
     }
 

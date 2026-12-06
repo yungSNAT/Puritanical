@@ -24,6 +24,7 @@ fn limit_hits_match_the_old_pattern() {
     assert!(!limit_hit("hit your weekly\nlimit"));
     assert!(!limit_hit("hit your 😀😀😀😀😀😀😀😀😀😀😀 limit"));
     assert!(!limit_hit("hit your"));
+    assert!(!limit_hit("You hit your weekly"));
     assert!(!limit_hit("rate limiting with a token bucket"));
     assert!(refusal("usage limit"));
     assert!(!refusal(&format!("usage limit {}", "x".repeat(300))));

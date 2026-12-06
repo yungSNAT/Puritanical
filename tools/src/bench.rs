@@ -421,14 +421,13 @@ pub fn temp(ctx: &Ctx, prefix: &str) -> Result<tempfile::TempDir, String> {
         .map_err(|e| format!("{}: {e}", base.display()))
 }
 
-/// `path.resolve(p)`: absolute, with `.` and `..` folded.
+/// `path.resolve(p)`: absolute, with `.` and `..` folded (`absolute` drops `.`).
 #[must_use]
 pub fn resolve(p: &Path) -> PathBuf {
     let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
     let mut out = PathBuf::new();
     for c in abs.components() {
         match c {
-            Component::CurDir => {}
             Component::ParentDir => {
                 out.pop();
             }

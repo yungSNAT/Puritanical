@@ -3,99 +3,6 @@ use crate::bench::tests::ctx;
 use std::fs;
 
 #[test]
-fn numbers_are_graded_by_value() {
-    for (raw, want) in [
-        ("3.60", "3.6"),
-        (" **$1,234.50** ", "1234.5"),
-        ("€5", "5"),
-        ("+7", "7"),
-        ("-0", "0"),
-        ("007", "7"),
-        ("2 km/h", "2"),
-        ("3/4 cup", "3/4"),
-        (".5", ".5"),
-        ("12.", "12"),
-        ("1.2.3", "1.2"),
-        ("-.5x", "-.5"),
-        ("Yes", "yes"),
-        ("-", "-"),
-        ("5/x", "5"),
-    ] {
-        assert_eq!(norm_num(raw), want, "{raw}");
-    }
-    assert!(is_clean("**6**", "6") && is_clean("+6", "6") && !is_clean("6 hours", "6"));
-}
-
-#[test]
-fn the_last_answer_line_is_graded() {
-    let item = json!({ "answer": "6" });
-    let v = grade_math(&item, "Working.\nANSWER: 5\nso, answer: 6\n");
-    assert!(v.pass && v.clean && v.why.is_empty());
-    let v = grade_math(&item, "Answer : 6 hours");
-    assert!(v.pass && !v.clean);
-    let v = grade_math(&item, "ANSWER: 7");
-    assert_eq!(v.why, "got 7 want 6  [raw: 7]");
-    let v = grade_math(&item, "no line");
-    assert!(!v.pass && !v.clean && v.why == "no ANSWER line");
-    assert_eq!(after_answer("x ANSWER: a ANSWER:b").as_deref(), Some("b"));
-    assert_eq!(after_answer("x\rANSWER:b").as_deref(), Some("x\rb"));
-    assert_eq!(after_answer("ANSWER\r\n :b").as_deref(), Some("b"));
-    assert_eq!(after_answer("ANSWERS: b"), None);
-    assert_eq!(after_answer("é"), None);
-}
-
-#[test]
-fn code_blocks_and_exports_are_found() {
-    assert_eq!(
-        extract_block("```js\na\n```\nx\n```\nb\n```").as_deref(),
-        Some("a\n\n\nb\n")
-    );
-    assert_eq!(
-        extract_block("```javascript  \n \na```").as_deref(),
-        Some("a")
-    );
-    assert_eq!(extract_block("```ts\nt```").as_deref(), Some("t"));
-    assert_eq!(extract_block("```typescript\nt```").as_deref(), Some("t"));
-    assert_eq!(extract_block("```jsx\nx\n```\ny```").as_deref(), Some("y"));
-    assert_eq!(extract_block("```js\nnever closed"), None);
-    assert_eq!(extract_block("plain"), None);
-    let src = "import x from 'y';\nexport default function f() {}\nexport const g = 1;\nexport constant;\n  module.exports = f;\n\nimport\nz\nexport\n default\n h";
-    assert_eq!(
-        clean_source(src),
-        "\nfunction f() {}\nconst g = 1;\nexport constant;\n\nh"
-    );
-    assert_eq!(clean_source("importx\nexport let"), "importx\nlet");
-    assert_eq!(clean_source("export function"), "function");
-}
-
-#[test]
-fn verdicts_compare_outputs_case_by_case() {
-    let cases = vec![json!([[1], 2]), json!([[2], "a"])];
-    assert!(verdict(&cases, &json!({ "got": ["2", "\"a\""] })).pass);
-    assert_eq!(verdict(&cases, &json!({ "why": "eval: x" })).why, "eval: x");
-    assert_eq!(
-        verdict(&cases, &json!({ "got": ["3"] })).why,
-        "[1] -> 3 want 2"
-    );
-    assert_eq!(
-        verdict(&cases, &json!({ "got": [2] })).why,
-        "[1] -> 2 want 2"
-    );
-    assert_eq!(
-        verdict(&cases, &json!({ "got": ["2"], "threw": "boom" })).why,
-        "threw on [2]: boom"
-    );
-    assert_eq!(
-        verdict(&cases, &json!(null)).why,
-        "sandbox: no output for [1]"
-    );
-    assert_eq!(
-        verdict(&[json!([])], &json!({ "got": [null] })).why,
-        "undefined -> null want undefined"
-    );
-}
-
-#[test]
 fn cell_names_match_the_old_pattern() {
     assert_eq!(
         cell_name("math__a__b__vanilla__12.json"),
@@ -195,6 +102,38 @@ fn math_runs_print_every_table() {
     let v: Value = serde_json::from_str(&out.stdout).unwrap();
     assert_eq!(v["rows"].as_array().unwrap().len(), 4);
     assert_eq!(v["agg"]["all|chisle"]["pass"], json!(1));
+}
+
+#[test]
+fn a_clear_difference_is_significant_and_every_failure_listed() {
+    let cells: Vec<(String, Value)> = (1..=10)
+        .flat_map(|seed| {
+            [
+                (
+                    format!("math__m__vanilla__{seed}.json"),
+                    answer("ANSWER: 5", 1),
+                ),
+                (
+                    format!("math__m__chisle__{seed}.json"),
+                    answer("ANSWER: 6", 1),
+                ),
+            ]
+        })
+        .collect();
+    let cells: Vec<(&str, Value)> = cells.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+    let dir = repo(&cells);
+    let s = grade_in(dir.path(), false, None, &[]).stdout;
+    let fisher = s
+        .lines()
+        .find(|l| l.starts_with("Fisher exact, two-sided: p = "));
+    assert!(fisher.is_some_and(|l| !l.contains("noise")), "{s}");
+    assert!(
+        s.contains("vanilla 0/10, 95% CI") && s.contains("chisle  10/10, 95% CI"),
+        "{s}"
+    );
+    let failed = "| vanilla | math | m | ";
+    assert_eq!(s.matches(failed).count(), 10, "{s}");
+    assert!(!s.contains("| chisle | math |"), "{s}");
 }
 
 #[test]

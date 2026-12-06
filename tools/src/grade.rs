@@ -16,14 +16,18 @@
 //! code, so there is no fallback without bubblewrap. The cell runner stays in
 //! JavaScript because what it runs is JavaScript.
 
-use crate::bench::{self, Limits};
+mod code;
+mod math;
+
+use crate::bench;
 use crate::js::{self, json_num, num, stringify, to_fixed};
 use crate::stats::{fisher, fmt_p, wilson};
 use crate::{Ctx, Out};
+use code::{Sandbox, grade_code};
+use math::grade_math;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 const ARMS: [&str; 2] = ["vanilla", "chisle"];
 
@@ -132,404 +136,6 @@ fn fail(why: impl Into<String>) -> Verdict {
     }
 }
 
-// --- graders ---------------------------------------------------------------
-
-/// Grades the value, not the formatting: strips currency and percent marks,
-/// thousands separators and a trailing unit ("2 km/h" is "2"), then
-/// normalises 3.60 to 3.6.
-fn norm_num(s: &str) -> String {
-    let t = js::trim(s).trim_start_matches('*').trim_end_matches('*');
-    let t = t.strip_prefix(['$', '\u{20ac}', '\u{a3}']).unwrap_or(t);
-    let t = t.strip_prefix('+').unwrap_or(t);
-    let t: String = t
-        .chars()
-        .filter(|&c| c != ',' && !js::is_space(c))
-        .collect();
-    let Some(m) = fraction(&t).or_else(|| decimal(&t)) else {
-        return t.to_lowercase();
-    };
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let unsigned = m.strip_prefix('-').unwrap_or(m);
-    let whole = unsigned.split_once('.').map_or(digits(unsigned), |_| false);
-    let point = unsigned
-        .split_once('.')
-        .is_some_and(|(i, f)| digits(i) && digits(f));
-    if point || whole {
-        return num(m.parse().expect("ASCII decimal digits"));
-    }
-    m.to_owned()
-}
-
-/// `/^-?\d+\/\d+/`.
-fn fraction(t: &str) -> Option<&str> {
-    let sign = usize::from(t.starts_with('-'));
-    let a = digit_run(&t[sign..]);
-    if a == 0 || !t[sign + a..].starts_with('/') {
-        return None;
-    }
-    let b = digit_run(&t[sign + a + 1..]);
-    (b > 0).then(|| &t[..sign + a + 1 + b])
-}
-
-/// `/^-?\d*\.?\d+/`.
-fn decimal(t: &str) -> Option<&str> {
-    let sign = usize::from(t.starts_with('-'));
-    let a = digit_run(&t[sign..]);
-    let rest = &t[sign + a..];
-    if let Some(frac) = rest.strip_prefix('.') {
-        let b = digit_run(frac);
-        if b > 0 {
-            return Some(&t[..sign + a + 1 + b]);
-        }
-    }
-    (a > 0).then(|| &t[..sign + a])
-}
-
-fn digit_run(s: &str) -> usize {
-    s.bytes().take_while(u8::is_ascii_digit).count()
-}
-
-/// Exact-format compliance: the reply ends with an ANSWER line carrying the
-/// bare value and nothing else (no unit, no trailing prose).
-fn is_clean(raw: &str, want: &str) -> bool {
-    let t = js::trim(raw).trim_start_matches('*').trim_end_matches('*');
-    let want = js::trim(want);
-    t == want || t.strip_prefix('+') == Some(want)
-}
-
-/// The end of `ANSWER\s*:` (any case) starting at byte `k`.
-fn answer_at(line: &str, k: usize) -> Option<usize> {
-    let word = line.get(k..k + 6)?;
-    if !word.eq_ignore_ascii_case("answer") {
-        return None;
-    }
-    let rest = &line[k + 6..];
-    let gap = rest.find(|c| !js::is_space(c)).unwrap_or(rest.len());
-    rest[gap..].starts_with(':').then_some(k + 6 + gap + 1)
-}
-
-/// `line.replace(/.*ANSWER\s*:/i, '')`: from the leftmost start, `.*` takes
-/// the last ANSWER it can reach without crossing a line terminator.
-fn after_answer(line: &str) -> Option<String> {
-    let starts = line.char_indices().map(|(i, _)| i);
-    for s in starts {
-        let stop = line[s..]
-            .find(bench::is_line_end)
-            .map_or(line.len(), |n| s + n);
-        let found = line[s..stop]
-            .char_indices()
-            .map(|(i, _)| s + i)
-            .filter_map(|k| answer_at(line, k))
-            .next_back();
-        if let Some(end) = found {
-            return Some(format!("{}{}", &line[..s], &line[end..]));
-        }
-    }
-    None
-}
-
-fn grade_math(item: &Value, answer: &str) -> Verdict {
-    let trimmed = js::trim(answer);
-    let Some(raw) = trimmed.split('\n').rev().find_map(after_answer) else {
-        return Verdict {
-            pass: false,
-            clean: false,
-            why: "no ANSWER line".into(),
-        };
-    };
-    let want_raw = js::string(item.get("answer"));
-    let (got, want) = (norm_num(&raw), norm_num(&want_raw));
-    let pass = got == want;
-    Verdict {
-        pass,
-        clean: is_clean(&raw, &want_raw),
-        why: if pass {
-            String::new()
-        } else {
-            format!(
-                "got {got} want {want}  [raw: {}]",
-                js::slice(js::trim(&raw), 40)
-            )
-        },
-    }
-}
-
-/// The fenced JavaScript or TypeScript blocks, joined by a blank line:
-/// ```` /```(?:js|javascript|typescript|ts)?\s*\n([\s\S]*?)```/g ````.
-fn extract_block(answer: &str) -> Option<String> {
-    let mut blocks = Vec::new();
-    let mut i = 0;
-    while let Some(n) = answer[i..].find("```") {
-        let at = i + n;
-        if let Some((body, end)) = block_at(answer, at + 3) {
-            blocks.push(body);
-            i = end;
-        } else {
-            i = at + 1;
-        }
-    }
-    (!blocks.is_empty()).then(|| blocks.join("\n\n"))
-}
-
-/// The body and end of a block whose opening backticks end at byte `p`.
-fn block_at(text: &str, p: usize) -> Option<(&str, usize)> {
-    for lang in ["js", "javascript", "typescript", "ts", ""] {
-        let Some(rest) = text[p..].strip_prefix(lang) else {
-            continue;
-        };
-        let q = text.len() - rest.len();
-        let run = rest.find(|c| !js::is_space(c)).unwrap_or(rest.len());
-        let Some(nl) = rest[..run].rfind('\n') else {
-            continue;
-        };
-        let start = q + nl + 1;
-        if let Some(close) = text[start..].find("```") {
-            return Some((&text[start..start + close], start + close + 3));
-        }
-    }
-    None
-}
-
-/// Whether byte `p` starts a line, for a `/m` pattern.
-fn line_start(text: &str, p: usize) -> bool {
-    text[..p].chars().next_back().is_none_or(bench::is_line_end)
-}
-
-/// `text.replace(/^<pattern>/gm, '')`, where `matcher` gives a match's end.
-fn strip_lines(text: &str, matcher: impl Fn(&str, usize) -> Option<usize>) -> String {
-    let (mut out, mut from, mut p) = (String::new(), 0, 0);
-    while p < text.len() {
-        if let Some(end) = line_start(text, p).then(|| matcher(text, p)).flatten() {
-            out.push_str(&text[from..p]);
-            (from, p) = (end, end);
-        } else {
-            p += text[p..].chars().next().map_or(1, char::len_utf8);
-        }
-    }
-    out + &text[from..]
-}
-
-/// The end of the whitespace run from `p`.
-fn space(text: &str, p: usize) -> usize {
-    text[p..]
-        .find(|c| !js::is_space(c))
-        .map_or(text.len(), |n| p + n)
-}
-
-/// `\s*<word>`, then the end of the match.
-fn word_after_space(text: &str, p: usize, word: &str) -> Option<usize> {
-    let q = space(text, p);
-    text[q..].starts_with(word).then_some(q + word.len())
-}
-
-/// `\s+`, then its end.
-fn some_space(text: &str, p: usize) -> Option<usize> {
-    let q = space(text, p);
-    (q > p).then_some(q)
-}
-
-/// `.*$`: to the end of the line.
-fn line_end(text: &str, p: usize) -> usize {
-    text[p..]
-        .find(bench::is_line_end)
-        .map_or(text.len(), |n| p + n)
-}
-
-/// Normalises ESM exports and imports away; the harness calls the function by name.
-fn clean_source(src: &str) -> String {
-    let src = strip_lines(src, |t, p| {
-        let q = some_space(t, word_after_space(t, p, "export")?)?;
-        some_space(t, word_after_space(t, q, "default")?)
-    });
-    let src = strip_lines(&src, |t, p| {
-        let q = some_space(t, word_after_space(t, p, "export")?)?;
-        let declares = ["function", "const", "let", "var", "class"]
-            .iter()
-            .any(|w| {
-                t[q..]
-                    .strip_prefix(w)
-                    .is_some_and(|r| !r.chars().next().is_some_and(js::is_word))
-            });
-        declares.then_some(q)
-    });
-    let src = strip_lines(&src, |t, p| {
-        Some(line_end(t, word_after_space(t, p, "module.exports")?))
-    });
-    strip_lines(&src, |t, p| {
-        let q = word_after_space(t, p, "import")?;
-        let c = t[q..].chars().next().filter(|&c| js::is_space(c))?;
-        Some(line_end(t, q + c.len_utf8()))
-    })
-}
-
-/// No network, no capabilities, no inherited environment.
-const ISOLATE: [&str; 6] = [
-    "--unshare-all",
-    "--die-with-parent",
-    "--new-session",
-    "--cap-drop",
-    "ALL",
-    "--clearenv",
-];
-
-/// A fresh /dev and /proc, an empty 64 MiB /tmp to work in, and /bench.
-const SCRATCH: [&str; 12] = [
-    "--dev", "/dev", "--proc", "/proc", "--size", "67108864", "--tmpfs", "/tmp", "--chdir", "/tmp",
-    "--dir", "/bench",
-];
-
-/// bubblewrap's arguments up to and including the program, Node: the system
-/// directories, Node and the cell runner read-only, and nothing else.
-fn sandbox_args(node: &str, cell: &str) -> Vec<String> {
-    let mut args: Vec<&str> = ISOLATE.to_vec();
-    for dir in ["/usr", "/bin", "/lib", "/lib64"] {
-        if Path::new(dir).exists() {
-            args.extend(["--ro-bind", dir, dir]);
-        }
-    }
-    args.extend(SCRATCH);
-    args.extend([
-        "--ro-bind",
-        node,
-        node,
-        "--ro-bind",
-        cell,
-        "/bench/grade-cell.js",
-        node,
-    ]);
-    args.into_iter().map(String::from).collect()
-}
-
-/// Runs code answers: bubblewrap, Node and the cell runner, checked once.
-struct Sandbox<'a> {
-    ctx: &'a Ctx,
-    bwrap: Option<PathBuf>,
-    cell: PathBuf,
-    /// bubblewrap and its arguments up to the program, once it has started.
-    ready: Option<(PathBuf, Vec<String>)>,
-}
-
-impl Sandbox<'_> {
-    /// Once per run, before the first code answer: stop rather than record
-    /// every code cell as failed when bubblewrap is missing or cannot build
-    /// the sandbox.
-    fn check(&mut self) -> Result<(PathBuf, Vec<String>), String> {
-        if let Some(ready) = &self.ready {
-            return Ok(ready.clone());
-        }
-        let Some(bwrap) = self.bwrap.clone() else {
-            return Err("quality-grade runs model-written code only under bubblewrap (bwrap): use Linux, or WSL on Windows".into());
-        };
-        let limits = Limits {
-            timeout: Duration::from_secs(10),
-            max_buffer: 1 << 20,
-            kill: false,
-        };
-        // The binary the old grader ran as, `process.execPath`: a version
-        // manager's shim on PATH resolves to it, and only it can be bound.
-        let node = bench::exec(
-            bench::command(self.ctx, "node", &[]).args(["-p", "process.execPath"]),
-            b"",
-            limits,
-        );
-        if !node.ok() {
-            return Err("quality-grade runs code answers with Node.js: put node on PATH".into());
-        }
-        let args = sandbox_args(js::trim(&node.stdout), &self.cell.to_string_lossy());
-        let r = bench::exec(
-            bench::command(self.ctx, &bwrap, &[])
-                .args(&args)
-                .args(["-e", "process.stdout.write('ok')"]),
-            b"",
-            limits,
-        );
-        if r.stdout != "ok" {
-            let why = r
-                .sync_error(&bwrap)
-                .unwrap_or_else(|| js::trim(&r.stderr).to_owned());
-            return Err(format!(
-                "bubblewrap could not start the grading sandbox: {why}"
-            ));
-        }
-        self.ready = Some((bwrap, args));
-        Ok(self.ready.clone().expect("just set"))
-    }
-}
-
-fn grade_code(item: &Value, answer: &str, sandbox: &mut Sandbox) -> Result<Verdict, String> {
-    let Some(src) = extract_block(answer) else {
-        return Ok(fail("no code block"));
-    };
-    let cleaned = clean_source(&src);
-    let (bwrap, args) = sandbox.check()?;
-    let cases = item
-        .get("cases")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    // The sandbox gets the arguments only: the expected values stay here, so
-    // an answer that escapes vm and writes its own stdout can claim outputs,
-    // never a pass.
-    let input = json!({
-        "fn": item.get("fn").cloned().unwrap_or(Value::Null),
-        "args": cases.iter().map(|c| c.get(0).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>(),
-        "cleaned": cleaned,
-    });
-    // SIGKILL, because an answer can catch SIGTERM; --die-with-parent then ends it.
-    let limits = Limits {
-        timeout: Duration::from_millis(3000 * (cases.len() as u64 + 2)),
-        max_buffer: 1 << 20,
-        kill: true,
-    };
-    let r = bench::exec(
-        bench::command(sandbox.ctx, &bwrap, &[])
-            .args(&args)
-            .arg("/bench/grade-cell.js"),
-        stringify(&input, 0).as_bytes(),
-        limits,
-    );
-    // A killed answer fails, even if it printed outputs before it hung.
-    if let Some(why) = r.sync_error(&bwrap).or_else(|| r.signal()) {
-        return Ok(fail(format!("sandbox: {why}")));
-    }
-    let parsed = js::keep_lone(&r.stdout).and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let Some(out) = parsed else {
-        let last = js::trim(&r.stderr).rsplit('\n').next().unwrap_or_default();
-        return Ok(fail(format!("sandbox: {last}")));
-    };
-    Ok(verdict(&cases, &out))
-}
-
-/// Compares the sandbox's reported outputs with the expected values, case by case.
-fn verdict(cases: &[Value], out: &Value) -> Verdict {
-    if let Some(Value::String(why)) = out.get("why") {
-        return fail(why.clone());
-    }
-    let none = Vec::new();
-    let got = out.get("got").and_then(Value::as_array).unwrap_or(&none);
-    let show = |v: Option<&Value>| v.map_or_else(|| "undefined".into(), |v| stringify(v, 0));
-    for (i, case) in cases.iter().enumerate() {
-        let (a, want) = (show(case.get(0)), case.get(1).map(|w| stringify(w, 0)));
-        let Some(g) = got.get(i) else {
-            return fail(match out.get("threw") {
-                Some(Value::String(threw)) => format!("threw on {a}: {threw}"),
-                _ => format!("sandbox: no output for {a}"),
-            });
-        };
-        if want.as_ref().is_none_or(|w| g.as_str() != Some(w)) {
-            let want = want.unwrap_or_else(|| "undefined".into());
-            return fail(format!("{a} -> {} want {want}", js::string(Some(g))));
-        }
-    }
-    Verdict {
-        pass: true,
-        clean: true,
-        why: String::new(),
-    }
-}
-
-// --- load + grade ----------------------------------------------------------
-
 /// `/^(math|code)__(.+)__(vanilla|chisle)__(\d+)\.json$/`.
 fn cell_name(name: &str) -> Option<(&'static str, &str, &'static str, &str)> {
     let (rest, seed) = name.strip_suffix(".json")?.rsplit_once("__")?;
@@ -607,12 +213,9 @@ fn load(here: &Path, raw: &Path, sandbox: &mut Sandbox) -> Result<Vec<Row>, Stri
     Ok(rows)
 }
 
+/// `n` of `d` as a percentage; `d` is a cell count, never 0.
 fn pct(n: f64, d: f64) -> String {
-    if d == 0.0 {
-        "—".into()
-    } else {
-        to_fixed(100.0 * n / d, 1) + "%"
-    }
+    to_fixed(100.0 * n / d, 1) + "%"
 }
 
 /// Totals for one segment and arm.
@@ -681,9 +284,8 @@ fn accuracy(out: &mut Out, rows: &[&Row], agg: &[(String, Agg)], dropped: usize)
     segs.push("all".into());
     for seg in segs {
         for arm in ARMS {
-            let Some(a) = get(agg, &format!("{seg}|{arm}")) else {
-                continue;
-            };
+            let a =
+                get(agg, &format!("{seg}|{arm}")).expect("paired rows give each tier both arms");
             out.say(format!(
                 "| {seg} | {arm} | {} | {} | {} | {} | {} | {} |",
                 num(a.n),
@@ -699,9 +301,11 @@ fn accuracy(out: &mut Out, rows: &[&Row], agg: &[(String, Agg)], dropped: usize)
 
 /// Overall significance, stated whether or not it flatters the tool.
 fn significance(out: &mut Out, agg: &[(String, Agg)]) {
-    let (Some(v), Some(h)) = (get(agg, "all|vanilla"), get(agg, "all|chisle")) else {
-        return;
-    };
+    let paired = "paired rows give both arms";
+    let (v, h) = (
+        get(agg, "all|vanilla").expect(paired),
+        get(agg, "all|chisle").expect(paired),
+    );
     let ci = |k: f64, n: f64| wilson(k, n).map(|x| to_fixed(100.0 * x, 1) + "%").join("–");
     let p = fisher(h.pass, h.n - h.pass, v.pass, v.n - v.pass);
     out.say("\n## Significance\n");
@@ -742,10 +346,8 @@ fn disagreements(out: &mut Out, rows: &[&Row]) {
     let mut diffs = Vec::new();
     for (k, [van, chi]) in &items {
         let passed = |v: &[&Row]| v.iter().filter(|r| r.pass).count();
+        // Rows are paired, so neither arm is empty.
         let (vp, vn, cp, cn) = (passed(van), van.len(), passed(chi), chi.len());
-        if vn == 0 || cn == 0 {
-            continue;
-        }
         let d = cp as f64 / cn as f64 - vp as f64 / vn as f64;
         if d != 0.0 {
             diffs.push((k, format!("{vp}/{vn}"), format!("{cp}/{cn}"), d));
