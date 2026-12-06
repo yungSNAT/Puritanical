@@ -4,7 +4,7 @@
 
 use super::{
     ADV, DISCRETE, EASE, Lang, PLAIN, TRANSLATE, TRANSLATE_EASE, Theme, anim, anim_n, enter, esc,
-    fit, js, mono, n, r1, shown, strs, svg, text_w, win,
+    fit, fit_as, js, mono, n, r1, shown, strs, svg, text_w, win,
 };
 
 // ── Banner: a wordy answer is chiselled down to the line that matters ─────────
@@ -24,6 +24,8 @@ struct Placed<'a> {
     line: usize,
     col: usize,
 }
+
+const INSTALL: &str = "npx --allow-git=root github:yungSNAT/Puritanical";
 
 const B_X0: f64 = 616.0;
 const B_Y0: f64 = 140.0;
@@ -91,6 +93,9 @@ pub(super) fn banner(t: &Theme, l: &Lang) -> String {
 
 /// Left: the pitch.
 fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
+    // The install line and its box stay within the taglines' 520 px.
+    let cmd = format!("$ {INSTALL}");
+    let cmd_fs = fit_as(&cmd, 18.0, 480.0, true);
     o.extend([
         format!(
             "<rect x=\"64\" y=\"58\" width=\"{}\" height=\"30\" rx=\"15\" fill=\"{}\" stroke=\"{}\"/>",
@@ -126,10 +131,15 @@ fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
             t.accent,
             esc(l.tag2)
         ),
-        format!("<rect x=\"64\" y=\"330\" width=\"176\" height=\"44\" rx=\"10\" fill=\"{}\" stroke=\"{}\"/>", t.card, t.border),
         format!(
-            "<text x=\"84\" y=\"358.5\"{}><tspan fill=\"{}\">$</tspan><tspan fill=\"{}\"> npx github:yungSNAT/Puritanical</tspan></text>",
-            mono(18.0),
+            "<rect x=\"64\" y=\"330\" width=\"{}\" height=\"44\" rx=\"10\" fill=\"{}\" stroke=\"{}\"/>",
+            n(r1(text_w(&cmd, cmd_fs, true) + 40.0)),
+            t.card,
+            t.border
+        ),
+        format!(
+            "<text x=\"84\" y=\"358.5\"{}><tspan fill=\"{}\">$</tspan><tspan fill=\"{}\"> {INSTALL}</tspan></text>",
+            mono(cmd_fs),
             t.faint,
             t.text
         ),

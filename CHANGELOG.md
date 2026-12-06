@@ -5,6 +5,12 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- The install command works on npm 12, which refuses to fetch a package from git by default (`EALLOWGIT`). Every documented command, the installer's and hooks' messages, the `install.sh` and `install.ps1` shims and the README art now use `npx --allow-git=root github:yungSNAT/Puritanical`, which allows git for that package only; npm 8 to 11 run it as before. A test fails if any of them drops the flag.
+
 ## [4.1.0] - 2026-12-06
 
 ### Added

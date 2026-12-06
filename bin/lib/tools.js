@@ -1,6 +1,6 @@
 /* global module, process, require -- Node.js runtime */
 'use strict';
-// `npx github:yungSNAT/Puritanical tools [trim|restore] [--days N] [--also A,B] [--dry-run] [--config-dir <dir>]`
+// `npx --allow-git=root github:yungSNAT/Puritanical tools [trim|restore] [--days N] [--also A,B] [--dry-run] [--config-dir <dir>]`
 //
 // Every Claude Code request carries fixed overhead the model may never use:
 //   - the full schema of every loaded tool. On the maintainer's machine
@@ -210,7 +210,7 @@ function trim(claudeDir, names, skillNames = [], { dryRun = false } = {}) {
   return { tools: fresh, skills: freshSkills };
 }
 
-const USAGE = 'usage: npx github:yungSNAT/Puritanical tools [trim|restore] [--days N] [--also A,B] [--dry-run] [--config-dir <dir>]';
+const USAGE = 'usage: npx --allow-git=root github:yungSNAT/Puritanical tools [trim|restore] [--days N] [--also A,B] [--dry-run] [--config-dir <dir>]';
 
 function parseArgs(argv) {
   const o = { action: 'report', days: 30, dryRun: false, also: [] };
@@ -264,7 +264,7 @@ function main(argv, claudeDir, out = (s) => process.stdout.write(s + '\n')) {
 
   if (o.action === 'trim') trimAndReport(claudeDir, pick, pickSkills, o, out);
   else if (pick.length || pickSkills.length) {
-    out(`  apply with: npx github:yungSNAT/Puritanical tools trim${o.also.length ? ' --also ' + o.also.join(',') : ''}   (undo: npx github:yungSNAT/Puritanical tools restore)`);
+    out(`  apply with: npx --allow-git=root github:yungSNAT/Puritanical tools trim${o.also.length ? ' --also ' + o.also.join(',') : ''}   (undo: npx --allow-git=root github:yungSNAT/Puritanical tools restore)`);
   }
 }
 
@@ -273,7 +273,7 @@ function trimAndReport(claudeDir, pick, pickSkills, o, out) {
   const what = [];
   if (done.tools.length) what.push(`denied ${done.tools.join(', ')}`);
   if (done.skills.length) what.push(`listed ${done.skills.length} skill(s) name-only`);
-  out(what.length ? `  ${o.dryRun ? 'would have ' : ''}${what.join('; ')}. Undo: npx github:yungSNAT/Puritanical tools restore` : '  nothing new to trim.');
+  out(what.length ? `  ${o.dryRun ? 'would have ' : ''}${what.join('; ')}. Undo: npx --allow-git=root github:yungSNAT/Puritanical tools restore` : '  nothing new to trim.');
 }
 
 module.exports = { main, plan, trim, restore, CORE };

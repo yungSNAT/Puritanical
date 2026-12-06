@@ -29,7 +29,7 @@ function majorUpdateNotice(installed, latest) {
   if (typeof latest !== 'string' || latest.length > 128 || /[^0-9A-Za-z.+-]/.test(latest)) return null;
   return '\n\nPURITANICAL UPDATE AVAILABLE: v' + latest + ' (major; you run v' + installed + '). ' +
     'Mention this to the user once: update with `claude plugin update puritanical@puritanical`, ' +
-    'or rerun the installer with `npx github:yungSNAT/Puritanical --update`.';
+    'or rerun the installer with `npx --allow-git=root github:yungSNAT/Puritanical --update`.';
 }
 
 function installedVersion() {
