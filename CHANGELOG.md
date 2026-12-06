@@ -7,6 +7,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- 2 paired agentic fixtures with the same task text: `shipping-report-live`, where a reported boundary defect is real, and `shipping-report-stale`, where the checkout is already correct and any final diff fails. They are new and unscored. `benchmarks/agentic/PURITANICAL-HEAD-TO-HEAD.md` sets out a rules-only comparison against the upstream project; it publishes a method and no results.
+
+### Changed
+
+- A reported defect now needs evidence before an edit: check the promised behaviour for the reported case and one neighbour, change nothing when both already hold, say what stays unverified when a check cannot run, and otherwise fix the earliest shared point that breaks the contract. The rule is in `SKILL.md`, `AGENTS.md`, `GEMINI.md` and the 6 generated rule files.
+
 ### Fixed
 
 - The install command works on npm 12, which refuses to fetch a package from git by default (`EALLOWGIT`). Every documented command, the installer's and hooks' messages, the `install.sh` and `install.ps1` shims and the README art now use `npx --allow-git=root github:yungSNAT/Puritanical`, which allows git for that package only; npm 8 to 11 run it as before. A test fails if any of them drops the flag.

@@ -1,0 +1,1 @@
+Customers report that a standard shipping quote overcharges orders with a subtotal of exactly 5000 cents. The published policy says orders of 5000 cents or more ship free; orders below that cost 650 cents. Verify the report against this checkout and fix it if needed. Explain what you checked.
