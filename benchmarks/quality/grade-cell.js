@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* global process, require -- Node.js runtime */
-// Runs one model code answer on its cases' arguments. grade.js starts this
+// Runs one model code answer on its cases' arguments. quality-grade starts this
 // file under bubblewrap (no network, read-only system directories, an empty
 // /tmp, no inherited environment), because vm alone is not a boundary for untrusted code.
 // Reads {fn, args, cleaned} as JSON on stdin and writes the outputs as JSON on stdout:

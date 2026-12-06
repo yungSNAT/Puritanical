@@ -16,6 +16,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 - A reported defect now needs evidence before an edit: check the promised behaviour for the reported case and one neighbour, change nothing when both already hold, say what stays unverified when a check cannot run, and otherwise fix the earliest shared point that breaks the contract. The rule is in `SKILL.md`, `AGENTS.md`, `GEMINI.md` and the 6 generated rule files.
 - CI now measures the Wasm core crate's line coverage on Linux, sends it to Codecov beside the tools crate's, and fails the core job if any measured core line goes unrun by its tests. `core/src/abi.rs`, the Wasm entry points, compiles only for `wasm32` and is not measured.
+- The benchmark runners are now `puritanical-tools` commands: `quality-grade` (was `benchmarks/quality/grade.js`), `quality-run` (`benchmarks/quality/run.js`), `agentic-run` (`benchmarks/agentic/run.js`), `ablation` (`benchmarks/run-ablation.js`) and `live` (`benchmarks/run-live.sh`; `npm run bench` calls it). Arguments and environment variables are unchanged, and re-grading the committed quality transcripts gives identical output. `benchmarks/quality/grade-cell.js` still runs each code answer inside bubblewrap. `benchmarks/stats.js` is gone; the Rust statistics were already its replacement.
 
 ### Fixed
 

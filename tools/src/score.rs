@@ -65,7 +65,7 @@ pub fn run(ctx: &Ctx, json: bool) -> Out {
         .filter_map(|f| js::read_json(&raw.join(f)))
         .collect();
     if rows.is_empty() {
-        return Out::fail("no results — run: node benchmarks/agentic/run.js");
+        return Out::fail("no results — run: puritanical-tools agentic-run");
     }
     let mut out = Out::default();
     if json {

@@ -25,15 +25,15 @@ The full suite again, with Chisle 3.13 beside 3.14. The two ship the same rulese
 - Real sessions, the maintainer's 33,449 tool results (50.8M chars), replayed through the compressor ([`replay`](../tools/src/replay.rs)): saved 3.70M chars with filters off, 3.71M with 3.13's filters, **3.85M** with 3.14's. Small, because those sessions already ran under RTK and most of their Bash calls are `python3`, `sed` and `cat`.
 
 ```bash
-MODEL=claude-sonnet-5-5 node benchmarks/run-ablation.js benchmarks/results/raw-314-sonnet 2 4 vanilla chisle=skills/chisle/SKILL.md
-RAW_DIR=benchmarks/quality/raw-314 node benchmarks/quality/run.js claude-haiku-4-5-20251001 3 4
-ARMS=vanilla,chisle-hook RAW_DIR=benchmarks/agentic/raw-314 node benchmarks/agentic/run.js claude-haiku-4-5-20251001 5 5
+MODEL=claude-sonnet-5-5 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation benchmarks/results/raw-314-sonnet 2 4 vanilla chisle=skills/chisle/SKILL.md
+RAW_DIR=benchmarks/quality/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-run claude-haiku-4-5-20251001 3 4
+ARMS=vanilla,chisle-hook RAW_DIR=benchmarks/agentic/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 5 5
 ARMS=vanilla,chisle-hook-3.13,chisle-hook RAW_DIR=benchmarks/agentic/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
 ```
 
 ## Output axis: Chisle 3.9 (2026-11-06)
 
-**Side by side.** Chisle 3.8.1 and 3.9 ran in the same session as caveman `ef6050c5e184` and ponytail 4.8.3: the 13 `run-live.sh` prompts on Haiku 4.5, Claude Code 2.1.285, tools off, 25 cells per arm where all five arms completed ([raw cells](../benchmarks/results/raw-nov-sidebyside/), runner [`run-ablation.js`](../benchmarks/run-ablation.js)). Percentages are pooled sums vs the bare model, intervals a 95% bootstrap over cells ([`pooled.rs`](../tools/src/pooled.rs)).
+**Side by side.** Chisle 3.8.1 and 3.9 ran in the same session as caveman `ef6050c5e184` and ponytail 4.8.3: the 13 `run-live.sh` prompts on Haiku 4.5, Claude Code 2.1.285, tools off, 25 cells per arm where all five arms completed ([raw cells](../benchmarks/results/raw-nov-sidebyside/), runner [`run-ablation.js`](https://github.com/yungSNAT/Puritanical/blob/a9b1f18c8515ffd2de6fe97cb033af30ceafce6f/benchmarks/run-ablation.js)). Percentages are pooled sums vs the bare model, intervals a 95% bootstrap over cells ([`pooled.rs`](../tools/src/pooled.rs)).
 
 | | billed | 95% CI | answer length | answer lines | reasoning | backfires |
 |---|--:|--:|--:|--:|--:|--:|
@@ -49,9 +49,9 @@ Chisle 3.9 is leanest on every column (tied with 3.8.1 on backfires), but the ga
 **Accuracy on Chisle 3.9.** Maths + coding ([raw](../benchmarks/quality/raw-nov/)): 156/156 vs bare 154/156, Fisher p = 0.498. Agentic, 7 fixtures × 6 seeds ([raw](../benchmarks/agentic/raw-nov/)): 38/42 vs 36/42 passed, p = 0.738, context 144.7k vs 148.5k tokens, $0.0503 vs $0.0506 per run. The coding grader used to mark a correct `deepEqual` wrong: test arguments crossed the `vm` realm boundary and failed a plain-object prototype check. Fixed before these cells were graded.
 
 ```bash
-node benchmarks/run-ablation.js <dir> 2 4 vanilla caveman=<caveman SKILL.md> ponytail=<ponytail SKILL.md> chisle-3.8.1=<v3.8.1 SKILL.md> chisle=skills/chisle/SKILL.md
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla caveman=<caveman SKILL.md> ponytail=<ponytail SKILL.md> chisle-3.8.1=<v3.8.1 SKILL.md> chisle=skills/chisle/SKILL.md
 ARMS=vanilla,caveman,ponytail,chisle-3.8.1,chisle cargo run --quiet --locked --manifest-path tools/Cargo.toml -- pooled <dir>/*/
-MODEL=claude-sonnet-5-5 node benchmarks/run-ablation.js <dir> 2 4 vanilla chisle=skills/chisle/SKILL.md
+MODEL=claude-sonnet-5-5 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla chisle=skills/chisle/SKILL.md
 ```
 
 ## Tool schemas: `npx chisle tools trim` (2026-11-07)
