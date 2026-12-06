@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* global __dirname, process, require -- Node.js runtime */
 // MCP proxy (hooks/puritanical-mcp-proxy.js) end to end against a fake stdio
-// server, plus `npx github:yungSNAT/Puritanical mcp wrap|unwrap|status` and Copilot CLI install,
+// server, plus `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap|unwrap|status` and Copilot CLI install,
 // all inside temp dirs. Run: node --test tests/test_mcp_proxy.js
 
 const { test } = require('node:test');
@@ -97,7 +97,7 @@ test('unit: responses to unknown ids and cancelled calls stay untouched', () => 
   assert.equal(rewriteLine('not json "result"', pending), 'not json "result"');
 });
 
-// ── npx github:yungSNAT/Puritanical mcp ──────────────────────────────────────────────────────────
+// ── npx --allow-git=root github:yungSNAT/Puritanical mcp ──────────────────────────────────────────────────────────
 
 function cli(args, env) {
   try {

@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/yungSNAT/Puritanical/main/install.ps1 | iex
 #
 # Or, from a local clone:  ./install.ps1 [flags]
-# Flags forward to bin/install.js (see: npx github:yungSNAT/Puritanical --help).
+# Flags forward to bin/install.js (see: npx --allow-git=root github:yungSNAT/Puritanical --help).
 
 $ErrorActionPreference = 'Stop'
 $Repo = 'yungSNAT/Puritanical'
@@ -25,5 +25,5 @@ if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-& npx -y "github:$Repo" -- @args
+& npx -y --allow-git=root "github:$Repo" -- @args
 exit $LASTEXITCODE

@@ -10,8 +10,8 @@
 <rect x="408" y="126" width="30" height="80" rx="3" fill="#d78a3c"><animate attributeName="opacity" values="1;0;0" keyTimes="0.0000;0.5000;1.0000" dur="1.1s" repeatCount="indefinite" calcMode="discrete"/></rect>
 <text x="64" y="262" font-size="26" font-weight="600" fill="#e6edf3">Plain sentences, answer first.</text>
 <text x="64" y="300" font-size="26" font-weight="700" fill="#f0a85a">The smallest correct change.</text>
-<rect x="64" y="330" width="176" height="44" rx="10" fill="#161b22" stroke="#30363d"/>
-<text x="84" y="358.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="18"><tspan fill="#6e7681">$</tspan><tspan fill="#e6edf3"> npx github:yungSNAT/Puritanical</tspan></text>
+<rect x="64" y="330" width="517" height="44" rx="10" fill="#161b22" stroke="#30363d"/>
+<text x="84" y="358.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15.9"><tspan fill="#6e7681">$</tspan><tspan fill="#e6edf3"> npx --allow-git=root github:yungSNAT/Puritanical</tspan></text>
 <rect x="596" y="40" width="564" height="340" rx="10" fill="#161b22" stroke="#30363d"/><path d="M596 72H1160" stroke="#30363d"/><circle cx="614" cy="56" r="5" fill="#ff5f57"/><circle cx="630" cy="56" r="5" fill="#febc2e"/><circle cx="646" cy="56" r="5" fill="#28c840"/><text x="878" y="60.5" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="12" fill="#8b949e" text-anchor="middle">claude  ~/app</text>
 <text x="616" y="104" font-family="ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace" font-size="15"><tspan fill="#f0a85a">&gt;</tspan><tspan fill="#c9d1d9"> deep-copy this config object</tspan></text>
 <rect x="612" y="314" width="532" height="46" rx="8" fill="none" stroke="#30363d"/>
