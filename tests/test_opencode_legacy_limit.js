@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const Module = require('node:module');
 const { test } = require('node:test');
 const { pathToFileURL } = require('node:url');
-const { name } = require('../package.json');
+const { NAME: name } = require('../hooks/puritanical-config');
 const { repoPath } = require('./helpers/sandbox');
 
 test('OpenCode applies the default size limit to legacy compressed output', async (t) => {

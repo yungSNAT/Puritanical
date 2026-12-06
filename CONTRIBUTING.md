@@ -61,7 +61,7 @@ cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay [claude|pi
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/publish.yml`, which reruns the Node suite and the generated-file checks on the tagged commit, builds `puritanical-tools` for 4 targets, then creates a GitHub release with generated notes, the binaries and `SHA256SUMS`, and records a build provenance attestation for each binary; nothing is published to npm or crates.io.
+Pushing a `v*` tag runs `.github/workflows/publish.yml`, which reruns the Node suite and the generated-file checks on the tagged commit, builds `puritanical-tools` for 4 targets, creates a GitHub release with generated notes, the binaries and `SHA256SUMS`, records a build provenance attestation for each binary, and publishes `@yungsnat/puritanical` to npm via OIDC trusted publishing; nothing is published to crates.io.
 
 ## Hacktoberfest
 
