@@ -83,3 +83,81 @@ pub(crate) fn compact_branches(lines: Vec<Vec<u16>>, all_remote: bool) -> Vec<Ve
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::compact_branches;
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn run(lines: &[&str], all_remote: bool) -> Vec<String> {
+        let input = lines.iter().copied().map(u16_from_str).collect();
+        compact_branches(input, all_remote)
+            .iter()
+            .map(Vec::as_slice)
+            .map(str_from_u16_lossy)
+            .collect()
+    }
+
+    #[test]
+    fn branch_all_folds_remotes_under_one_line_each() {
+        let out = run(
+            &[
+                "* (HEAD detached at 1a2b3c4)",
+                "  main",
+                "  feature/login",
+                "  remotes/origin/HEAD -> origin/main",
+                "  remotes/origin/main",
+                "  remotes/origin/feature/login",
+                "  remotes/upstream/main",
+                "  remotes/upstream/release/2.0",
+            ],
+            false,
+        );
+        assert_eq!(
+            out,
+            [
+                "* (HEAD detached at 1a2b3c4)",
+                "  main",
+                "  feature/login",
+                "origin/: HEAD -> main, main, feature/login",
+                "upstream/: main, release/2.0",
+            ]
+        );
+    }
+
+    #[test]
+    fn branch_remotes_folds_valid_refs_and_keeps_the_rest() {
+        let out = run(
+            &[
+                "  origin/HEAD -> origin/main",
+                "  origin/main",
+                "* main",
+                "  stray",
+                "  /odd",
+                "  my remote/x",
+                "  origin/",
+                "  origin/a b",
+                "  origin/ -> origin/main",
+                "  origin/a -> ",
+                "  origin/a x -> b",
+                "  origin/topic/search",
+            ],
+            true,
+        );
+        assert_eq!(
+            out,
+            [
+                "origin/: HEAD -> main, main, topic/search",
+                "* main",
+                "  stray",
+                "  /odd",
+                "  my remote/x",
+                "  origin/",
+                "  origin/a b",
+                "  origin/ -> origin/main",
+                "  origin/a -> ",
+                "  origin/a x -> b",
+            ]
+        );
+    }
+}

@@ -252,3 +252,195 @@ pub(crate) fn compact_stat(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{compact_diff, compact_stat};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn run(f: fn(Vec<Vec<u16>>) -> Vec<Vec<u16>>, lines: &[&str]) -> Vec<String> {
+        f(lines.iter().copied().map(u16_from_str).collect())
+            .iter()
+            .map(Vec::as_slice)
+            .map(str_from_u16_lossy)
+            .collect()
+    }
+
+    #[test]
+    fn diff_headers_collapse_to_one_path_line() {
+        let out = run(
+            compact_diff,
+            &[
+                "diff --git a/src/app.rs b/src/app.rs",
+                "index 3f2a1bc..9d8e7f0 100644",
+                "--- a/src/app.rs",
+                "+++ b/src/app.rs",
+                "@@ -1,3 +1,3 @@",
+                " fn main() {",
+                "-    run(1);",
+                "+    run(2);",
+                " }",
+                "diff --git a/docs/new.md b/docs/new.md",
+                "new file mode 100644",
+                "index 0000000..e69de29",
+                "--- /dev/null",
+                "+++ b/docs/new.md",
+                "@@ -0,0 +1 @@",
+                "+# Notes",
+                "diff --git a/old.txt b/old.txt",
+                "deleted file mode 100644",
+                "index 5716ca5..0000000",
+                "--- a/old.txt",
+                "+++ /dev/null",
+                "@@ -1 +0,0 @@",
+                "-bye",
+                "diff --git a/run.sh b/run.sh",
+                "old mode 100644",
+                "new mode 100755",
+                "diff --git a/lib/util.rs b/lib/helpers.rs",
+                "similarity index 92%",
+                "rename from lib/util.rs",
+                "rename to lib/helpers.rs",
+                "index 1111111..2222222 100644",
+                "--- a/lib/util.rs",
+                "+++ b/lib/helpers.rs",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+                "diff --git a/a.txt b/b.txt",
+                "similarity index 100%",
+                "copy from a.txt",
+                "copy to b.txt",
+                "diff --git a/big.c b/big.c",
+                "dissimilarity index 85%",
+                "index aaaaaaa..bbbbbbb 100644",
+                "--- a/big.c",
+                "+++ b/big.c",
+                "@@ -1 +1 @@",
+                "-int a;",
+                "+long a;",
+                "diff --git a/logo.png b/logo.png",
+                "index 0a1b2c3..4d5e6f7 100644",
+                "Binary files a/logo.png and b/logo.png differ",
+            ],
+        );
+        assert_eq!(
+            out,
+            [
+                "src/app.rs",
+                "@@ -1,3 +1,3 @@",
+                " fn main() {",
+                "-    run(1);",
+                "+    run(2);",
+                " }",
+                "docs/new.md (new)",
+                "@@ -0,0 +1 @@",
+                "+# Notes",
+                "old.txt (deleted)",
+                "@@ -1 +0,0 @@",
+                "-bye",
+                "run.sh (mode 100644 -> 100755)",
+                "lib/util.rs -> lib/helpers.rs",
+                "@@ -1 +1 @@",
+                "-old",
+                "+new",
+                "a.txt -> b.txt",
+                "big.c",
+                "@@ -1 +1 @@",
+                "-int a;",
+                "+long a;",
+                "logo.png",
+                "Binary files a/logo.png and b/logo.png differ",
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_lines_that_are_not_headers_pass_through() {
+        let cases: &[(&[&str], &[&str])] = &[
+            // No " b/" path, so not a header.
+            (&["diff --git a/odd"], &["diff --git a/odd"]),
+            // A header at the end of the output still becomes a path line.
+            (
+                &["diff --git a/x.txt b/x.txt", "index 1a2b3c4..5d6e7f8"],
+                &["x.txt"],
+            ),
+            // A mode line without digits ends the header.
+            (
+                &["diff --git a/y.txt b/y.txt", "old mode unknown"],
+                &["y.txt", "old mode unknown"],
+            ),
+            // So does an index line without a lower-case hash range.
+            (
+                &["diff --git a/z.txt b/z.txt", "index 1A2B..3C4D"],
+                &["z.txt", "index 1A2B..3C4D"],
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(run(compact_diff, input), *expected, "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn diffstat_rows_and_summaries_are_shortened() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (
+                &[
+                    " src/app.rs     |  4 ++--",
+                    " docs/new.md    |  1 +",
+                    " logo.png       | Bin 0 -> 2048 bytes",
+                    " 3 files changed, 3 insertions(+), 2 deletions(-)",
+                ],
+                &[
+                    "src/app.rs | 4",
+                    "docs/new.md | 1",
+                    "logo.png | Bin 0 -> 2048 bytes",
+                    "3 files +3 -2",
+                ],
+            ),
+            (
+                &[" old.txt | 1 -", " 1 file changed, 1 deletion(-)"],
+                &["old.txt | 1", "1 file -1"],
+            ),
+            (
+                &[
+                    "    Update notes",
+                    "",
+                    " notes.md | 2 ++",
+                    " 1 file changed, 2 insertions(+)",
+                ],
+                &["    Update notes", "", "notes.md | 2", "1 file +2"],
+            ),
+            // A row whose right side is not a count stops the walk back.
+            (
+                &[" Name | Value", " 1 file changed, 1 insertion(+)"],
+                &[" Name | Value", "1 file +1"],
+            ),
+            // A row with text after the plus and minus signs is not a stat row.
+            (
+                &[" a.js | 3 ++x", " 1 file changed, 3 insertions(+)"],
+                &[" a.js | 3 ++x", "1 file +3"],
+            ),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(run(compact_stat, input), *expected, "input {input:?}");
+        }
+    }
+
+    #[test]
+    fn diffstat_lookalike_summaries_are_left_alone() {
+        let cases: &[&[&str]] = &[
+            &[
+                " a.js | 3 ++-",
+                " 1 file changed, 2 insertions(+), 1 deletion(-), 1 rename",
+            ],
+            &[" a.js | 3 ++-", " 1 file changed; 3 insertions(+)"],
+            &[" a.js | 3 ++-", " 1 file changed, 3 renames"],
+            &[" a.js | 3 ++-", " 3 apples"],
+            &["1 file changed, 3 insertions(+)"],
+        ];
+        for input in cases {
+            assert_eq!(run(compact_stat, input), *input, "input {input:?}");
+        }
+    }
+}
