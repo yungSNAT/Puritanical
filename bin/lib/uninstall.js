@@ -161,7 +161,7 @@ function uninstallCopilotCli(ctx) {
 // hook running the runner copy under root, its path single-quoted for the
 // hook's shell.
 function antigravityHook(root) {
-  const runner = path.join(root, NAME + '-hooks', 'puritanical-run.js');
+  const runner = path.join(root, NAME + '-hooks', 'puritanical-run.js'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node '${runner.replace(/'/g, `'\\''`)}' --antigravity`, timeout: 10 }] }] };
 }
 

@@ -197,7 +197,7 @@ test('Antigravity hook: the hook command runs from a home with a space or a $ in
   makeDir('project');
   // A stand-in for npm that fails, so the wrapped command's own exit status shows.
   writeText('npm', '#!/bin/sh\necho "1 passing"\nexit 3\n');
-  fs.chmodSync('npm', 0o755);
+  fs.chmodSync('npm', 0o700);
   for (const name of ['my home', 'ho$me']) {
     const home = absolutePath(name);
     assert.equal(runCLI(['--only', 'antigravity'], { cwd: proj, env: { PURITANICAL_HOME: home } }).status, 0, name);
@@ -206,8 +206,9 @@ test('Antigravity hook: the hook command runs from a home with a space or a $ in
     const command = readJson(under(home, '.gemini', 'config', 'hooks.json')).puritanical.PreToolUse[0].hooks[0].command;
     const env = { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PATH: `${process.cwd()}${path.delimiter}${process.env.PATH}` };
     const payload = { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, transcriptPath: cliTranscript(home) };
-    const answer = JSON.parse(execFileSync('sh', ['-c', command], { input: JSON.stringify(payload), encoding: 'utf8', env }));
-    const run = spawnSync('sh', ['-c', answer.overwrite.CommandLine], { encoding: 'utf8', env });
+    // The hook command and the command it rewrote, run by a shell as Antigravity would.
+    const answer = JSON.parse(execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify(payload), encoding: 'utf8', env })); // nosemgrep: javascript.lang.security.audit.dangerous-spawn-shell.dangerous-spawn-shell
+    const run = spawnSync('/bin/sh', ['-c', answer.overwrite.CommandLine], { encoding: 'utf8', env }); // nosemgrep: javascript.lang.security.audit.dangerous-spawn-shell.dangerous-spawn-shell
     assert.equal(run.status, 3, name);
     assert.equal(run.stdout, '1 passing\n', name);
   }

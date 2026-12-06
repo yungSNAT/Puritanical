@@ -240,6 +240,20 @@ function antigravityGuarded(perms) {
   return out;
 }
 
+// Antigravity CLI's settings ({} when it has none), or null when the
+// transcript is not under ~/.gemini/antigravity-cli or the settings file
+// cannot be read as a JSON object.
+function cliSettings(transcriptPath) {
+  const cli = path.join(os.homedir(), '.gemini', 'antigravity-cli');
+  // The documentation's examples write the transcript path with a leading ~.
+  const transcript = typeof transcriptPath === 'string' ? transcriptPath.replace(/^~(?=\/)/, os.homedir()) : '';
+  if (!transcript.startsWith(cli + path.sep) || transcript.split(path.sep).includes('..')) return null;
+  let settings;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Read-only parse of the settings file Antigravity CLI itself reads.
+  try { settings = JSON.parse(fs.readFileSync(path.join(cli, 'settings.json'), 'utf8')); } catch (e) { settings = e.code === 'ENOENT' ? {} : null; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : null;
+}
+
 // The rewritten CommandLine, or null to leave the call as it is. The payload is
 // { toolCall: { name: 'run_command', args: { CommandLine, IsDaemon } }, transcriptPath }
 // (https://antigravity.google/docs/hooks). Only an Antigravity CLI session is
@@ -256,18 +270,9 @@ function antigravityRewrite(payload) {
   const call = (payload && payload.toolCall) || {};
   if (process.platform === 'win32' || call.name !== 'run_command' || !call.args || call.args.IsDaemon || env.PURITANICAL_COMPRESS === '0' ||
       env.PURITANICAL_COMPRESS_FILTERS === '0' || env.PURITANICAL_COMPRESS_WRAP === '0' || getDefaultMode() === 'off') return null;
-  const gemini = path.join(os.homedir(), '.gemini');
-  const cli = path.join(gemini, 'antigravity-cli');
-  // The documentation's examples write the transcript path with a leading ~.
-  const transcript = typeof payload.transcriptPath === 'string' ? payload.transcriptPath.replace(/^~(?=\/)/, os.homedir()) : '';
-  if (!transcript.startsWith(cli + path.sep) || transcript.split(path.sep).includes('..')) return null;
-  const file = path.join(cli, 'settings.json');
-  let settings;
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Read-only parse of the settings file Antigravity CLI itself reads.
-  try { settings = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { settings = e.code === 'ENOENT' ? {} : null; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-  if (!settings || typeof settings !== 'object' || Array.isArray(settings) ||
-      (settings.toolPermission !== 'always-proceed' && env.PURITANICAL_COMPRESS_WRAP !== '1')) return null;
-  const prefix = `${quote(process.execPath)} ${quote(__filename)} --state-dir ${quote(path.join(gemini, 'config'))} -- `;
+  const settings = cliSettings(payload.transcriptPath);
+  if (!settings || (settings.toolPermission !== 'always-proceed' && env.PURITANICAL_COMPRESS_WRAP !== '1')) return null;
+  const prefix = `${quote(process.execPath)} ${quote(__filename)} --state-dir ${quote(path.join(os.homedir(), '.gemini', 'config'))} -- `;
   return rewriteCommand(call.args.CommandLine, prefix, antigravityGuarded(settings.permissions));
 }
 

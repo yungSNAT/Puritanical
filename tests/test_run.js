@@ -86,7 +86,7 @@ function agy(input, env = {}) {
   return JSON.parse(r.stdout);
 }
 // A run_command payload from an Antigravity CLI session: its transcript lives in the CLI's app data folder.
-const transcript = (host) => path.join(process.cwd(), '.gemini', host, 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl');
+const transcript = (host) => path.join(process.cwd(), '.gemini', host, 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 const agyCall = (CommandLine, name = 'run_command', host = 'antigravity-cli') => ({
   toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse', transcriptPath: transcript(host),
 });
