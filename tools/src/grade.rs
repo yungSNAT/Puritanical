@@ -420,17 +420,22 @@ impl Sandbox<'_> {
         let Some(bwrap) = self.bwrap.clone() else {
             return Err("quality-grade runs model-written code only under bubblewrap (bwrap): use Linux, or WSL on Windows".into());
         };
-        let Some(node) =
-            bench::on_path(self.ctx, "node").and_then(|n| std::fs::canonicalize(n).ok())
-        else {
-            return Err("quality-grade runs code answers with Node.js: put node on PATH".into());
-        };
-        let args = sandbox_args(&node.to_string_lossy(), &self.cell.to_string_lossy());
         let limits = Limits {
             timeout: Duration::from_secs(10),
             max_buffer: 1 << 20,
             kill: false,
         };
+        // The binary the old grader ran as, `process.execPath`: a version
+        // manager's shim on PATH resolves to it, and only it can be bound.
+        let node = bench::exec(
+            bench::command(self.ctx, "node", &[]).args(["-p", "process.execPath"]),
+            b"",
+            limits,
+        );
+        if !node.ok() {
+            return Err("quality-grade runs code answers with Node.js: put node on PATH".into());
+        }
+        let args = sandbox_args(js::trim(&node.stdout), &self.cell.to_string_lossy());
         let r = bench::exec(
             bench::command(self.ctx, &bwrap, &[])
                 .args(&args)

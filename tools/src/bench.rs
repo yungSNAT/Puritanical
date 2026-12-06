@@ -8,8 +8,8 @@ use crate::{Ctx, js};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// Where a runner prints, line by line, from any of its workers.
@@ -38,7 +38,7 @@ impl<'a> Console<'a> {
 }
 
 fn put(w: &Mutex<&mut (dyn Write + Send)>, line: &str) {
-    let mut w = w.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut w = w.lock().unwrap_or_else(PoisonError::into_inner);
     let _ = writeln!(w, "{}", js::lossy(line)).and_then(|()| w.flush());
 }
 
@@ -66,19 +66,7 @@ impl Done {
     /// The signal that ended the child, by name, as Node reports it.
     #[must_use]
     pub fn signal(&self) -> Option<String> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::ExitStatusExt;
-            self.status.and_then(|s| s.signal()).map(|n| match n {
-                6 => "SIGABRT".into(),
-                9 => "SIGKILL".into(),
-                11 => "SIGSEGV".into(),
-                15 => "SIGTERM".into(),
-                n => format!("SIG{n}"),
-            })
-        }
-        #[cfg(not(unix))]
-        None
+        self.status.and_then(signal_name)
     }
 
     /// `spawnSync`'s `r.error.message`, when it set one.
@@ -113,6 +101,24 @@ impl Done {
     }
 }
 
+#[cfg(unix)]
+fn signal_name(status: ExitStatus) -> Option<String> {
+    use std::os::unix::process::ExitStatusExt;
+    status.signal().map(|n| match n {
+        6 => "SIGABRT".into(),
+        9 => "SIGKILL".into(),
+        11 => "SIGSEGV".into(),
+        15 => "SIGTERM".into(),
+        n => format!("SIG{n}"),
+    })
+}
+
+/// Windows has no signals in an exit status.
+#[cfg(not(unix))]
+fn signal_name(_: ExitStatus) -> Option<String> {
+    None
+}
+
 /// How long a child may run, how much it may print and how it is stopped.
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -122,11 +128,18 @@ pub struct Limits {
     pub kill: bool,
 }
 
+/// How long the pipes may still drain once a killed child has exited.
+const DRAIN: Duration = Duration::from_millis(100);
+
 /// Runs `cmd` with `input` on stdin and both outputs captured.
+///
+/// Like Node, it stops reading at a kill, and it never reads past the
+/// deadline, so a descendant still holding the pipes cannot hold the call.
 pub fn exec(cmd: &mut Command, input: &[u8], limits: Limits) -> Done {
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let deadline = Instant::now() + limits.timeout;
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
@@ -136,22 +149,58 @@ pub fn exec(cmd: &mut Command, input: &[u8], limits: Limits) -> Done {
             };
         }
     };
-    let over = AtomicBool::new(false);
-    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    std::thread::scope(|s| {
-        s.spawn(move || stdin.map(|mut w| w.write_all(input)));
-        let out = s.spawn(|| capped(stdout, limits.max_buffer, &over));
-        let err = s.spawn(|| capped(stderr, limits.max_buffer, &over));
-        let (status, timed_out) = wait(&mut child, limits, &over);
-        Done {
-            stdout: out.join().unwrap_or_default(),
-            stderr: err.join().unwrap_or_default(),
-            status: Some(status),
-            timed_out,
-            overflow: over.load(Ordering::SeqCst),
-            spawn_error: None,
-        }
-    })
+    let over = Arc::new(AtomicBool::new(false));
+    let (stdin, input) = (child.stdin.take(), input.to_vec());
+    std::thread::spawn(move || stdin.map(|mut w| w.write_all(&input)));
+    let out = read_off(child.stdout.take(), limits.max_buffer, &over);
+    let err = read_off(child.stderr.take(), limits.max_buffer, &over);
+    let (status, timed_out) = wait(&mut child, limits, &over);
+    let overflow = over.load(Ordering::SeqCst);
+    let until = if timed_out || overflow {
+        Instant::now() + DRAIN
+    } else {
+        deadline
+    };
+    Done {
+        stdout: out.taken(until),
+        stderr: err.taken(until),
+        status: Some(status),
+        timed_out,
+        overflow,
+        spawn_error: None,
+    }
+}
+
+/// A pipe being read on its own thread.
+struct Reading {
+    kept: Arc<Mutex<Vec<u8>>>,
+    done: mpsc::Receiver<()>,
+}
+
+impl Reading {
+    /// What was read by the end of the pipe or by `until`, whichever is first.
+    fn taken(&self, until: Instant) -> String {
+        let _ = self
+            .done
+            .recv_timeout(until.saturating_duration_since(Instant::now()));
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        String::from_utf8_lossy(&kept).into_owned()
+    }
+}
+
+fn read_off(
+    pipe: Option<impl Read + Send + 'static>,
+    max: usize,
+    over: &Arc<AtomicBool>,
+) -> Reading {
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let (tx, done) = mpsc::channel();
+    let (into, over) = (Arc::clone(&kept), Arc::clone(over));
+    std::thread::spawn(move || {
+        capped(pipe, max, &over, &into);
+        let _ = tx.send(());
+    });
+    Reading { kept, done }
 }
 
 /// Node's error code for a failed spawn.
@@ -163,21 +212,20 @@ fn errno(e: &std::io::Error) -> String {
     }
 }
 
-/// A pipe read to its end, keeping at most `max` bytes.
-fn capped(pipe: Option<impl Read>, max: usize, over: &AtomicBool) -> String {
-    let mut kept = Vec::new();
+/// A pipe read to its end into `kept`, which keeps at most `max` bytes.
+fn capped(pipe: Option<impl Read>, max: usize, over: &AtomicBool, kept: &Mutex<Vec<u8>>) {
     let mut buf = [0; 8192];
     let Some(mut pipe) = pipe else {
-        return String::new();
+        return;
     };
     while let Ok(n @ 1..) = pipe.read(&mut buf) {
+        let mut kept = kept.lock().unwrap_or_else(PoisonError::into_inner);
         kept.extend_from_slice(&buf[..n]);
         if kept.len() > max {
             kept.truncate(max);
             over.store(true, Ordering::SeqCst);
         }
     }
-    String::from_utf8_lossy(&kept).into_owned()
 }
 
 /// Waits for `child`, stopping it at the deadline or when `stop` is set.
@@ -204,9 +252,9 @@ pub fn wait(child: &mut Child, limits: Limits, stop: &AtomicBool) -> (ExitStatus
 fn kill(child: &mut Child, hard: bool) {
     #[cfg(unix)]
     if !hard {
-        let pid = libc::pid_t::try_from(child.id()).expect("a pid fits pid_t");
-        // SAFETY: signals a child this process started and has not reaped.
-        unsafe { libc::kill(pid, libc::SIGTERM) };
+        use rustix::process::{Pid, Signal, kill_process};
+        // The child is not yet reaped, so its pid is still its own.
+        let _ = kill_process(Pid::from_child(child), Signal::TERM);
         return;
     }
     let _ = hard;
@@ -394,14 +442,6 @@ pub fn resolve(p: &Path) -> PathBuf {
 #[must_use]
 pub fn root(ctx: &Ctx) -> PathBuf {
     std::fs::canonicalize(&ctx.root).unwrap_or_else(|_| resolve(&ctx.root))
-}
-
-/// The first `name` on `PATH` that is a file.
-#[must_use]
-pub fn on_path(ctx: &Ctx, name: &str) -> Option<PathBuf> {
-    std::env::split_paths(ctx.var("PATH")?)
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
 }
 
 /// A child with the runner's environment, as `{ ...process.env, ...extra }`.

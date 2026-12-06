@@ -1,5 +1,4 @@
 use super::*;
-use crate::bench::tests::ctx;
 
 #[test]
 fn the_awk_filter_keeps_the_frontmatter_lines() {
@@ -23,12 +22,14 @@ fn the_tasks_are_tab_separated_triples() {
 #[cfg(unix)]
 mod runs {
     use super::*;
-    use crate::bench::tests::{path_with, streamed, stub};
+    use crate::bench::tests::{ctx, path_with, streamed, stub};
     use std::fs;
 
     struct Home {
         dir: tempfile::TempDir,
         path: String,
+        /// The runner's temporary directory, as the calls see it.
+        tmp: String,
     }
 
     /// A home with credentials and both rivals' skills, a ruleset and stub CLIs.
@@ -53,11 +54,18 @@ mod runs {
         stub(
             &bin,
             "claude",
-            r#"printf '%s|%s\n' "$PWD" "$*" >> "$STUB_LOG"; eval "$STUB_RUN""#,
+            r#"printf '%s|%s|%s\n' "$PWD" "$HOME" "$*" >> "$STUB_LOG"; eval "$STUB_RUN""#,
         );
-        stub(&bin, "pi", r#"eval "$STUB_RUN""#);
+        stub(
+            &bin,
+            "pi",
+            r#"printf '%s|%s|pi\n' "$PWD" "$HOME" >> "$STUB_LOG"; eval "$STUB_RUN""#,
+        );
+        fs::create_dir_all(d.join("tmp")).unwrap();
+        let tmp = fs::canonicalize(d.join("tmp")).unwrap();
         Home {
             path: path_with(&bin),
+            tmp: tmp.to_string_lossy().into_owned(),
             dir,
         }
     }
@@ -72,6 +80,7 @@ mod runs {
         let skill = skill.to_string_lossy();
         let mut all = vec![
             ("HOME", &*home),
+            ("TMPDIR", &h.tmp),
             ("PATH", &h.path),
             ("STUB_LOG", &log),
             ("CHISLE_SKILL", &skill),
@@ -105,11 +114,11 @@ mod runs {
                 && !raw.join("debounce__vanilla.json.part").exists()
         );
         let log = fs::read_to_string(h.dir.path().join("log")).unwrap();
-        let chisle_call = log
-            .lines()
-            .find(|l| l.contains("pooling") && l.contains("--append"))
-            .unwrap();
-        assert!(chisle_call.starts_with("/tmp|-p Explain how database connection pooling works"));
+        let call = format!("{0}|{0}|-p Explain how database connection pooling", h.tmp);
+        assert!(
+            log.lines()
+                .any(|l| l.starts_with(&call) && l.contains("--append"))
+        );
         let out = live(
             &h,
             &[("STUB_RUN", "printf '{}'"), ("SUITE", "sonnet")],
@@ -152,6 +161,9 @@ mod runs {
         assert_eq!(out.code, 0, "{}", out.stderr);
         assert!(raw.join("cache__vanilla.jsonl").exists());
         assert!(raw.join("cache__vanilla.json").exists());
+        let log = fs::read_to_string(h.dir.path().join("log")).unwrap();
+        let call = format!("{0}|{0}|pi", h.tmp);
+        assert!(log.lines().all(|l| l == call) && !log.is_empty(), "{log}");
         let out = live(
             &h,
             &[

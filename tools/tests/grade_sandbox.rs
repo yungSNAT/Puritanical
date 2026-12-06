@@ -100,38 +100,52 @@ fn escaped_into_nothing(why: &str) {
     );
 }
 
-#[test]
-fn quality_grade_runs_code_answers_inside_the_bubblewrap_sandbox() {
-    let required = std::env::var("GRADE_SANDBOX_REQUIRED").as_deref() == Ok("1");
+fn required() -> bool {
+    std::env::var("GRADE_SANDBOX_REQUIRED").as_deref() == Ok("1")
+}
+
+/// `quality-grade` on the cells in `raw`, or `None` where it cannot sandbox
+/// and CI does not require it to.
+fn grade(raw: &Path, args: &[&str]) -> Option<puritanical_tools::Out> {
     let bwrap = ["/usr/bin/bwrap", "/usr/local/bin/bwrap"]
         .iter()
         .any(|p| Path::new(p).exists());
     if !cfg!(target_os = "linux") || !bwrap {
         assert!(
-            !required,
+            !required(),
             "GRADE_SANDBOX_REQUIRED=1, but bubblewrap is not available here"
         );
-        return;
+        return None;
     }
-    let raw = tempfile::tempdir().unwrap();
-    cells(raw.path());
     let path = std::env::var("PATH").unwrap_or_default();
-    let started = Instant::now();
+    let mut all = vec!["quality-grade"];
+    all.extend_from_slice(args);
     let out = cmd(
         &repo(),
-        &[("RAW_DIR", &raw.path().to_string_lossy()), ("PATH", &path)],
-        &["quality-grade", "--json"],
+        &[("RAW_DIR", &raw.to_string_lossy()), ("PATH", &path)],
+        &all,
     );
-    let seconds = started.elapsed().as_secs_f64();
     if out.code == 2 {
         assert!(
-            !required,
+            !required(),
             "GRADE_SANDBOX_REQUIRED=1, but the grader could not sandbox: {}",
             out.stderr
         );
-        return;
+        return None;
     }
     assert_eq!(out.code, 0, "{}", out.stderr);
+    Some(out)
+}
+
+#[test]
+fn quality_grade_runs_code_answers_inside_the_bubblewrap_sandbox() {
+    let raw = tempfile::tempdir().unwrap();
+    cells(raw.path());
+    let started = Instant::now();
+    let Some(out) = grade(raw.path(), &["--json"]) else {
+        return;
+    };
+    let seconds = started.elapsed().as_secs_f64();
     let v: Value = serde_json::from_str(&out.stdout).unwrap();
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 10);
@@ -177,4 +191,55 @@ fn verdicts_are_decided_outside(rows: &[Value]) {
             .unwrap()
             .ends_with("ETIMEDOUT")
     );
+}
+
+/// The committed transcripts still grade to the published results: 312 of
+/// 312 on `raw-314` and 310 of 312 on `raw-nov`, whose table the README
+/// prints row for row.
+#[test]
+fn the_committed_transcripts_grade_to_the_published_results() {
+    let quality = repo().join("benchmarks/quality");
+    let readme = std::fs::read_to_string(quality.join("README.md"))
+        .unwrap()
+        .replace("**", "");
+    for (dir, all) in [
+        (
+            "raw-314",
+            [
+                "| all | vanilla | 156 | 156 |",
+                "| all | chisle | 156 | 156 |",
+            ],
+        ),
+        (
+            "raw-nov",
+            [
+                "| all | vanilla | 156 | 154 |",
+                "| all | chisle | 156 | 156 |",
+            ],
+        ),
+    ] {
+        let Some(out) = grade(&quality.join(dir), &[]) else {
+            return;
+        };
+        let table: Vec<&str> = out
+            .stdout
+            .lines()
+            .filter(|l| {
+                ["| code ", "| math ", "| all "]
+                    .iter()
+                    .any(|p| l.starts_with(p))
+            })
+            .collect();
+        assert_eq!(table.len(), 10, "{dir}: {}", out.stdout);
+        assert!(
+            all.iter().all(|a| out.stdout.contains(a)),
+            "{dir}: {}",
+            out.stdout
+        );
+        if dir == "raw-nov" {
+            for line in table {
+                assert!(readme.contains(line), "not in the README: {line}");
+            }
+        }
+    }
 }

@@ -87,7 +87,6 @@ fn paths_and_environment() {
     let c = ctx(Path::new("."), &[]);
     assert_eq!(tmpdir(&c), std::env::temp_dir());
     assert_eq!(home(&c), PathBuf::new());
-    assert_eq!(on_path(&c, "sh"), None);
     assert_eq!(
         resolve(Path::new("a/./b/../c")),
         std::env::current_dir().unwrap().join("a/c")
@@ -193,13 +192,15 @@ fn exec_reports_spawn_errors_like_node() {
 }
 
 #[cfg(unix)]
+fn sh(script: &str) -> Command {
+    let mut c = Command::new("sh");
+    c.args(["-c", script]);
+    c
+}
+
+#[cfg(unix)]
 #[test]
 fn exec_runs_children_with_node_limits() {
-    let sh = |script: &str| {
-        let mut c = Command::new("sh");
-        c.args(["-c", script]);
-        c
-    };
     let r = exec(
         &mut sh("cat; echo err >&2; exit 3"),
         b"in",
@@ -223,11 +224,6 @@ fn exec_runs_children_with_node_limits() {
 #[cfg(unix)]
 #[test]
 fn exec_stops_children_like_node() {
-    let sh = |script: &str| {
-        let mut c = Command::new("sh");
-        c.args(["-c", script]);
-        c
-    };
     let r = exec(&mut sh("exec sleep 5"), b"", limits(50, 100, false));
     assert!(r.timed_out);
     assert_eq!(r.signal().as_deref(), Some("SIGTERM"));
@@ -270,7 +266,46 @@ fn exec_stops_children_like_node() {
             Some(name)
         );
     }
-    assert_eq!(capped(None::<&[u8]>, 1, &AtomicBool::new(false)), "");
+    let kept = Mutex::new(Vec::new());
+    capped(None::<&[u8]>, 1, &AtomicBool::new(false), &kept);
+    assert!(kept.lock().unwrap().is_empty());
+}
+
+/// A grandchild that keeps the pipes open does not hold the call past its
+/// deadline, whether the child was killed or exited on its own.
+#[cfg(unix)]
+#[test]
+fn exec_returns_at_the_deadline_whatever_descendants_hold() {
+    let started = Instant::now();
+    let r = exec(
+        &mut sh("sleep 5 & echo started; exec sleep 5"),
+        b"",
+        limits(300, 100, false),
+    );
+    assert!(r.timed_out);
+    assert_eq!(
+        r.stdout,
+        "started
+"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
+    let started = Instant::now();
+    let r = exec(&mut sh("echo hi; sleep 5 &"), b"", limits(300, 100, false));
+    assert!(r.ok() && !r.timed_out);
+    assert_eq!(
+        r.stdout,
+        "hi
+"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 /// An executable shell script named `name` in `dir`.
@@ -280,7 +315,7 @@ pub fn stub(dir: &Path, name: &str, body: &str) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o700)).unwrap();
     p
 }
 

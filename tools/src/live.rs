@@ -269,8 +269,9 @@ impl Live<'_> {
             args.extend(["--append-system-prompt", p]);
         }
         args.extend(["--", prompt]);
+        let scratch = bench::tmpdir(self.ctx);
         let env = [
-            ("HOME", Path::new("/tmp")),
+            ("HOME", scratch.as_path()),
             ("PI_CODING_AGENT_DIR", self.iso),
             ("PI_OFFLINE", Path::new("1")),
         ];
@@ -320,7 +321,8 @@ impl Live<'_> {
             if let Some(p) = &prompt_file {
                 args.extend(["--append-system-prompt-file", p]);
             }
-            let env = [("HOME", Path::new("/tmp")), ("CLAUDE_CONFIG_DIR", self.iso)];
+            let scratch = bench::tmpdir(self.ctx);
+            let env = [("HOME", scratch.as_path()), ("CLAUDE_CONFIG_DIR", self.iso)];
             self.call("claude", &args, &env, &tmp)
         };
         if ok && std::fs::rename(&tmp, &out).is_ok() {
@@ -330,7 +332,7 @@ impl Live<'_> {
         con.say(&format!("    (call failed for {id}/{arm})"));
     }
 
-    /// Runs `program` from /tmp with no stdin and its stdout in `to`, for at
+    /// Runs `program` from the temporary directory with no stdin and its stdout in `to`, for at
     /// most 120 seconds; true when it exits 0.
     fn call(&self, program: &str, args: &[&str], env: &[(&str, &Path)], to: &Path) -> bool {
         let Ok(file) = File::create(to) else {
@@ -338,7 +340,7 @@ impl Live<'_> {
         };
         let mut cmd = bench::command(self.ctx, program, env);
         cmd.args(args)
-            .current_dir("/tmp")
+            .current_dir(bench::tmpdir(self.ctx))
             .stdin(Stdio::null())
             .stdout(file)
             .stderr(Stdio::null());

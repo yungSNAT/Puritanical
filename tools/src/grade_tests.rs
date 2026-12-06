@@ -272,8 +272,11 @@ mod sandbox {
         let bwrap = bin.join("bwrap");
         let script = "#!/bin/sh\nfor a; do last=$a; done\nif [ \"$last\" = \"process.stdout.write('ok')\" ]; then\n  if [ -n \"$STUB_BROKEN\" ]; then echo no namespaces >&2; exit 1; fi\n  printf ok; exit 0\nfi\ncat > \"$STUB_INPUT\"\neval \"$STUB_CELL\"\n";
         fs::write(&bwrap, script).unwrap();
-        fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o755)).unwrap();
-        fs::write(bin.join("node"), "").unwrap();
+        fs::set_permissions(&bwrap, fs::Permissions::from_mode(0o700)).unwrap();
+        // Node names the binary it runs as, as a version manager's shim does.
+        let node = bin.join("node");
+        fs::write(&node, "#!/bin/sh\necho /opt/node/bin/node\n").unwrap();
+        fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
         bwrap
     }
 
@@ -309,6 +312,20 @@ mod sandbox {
         assert_eq!(
             input,
             r#"{"fn":"inc","args":[[1]],"cleaned":"function inc(n) { return n + 1; }\n"}"#
+        );
+    }
+
+    #[test]
+    fn code_runs_under_the_binary_node_names() {
+        let n = "/opt/node/bin/node";
+        let cell = format!(
+            r#"case " $* " in *" --ro-bind {n} {n} "*" {n} /bench/grade-cell.js ") printf '{{"got":["2"]}}';; esac"#
+        );
+        let (out, _) = grade_with(&cell, &[], false);
+        assert!(
+            out.stdout.contains("| code base | chisle | 1 | 1 | 100.0%"),
+            "{}",
+            out.stdout
         );
     }
 
