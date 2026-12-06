@@ -179,9 +179,18 @@ fn collapse_noise_runs(lines: &[Vec<u16>]) -> Vec<u16> {
     join_u16(&slices, 0x000A)
 }
 
+/// A line opening a patch hunk, whose counts cover every line after it.
+fn is_hunk_header(line: &[u16]) -> bool {
+    starts_with_ascii(line, b"@@ -") || starts_with_ascii(line, b"@@@ -")
+}
+
 #[must_use]
 pub fn scrub(text: &[u16]) -> Vec<u16> {
     let no_ansi = strip_ansi(text);
+    // Blank, repeated and progress-like lines of a patch are its content.
+    if split_lf(&no_ansi).iter().any(|l| is_hunk_header(l)) {
+        return no_ansi;
+    }
     let min = minify_json(&no_ansi);
     let source = min.as_deref().unwrap_or(&no_ansi);
     let normalised = normalise_whitespace_lines(source);

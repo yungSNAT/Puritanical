@@ -20,7 +20,7 @@ pub use shell::env_assign_end;
 
 use crate::compress::strip_ansi;
 use crate::utf16::{join_u16, split_lf};
-use classify::{classified_segments, cmd_has_flag};
+use classify::classified_command;
 use git_branch::compact_branches;
 use git_diff::{compact_diff, compact_stat};
 use git_log::compact_git_log;
@@ -104,14 +104,14 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
     if text.is_empty() {
         return None;
     }
-    let segs = classified_segments(command)?;
-    let kinds = segs.first()?.kinds;
+    let c = classified_command(command)?;
+    let kinds = c.kinds;
     let lines = normalise_cr_lines(&strip_ansi(text));
     let filtered = apply_filters(
         kinds,
         lines,
-        cmd_has_flag(&segs, b"r") || cmd_has_flag(&segs, b"--remotes"),
-        cmd_has_flag(&segs, b"t"),
+        c.has_flag(b"r") || c.has_flag(b"--remotes"),
+        c.has_flag(b"t"),
         me,
     );
     let refs: Vec<&[u16]> = filtered.iter().map(Vec::as_slice).collect();
@@ -137,9 +137,7 @@ mod tests {
         assert_eq!(env_assign_end(&u16_from_str("FOO=1 BAR=\"a\" cmd"), 0), 14);
         assert_eq!(kinds_for(&u16_from_str("git status")), KIND_GIT_STATUS);
         assert_eq!(
-            str_from_u16_lossy(
-                &kinds_for_csv(&u16_from_str("cd app && cargo test")).unwrap()
-            ),
+            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cd app && cargo test")).unwrap()),
             "test,progress"
         );
         assert!(wrappable(&u16_from_str("cargo test")));

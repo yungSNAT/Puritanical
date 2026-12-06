@@ -47,10 +47,6 @@ impl Classified {
     }
 }
 
-pub(crate) fn cmd_has_flag(segs: &[Classified], flag: &[u8]) -> bool {
-    segs.iter().any(|c| c.has_flag(flag))
-}
-
 fn extract_prog(words: &[&[u16]]) -> Vec<u16> {
     let raw = words.first().copied().unwrap_or(&[]);
     let after_sep = match raw
@@ -265,6 +261,15 @@ fn push_kind(c: &mut Classified, bit: u16, name: &'static str) {
     c.ordered_kinds.push(name);
 }
 
+fn is_plain_revision(w: &[u16]) -> bool {
+    !w.iter()
+        .any(|&u| matches!(u, 0x0022 | 0x0024 | 0x0027 | 0x003A | 0x0060))
+        && !w.windows(2).any(|p| p == [0x005E, 0x007B])
+        && !(w.len() >= 4
+            && w.iter()
+                .all(|&u| u8::try_from(u).is_ok_and(|b| b.is_ascii_hexdigit())))
+}
+
 fn compute_git_kinds(c: &mut Classified) {
     if !c.prog_eq(b"git") {
         return;
@@ -276,13 +281,14 @@ fn compute_git_kinds(c: &mut Classified) {
     {
         push_kind(c, KIND_GIT_STATUS, "git-status");
     }
-    // `git show REV:PATH` prints a file, which no filter was written for; a
-    // quoted argument can hide the colon, so it counts as one.
+    // `git show` prints a commit only for plain revisions: `REV:PATH` names a
+    // file, `REV^{tree}` a tree, a hash may name a blob, and a quote, variable
+    // or substitution may hide any of them.
     if c.sub_in(&[b"show"])
         && split_ws(&c.text)
             .iter()
             .skip_while(|w| !eq_ascii(w, b"show"))
-            .any(|w| w[0] != u16::from(b'-') && w.iter().any(|&u| matches!(u, 0x0022 | 0x003A)))
+            .any(|w| w[0] != u16::from(b'-') && !is_plain_revision(w))
     {
         return;
     }
@@ -361,52 +367,59 @@ fn join_continued_lines(s: &mut [u16]) {
     }
 }
 
-/// The classified segments of `command`, or `None` unless every segment that
-/// prints has the same filters: they run over the whole call's output and
-/// would rewrite another command's lines too. A command substitution can
-/// print from any segment, and a quoted `-` can be `cd -`, so with either no
-/// segment counts as silent. A backslash before a quote outside quotes
-/// escapes it, so the quotes `strip_quotes` paired may hide a command.
-pub(crate) fn classified_segments(command: &[u16]) -> Option<Vec<Classified>> {
+/// Whether the text after a `#`, which may open a comment, holds a quote:
+/// the shell pairs no quote there, so a pair `strip_quotes` made may hide a
+/// command.
+fn has_quote_after_hash(stripped: &[u16]) -> bool {
+    stripped.split(|&u| u == 0x000A).any(|line| {
+        line.iter()
+            .position(|&u| u == u16::from(b'#'))
+            .is_some_and(|h| line[h..].iter().any(|&u| matches!(u, 0x0022 | 0x0027)))
+    })
+}
+
+/// The one command in `command` that prints, classified, or `None` when
+/// another prints too: the filters run over the whole call's output, and
+/// those that read across lines would treat 2 outputs as one. A command
+/// substitution can print from any segment, and a quoted `-` can be `cd -`,
+/// so with either no segment counts as silent. A backslash before a quote
+/// outside quotes escapes it, so the quotes `strip_quotes` paired may hide a
+/// command.
+pub(crate) fn classified_command(command: &[u16]) -> Option<Classified> {
     let silent_ok = !(command.contains(&0x0060)
         || command.windows(2).any(|w| w == [0x0024, 0x0028])
         || command
             .windows(3)
             .any(|w| matches!(w, [0x0022, 0x002D, 0x0022] | [0x0027, 0x002D, 0x0027])));
     let mut stripped = strip_quotes(command);
-    if stripped
-        .windows(2)
-        .any(|w| w[0] == 0x005C && matches!(w[1], 0x0022 | 0x0027))
+    if has_quote_after_hash(&stripped)
+        || stripped
+            .windows(2)
+            .any(|w| w[0] == 0x005C && matches!(w[1], 0x0022 | 0x0027))
     {
         return None;
     }
     join_continued_lines(&mut stripped);
-    let mut segs: Vec<Classified> = Vec::new();
-    for seg in split_segments(&stripped) {
-        let t = trim(seg);
-        if t.is_empty() || (silent_ok && is_silent(t)) {
-            continue;
-        }
-        let c = classify(t)?;
-        if segs.first().is_some_and(|s| s.kinds != c.kinds) {
-            return None;
-        }
-        segs.push(c);
+    let mut printing = split_segments(&stripped)
+        .into_iter()
+        .map(trim)
+        .filter(|t| !t.is_empty() && !(silent_ok && is_silent(t)));
+    let first = printing.next()?;
+    if printing.next().is_some() {
+        return None;
     }
-    Some(segs)
+    classify(first)
 }
 
 #[must_use]
 pub fn kinds_for(command: &[u16]) -> u16 {
-    classified_segments(command)
-        .and_then(|segs| segs.first().map(|c| c.kinds))
-        .unwrap_or(0)
+    classified_command(command).map_or(0, |c| c.kinds)
 }
 
 #[must_use]
 pub fn kinds_for_csv(command: &[u16]) -> Option<Vec<u16>> {
-    let segs = classified_segments(command)?;
-    let names = &segs.first()?.ordered_kinds;
+    let c = classified_command(command)?;
+    let names = &c.ordered_kinds;
     let mut out = Vec::new();
     for (i, name) in names.iter().enumerate() {
         if i > 0 {

@@ -210,7 +210,10 @@ fn r_kind_names_list_each_kind_once_in_first_seen_order() {
     assert_eq!(csv("echo hello"), None);
     assert_eq!(csv("git status && cat m.py"), None);
     assert_eq!(csv("cd services/api && cargo build && cargo test"), None);
-    assert_eq!(csv("cd services/api && cargo test && cargo test --doc"), None);
+    assert_eq!(
+        csv("cd services/api && cargo test && cargo test --doc"),
+        None
+    );
     assert_eq!(
         csv("cd services/api && cargo test").as_deref(),
         Some("test,progress")
