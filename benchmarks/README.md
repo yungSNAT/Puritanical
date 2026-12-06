@@ -31,16 +31,16 @@ model smarter.
 
 ## 1. Side-by-side and live suites
 
-`run-ablation.js` runs any number of named rulesets in one session, so old and
-new Chisle answer the same prompts beside caveman and ponytail; `run-live.sh`
+`ablation` runs any number of named rulesets in one session, so old and
+new Chisle answer the same prompts beside caveman and ponytail; `live`
 is the four-arm runner the prompts come from. Tools are off (`--tools ""`), so
 each cell is one answer. Score with `puritanical-tools pooled` (pooled ratio of sums vs bare,
 95% bootstrap).
 
 ```bash
-node benchmarks/run-ablation.js <dir> 2 4 vanilla caveman=<SKILL.md> ponytail=<SKILL.md> chisle=skills/puritanical/SKILL.md
-MODEL=claude-sonnet-5-5 node benchmarks/run-ablation.js <dir> 2 4 vanilla chisle=skills/puritanical/SKILL.md
-bash benchmarks/run-live.sh claude-haiku-4-5-20251001 benchmarks/results/<dir>/default-s1
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla caveman=<SKILL.md> ponytail=<SKILL.md> chisle=skills/puritanical/SKILL.md
+MODEL=claude-sonnet-5-5 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla chisle=skills/puritanical/SKILL.md
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- live claude-haiku-4-5-20251001 benchmarks/results/<dir>/default-s1
 ```
 
 `cargo run --quiet --locked --manifest-path tools/Cargo.toml -- answers <run-dir>` writes `<run-dir>/ANSWERS.md`: every prompt with each arm's
@@ -56,8 +56,8 @@ Cells: [`results/raw-314-sonnet/`](results/raw-314-sonnet/),
 tests, no judge model. Details: [quality/README.md](quality/README.md).
 
 ```bash
-RAW_DIR=benchmarks/quality/raw-nov node benchmarks/quality/run.js claude-haiku-4-5-20251001 3 4
-RAW_DIR=benchmarks/quality/raw-nov node benchmarks/quality/grade.js
+RAW_DIR=benchmarks/quality/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-run claude-haiku-4-5-20251001 3 4
+RAW_DIR=benchmarks/quality/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-grade
 ```
 
 ## 3. Agentic (real repos, hidden tests)
@@ -68,7 +68,7 @@ tools; the test arrives only after the run. Arms: `vanilla`, `chisle`,
 [agentic/README.md](agentic/README.md).
 
 ```bash
-ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov node benchmarks/agentic/run.js claude-haiku-4-5-20251001 6 3
+ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 6 3
 ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
 ```
 

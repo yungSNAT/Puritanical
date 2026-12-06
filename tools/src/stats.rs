@@ -3,9 +3,7 @@
 //! Significance helpers. Two arms, binary outcome per cell, so the honest test
 //! is Fisher's exact on the 2x2 table: no normal approximation, which matters
 //! at the cell counts these suites run. A difference this suite cannot
-//! separate from noise is reported as such. `benchmarks/stats.js` keeps the
-//! same functions for `benchmarks/quality/grade.js`, which stays in
-//! JavaScript because it runs the models' code.
+//! separate from noise is reported as such.
 
 use crate::js;
 

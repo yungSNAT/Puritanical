@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use puritanical_tools::{Ctx, js, mcp, run};
+use puritanical_tools::{Ctx, js, mcp, run, stream};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -34,6 +34,9 @@ fn main() -> ExitCode {
             .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
             .collect(),
     };
+    if let Some(code) = stream(&ctx, &args, &mut std::io::stdout(), &mut std::io::stderr()) {
+        return ExitCode::from(code);
+    }
     let mut out = run(&ctx, &args);
     let mut code = out.code;
     if let Err(e) = emit(&mut std::io::stdout(), &out.stdout) {

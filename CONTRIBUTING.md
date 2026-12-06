@@ -46,8 +46,8 @@ Add a test for any hook logic change. Compressor changes go in `tests/test_compr
 Numbers in README/docs come from committed raw data. Nothing lands without receipts:
 
 ```bash
-bash benchmarks/run-live.sh [model] [fresh-raw-dir]             # Claude live run
-HARNESS=pi bash benchmarks/run-live.sh [model] [fresh-raw-dir]  # Pi live run
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- live [model] [fresh-raw-dir]  # Claude live run
+HARNESS=pi cargo run --quiet --locked --manifest-path tools/Cargo.toml -- live [model] [fresh-raw-dir]  # Pi live run
 RAW_DIR=<dir> cargo run --quiet --locked --manifest-path tools/Cargo.toml -- aggregate   # tables
 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay [claude|pi] [session-dir]   # input replay
 ```
