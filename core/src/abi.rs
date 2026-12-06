@@ -257,3 +257,7 @@ pub extern "C" fn filter_command_u16(has_me: u32) -> isize {
     }
     store_opt_result(res)
 }
+
+#[cfg(test)]
+#[path = "abi_tests.rs"]
+mod tests;

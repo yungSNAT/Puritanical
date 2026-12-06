@@ -5,6 +5,16 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- `core/src/abi.rs` is now compiled under `#[cfg(test)]` as well as `wasm32`, so host `cargo llvm-cov` runs measure its line coverage alongside the rest of `puritanical-core`.
+
+### Fixed
+
+- `bin/install.js --dry-run` now prints `would install:` instead of `installed:` in the summary line when reporting agents it would install.
+
 ## [4.2.0] - 2026-12-06
 
 ### Added

@@ -7,5 +7,5 @@ pub mod mode;
 pub mod sections;
 pub mod utf16;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod abi;

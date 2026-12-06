@@ -310,12 +310,14 @@ function installFor(ctx, p) {
   else installProjectRule(ctx, p);
 }
 
-function printSummary({ say, c, results }) {
+function printSummary({ say, c, opts, results }) {
+  const pad = opts.dryRun ? 14 : 10;
+  const row = (label, val) => `  ${(label + ':').padEnd(pad)} ${val}`;
   say(c.orange('── summary ──'));
-  say(`  detected:  ${results.detected}`);
-  if (results.installed.length) say(c.green(`  installed: ${results.installed.join(', ')}`));
-  if (results.skipped.length)   say(c.dim(`  skipped:   ${results.skipped.map(s => s[0]).join(', ')}`));
-  if (results.failed.length)    say(c.red(`  failed:    ${results.failed.map(s => s[0] + ' (' + s[1] + ')').join(', ')}`));
+  say(row('detected', results.detected));
+  if (results.installed.length) say(c.green(row(opts.dryRun ? 'would install' : 'installed', results.installed.join(', '))));
+  if (results.skipped.length)   say(c.dim(row('skipped', results.skipped.map(s => s[0]).join(', '))));
+  if (results.failed.length)    say(c.red(row('failed', results.failed.map(s => s[0] + ' (' + s[1] + ')').join(', '))));
   say('');
 }
 
