@@ -274,7 +274,7 @@ fn no_cut_is_longer_than_its_input() {
 }
 
 /// `rg --heading --line-number --sort path TODO` over files named
-/// `123-alpha` and `45:beta`, and over `5-gamma` and `7-delta`.
+/// `123-alpha` and `45:beta`, and over `5-gamma`, `7-delta` and `9-epsilon`.
 const RG_NUMBERED: &str = include_str!("../../../tests/fixtures/rg-heading-numbered.txt");
 const RG_UNSURE: &str = include_str!("../../../tests/fixtures/rg-heading-unsure.txt");
 
@@ -287,6 +287,11 @@ fn a_numbered_first_path_reads_as_a_path_unless_it_fits_as_a_row() {
     // `5-gamma` above `10:` could be row 5 of the file: keep as main does.
     let out = cut(RG_UNSURE);
     assert!(!out.contains("5-gamma") && !out.contains("... +"), "{out}");
+    // `1-alpha` above `1:` is a path: a number equal to the next row's.
+    let rows: Vec<String> = (1..=30).map(|i| format!("{i}:TODO alpha task {i}")).collect();
+    let rest = RG_UNSURE.split_once("\n\n").unwrap().1;
+    let out = cut(&format!("1-alpha\n{}\n\n{rest}", rows.join("\n")));
+    assert!(out.contains("1-alpha\n1:TODO alpha task 1\n... +29 more\n"), "{out}");
 }
 
 #[test]

@@ -474,10 +474,59 @@ mod tests {
             ("grep TODO notes.md", 0),
             ("rg TODO", KIND_GREP),
             ("wc -l src/main.rs src/lib.rs", KIND_WC),
-            // Segments that do not classify are skipped.
+            // Segments that print nothing are skipped.
             ("cd services/api && npm test", KIND_TEST),
             ("npm test &&", KIND_TEST),
             ("   ", 0),
+        ];
+        for &(cmd, kinds) in cases {
+            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
+        }
+    }
+
+    #[test]
+    fn r_a_chain_is_filtered_only_when_each_command_that_prints_is_recognised() {
+        let cases: &[(&str, u16)] = &[
+            // Another command's output would go through the filter too.
+            ("git status && cat m.py", 0),
+            ("cat m.py; git status", 0),
+            ("git diff; cat fix.patch", 0),
+            ("git status\ncat m.py", 0),
+            ("npm test || echo FAILED", 0),
+            ("git status | cat && git log -3", 0),
+            ("git status & cat m.py", 0),
+            ("git status -s && git log -3", 0),
+            // Subshells, groups and substitutions do not classify.
+            ("(cd app && git status)", 0),
+            ("{ git status; cat m.py; }", 0),
+            ("cd \"$(git rev-parse --show-toplevel)\" && git status", 0),
+            ("cd `git rev-parse --show-toplevel` && git status", 0),
+            // Silent forms that print after all.
+            ("cd - && git status", 0),
+            ("export -p; git status", 0),
+            ("export; git status", 0),
+            ("git status && : x", 0),
+            // An even run of backslashes before a newline ends the line.
+            ("git status \\\\\ncat m.py", 0),
+            ("git status \\\n  && cat m.py", 0),
+            // Quoted separators, silent segments and continued lines.
+            ("git log --grep \"a; cat b\" -3", KIND_GIT_LOG | KIND_GIT_DIFF),
+            ("cd app && git status", KIND_GIT_STATUS),
+            ("cd \"my app\"; git status;", KIND_GIT_STATUS),
+            ("cd && git status", KIND_GIT_STATUS),
+            ("export CI=1 NODE_ENV=test && npm test", KIND_TEST),
+            ("CI=1; NAME=\"a b\"; npm test", KIND_TEST),
+            ("git status && true", KIND_GIT_STATUS),
+            ("git status; :", KIND_GIT_STATUS),
+            ("git status &", KIND_GIT_STATUS),
+            ("npm test &> out.log; cd ..", KIND_TEST),
+            ("npm test 2>&1 | tail -n 5", KIND_TEST),
+            ("pytest tests/ \\\n  -k foo -q", KIND_TEST),
+            ("git status \\\r\n  --long", KIND_GIT_STATUS),
+            (
+                "cargo test && git status",
+                KIND_TEST | KIND_PROGRESS | KIND_GIT_STATUS,
+            ),
         ];
         for &(cmd, kinds) in cases {
             assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
@@ -489,6 +538,7 @@ mod tests {
         let csv = |cmd: &str| kinds_for_csv(&u16_from_str(cmd)).map(|v| str_from_u16_lossy(&v));
         assert_eq!(csv("  "), None);
         assert_eq!(csv("echo hello"), None);
+        assert_eq!(csv("git status && cat m.py"), None);
         assert_eq!(
             csv("cd services/api && cargo build && cargo test").as_deref(),
             Some("progress,test")

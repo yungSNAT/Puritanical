@@ -255,6 +255,45 @@ mod tests {
     }
 
     #[test]
+    fn r_another_command_in_the_call_leaves_the_output_unfiltered() {
+        let status = "On branch main\nChanges not staged for commit:\n\tmodified:   x.js\n";
+        let file = "import os\n\n\ndef f():\n    return 1\n";
+        assert_eq!(
+            r_filter("git status && cat m.py", &format!("{status}{file}")),
+            None
+        );
+        assert_eq!(
+            r_filter("cd app && git status", status).as_deref(),
+            Some("* main\n M x.js")
+        );
+    }
+
+    #[test]
+    fn r_git_log_patches_keep_their_blank_context_lines() {
+        let patch = "diff --git a/x.js b/x.js\n\
+                     index 1111111..2222222 100644\n\
+                     --- a/x.js\n\
+                     +++ b/x.js\n\
+                     @@ -1,3 +1,3 @@\n a\n \n-old\n+new\n";
+        let commit = |c: &str, subject: &str| {
+            format!(
+                "commit {}\nAuthor: Ada <ada@example.com>\n\
+                 Date:   Tue Nov 17 09:15:02 2026 +1100\n\n    {subject}\n\n{patch}",
+                c.repeat(40)
+            )
+        };
+        let text = format!("{}\n{}", commit("a", "Subject a"), commit("b", "Subject b"));
+        let hunk = "x.js\n@@ -1,3 +1,3 @@\n a\n \n-old\n+new";
+        assert_eq!(
+            r_filter("git log -p -2", &text),
+            Some(format!(
+                "(all by Ada)\naaaaaaaaaa Subject a (2026-11-17)\n{hunk}\n\
+                 bbbbbbbbbb Subject b (2026-11-17)\n{hunk}"
+            ))
+        );
+    }
+
+    #[test]
     fn r_git_branch_all_folds_remote_branches() {
         let out = r_filter(
             "git branch -a",

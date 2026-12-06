@@ -319,6 +319,103 @@ mod tests {
     }
 
     #[test]
+    fn capped_bodies_keep_their_trailers() {
+        let out = run(&[
+            "commit 1111111111111111111111111111111111111111",
+            "Author: Blake Sample <blake@example.org>",
+            "Date:   Mon Nov 2 18:04:59 2026 -0500",
+            "",
+            "    Add search index",
+            "",
+            "    First body line.",
+            "    Second body line.",
+            "    Third body line.",
+            "    Fourth body line.",
+            "    Fifth body line.",
+            "",
+            "    Signed-off-by: Blake Sample <blake@example.org>",
+            "    Co-authored-by: Avery Example <avery@example.com>",
+            "",
+            "commit 2222222222222222222222222222222222222222",
+            "Author: Avery Example <avery@example.com>",
+            "Date:   Sun Oct 25 07:00:00 2026 +0000",
+            "",
+            "    Fix typo",
+            "",
+            "    Reviewed-by: Casey Demo <casey@example.net>",
+            "    Reviewed-by: Drew Test <drew@example.net>",
+            "    Tested-by: Eden Trial <eden@example.test>",
+            "    Signed-off-by: Avery Example <avery@example.com>",
+            "",
+            "commit 3333333333333333333333333333333333333333",
+            "Author: Avery Example <avery@example.com>",
+            "Date:   Sat Oct 24 07:00:00 2026 +0000",
+            "",
+            "    Tidy notes",
+            "",
+            "    Body one",
+            "    Body two",
+            "    Body three",
+            "    -x: not a trailer",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "1111111111 Add search index (2026-11-02 Blake Sample)",
+                "  First body line.",
+                "  Second body line.",
+                "  Third body line.",
+                "  [+2 lines]",
+                "  Signed-off-by: Blake Sample <blake@example.org>",
+                "  Co-authored-by: Avery Example <avery@example.com>",
+                "2222222222 Fix typo (2026-10-25 Avery Example)",
+                "  Reviewed-by: Casey Demo <casey@example.net>",
+                "  Reviewed-by: Drew Test <drew@example.net>",
+                "  Tested-by: Eden Trial <eden@example.test>",
+                "  Signed-off-by: Avery Example <avery@example.com>",
+                "3333333333 Tidy notes (2026-10-24 Avery Example)",
+                "  Body one",
+                "  Body two",
+                "  Body three",
+                "  [+1 lines]",
+            ]
+        );
+    }
+
+    #[test]
+    fn several_commits_keep_blank_patch_context_lines() {
+        let patch = [
+            "diff --git a/x.js b/x.js",
+            "@@ -1,3 +1,3 @@",
+            " a",
+            " ",
+            "-old",
+            "+new",
+            "",
+        ];
+        let mut input = Vec::new();
+        for c in ["a", "b"] {
+            let hash = c.repeat(40);
+            input.extend([
+                format!("commit {hash}"),
+                "Author: Ada <ada@example.com>".into(),
+                "Date:   Tue Nov 17 09:15:02 2026 +1100".into(),
+                String::new(),
+                format!("    Subject {c}"),
+                String::new(),
+            ]);
+            input.extend(patch.map(String::from));
+        }
+        let refs: Vec<&str> = input.iter().map(String::as_str).collect();
+        let hunk = &patch[..6];
+        let mut expected = vec!["(all by Ada)", "aaaaaaaaaa Subject a (2026-11-17)"];
+        expected.extend(hunk);
+        expected.push("bbbbbbbbbb Subject b (2026-11-17)");
+        expected.extend(hunk);
+        assert_eq!(run(&refs), expected);
+    }
+
+    #[test]
     fn log_by_one_author_names_them_once_and_drops_blank_lines() {
         let out = run(&[
             "commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
