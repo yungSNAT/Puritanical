@@ -9,7 +9,7 @@
 const path = require('path');
 const ENV = require('./env');
 const FENCE = require('./fence');
-const { piSources } = require('./uninstall');
+const { piSources, antigravityHook, ourAntigravityGroup } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
 const OLD_RULES = require('./old-rules');
@@ -244,30 +244,35 @@ function installHermes(ctx) {
 // ── Project-scoped rule agents (Cursor/Windsurf/Cline/Kiro/Copilot/Antigravity)
 // prov.rule is a fixed relative path from the installer's provider table.
 function installProjectRule(ctx, prov) {
+  writeProjectRule(ctx, prov);
+  blankLine();
+}
+
+function writeProjectRule(ctx, prov) {
   const { say, note, warn, opts, results } = ctx;
   results.detected++;
   say(`→ ${prov.label} detected`);
   const src = path.join(ENV.REPO_ROOT, prov.rule); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   const dst = path.join(process.cwd(), prov.rule); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 
-  if (!FENCE.exists(src)) { warn(`  missing source rule ${prov.rule} (run npm run build:rules)`); results.failed.push([prov.id, 'source rule missing']); blankLine(); return; }
+  if (!FENCE.exists(src)) { warn(`  missing source rule ${prov.rule} (run npm run build:rules)`); results.failed.push([prov.id, 'source rule missing']); return; }
 
   // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced, unless --force was given too.
   const keeps = opts.update && !opts.forced && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)));
   const why = prov.rule + ': it differs from every released copy, so it holds your edits (--force replaces it)';
   if (opts.dryRun) {
     if (keeps) { note('  would keep ' + why); results.skipped.push([prov.id, 'edited']); } else { note(`  would write ${dst} (project-scoped)`); results.installed.push(prov.id); }
-    blankLine(); return;
+    return;
   }
 
   removeOldRule(note, prov.rule);
   if (FENCE.exists(dst) && !opts.force) {
     note(`  ${prov.rule} already in this project (--force to overwrite)`);
-    results.skipped.push([prov.id, 'already in project']); blankLine(); return;
+    results.skipped.push([prov.id, 'already in project']); return;
   }
   if (keeps) {
     note('  kept ' + why);
-    results.skipped.push([prov.id, 'edited']); blankLine(); return;
+    results.skipped.push([prov.id, 'edited']); return;
   }
   try {
     FENCE.mkdirp(path.dirname(dst));
@@ -275,6 +280,44 @@ function installProjectRule(ctx, prov) {
     process.stdout.write(`  installed: ${dst}  (project-scoped)\n`);
     results.installed.push(prov.id);
   } catch (e) { results.failed.push([prov.id, failure(e, 'copy failed')]); }
+}
+
+// ── Antigravity ─────────────────────────────────────────────────────────────
+// The workspace rule above, plus a PreToolUse hook that runs test, build and
+// install commands through puritanical-run.js. It goes in the user-level
+// ~/.gemini/config/hooks.json (https://antigravity.google/docs/hooks) under
+// its own group name, so the user's other groups are never rewritten, and runs
+// a copy of the runner beside that file by absolute path (antigravityHook in
+// uninstall.js). Not on Windows, where Claude Code's Bash pre-hook is skipped
+// too: the rewrite quotes for POSIX shells. A group of that name that does not
+// run the runner copy is left alone, and uninstall leaves it too; one that does
+// is brought up to date.
+function installAntigravity(ctx, prov) {
+  const { note, warn, opts, results } = ctx;
+  writeProjectRule(ctx, prov);
+  const root = ENV.antigravityDir();
+  const file = path.join(root, 'hooks.json');
+  const hooksDir = path.join(root, NAME + '-hooks');
+  if (ENV.IS_WIN) note('  no command hook on Windows (POSIX shell quoting); the rule is installed');
+  else if (opts.dryRun) note('  would copy the command runner to ' + hooksDir + ' and add a PreToolUse hook to ' + file +
+    ' unless it cannot be read or holds a puritanical group that does not run that copy');
+  else {
+    try {
+      const cfg = FENCE.exists(file) ? JSON.parse(FENCE.readText(file)) : {};
+      if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error(file + ' does not hold a JSON object');
+      const { [NAME]: group, ...others } = cfg;
+      if (group !== undefined && !ourAntigravityGroup(group, root)) {
+        warn('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes; rename or remove it, then rerun to add the hook');
+      } else {
+        copyCompressor(hooksDir);
+        FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', 'puritanical-run.js'), path.join(hooksDir, 'puritanical-run.js'));
+        if (JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
+          FENCE.writeText(file, JSON.stringify({ ...others, [NAME]: antigravityHook(root) }, null, 2) + '\n');
+          process.stdout.write('  installed: PreToolUse hook in ' + file + '\n');
+        }
+      }
+    } catch (e) { results.failed.push([prov.id, failure(e, 'hook install failed')]); }
+  }
   blankLine();
 }
 
@@ -312,6 +355,7 @@ const INSTALLERS = new Map([
   ['opencode', installOpencode],
   ['hermes', installHermes],
   ['copilot-cli', installCopilotCli],
+  ['antigravity', installAntigravity],
 ]);
 
 module.exports = { INSTALLERS, installProjectRule };

@@ -20,6 +20,9 @@
 // skip. Hence: only in bypassPermissions mode (PURITANICAL_COMPRESS_WRAP=1 opts in
 // for every mode, =0 turns it off), and never for a program any deny/ask Bash
 // rule names. Not on Windows. Anything it cannot parse is left as written.
+//
+// Antigravity (`--antigravity`, payload on stdin): the same rewrite for its
+// PreToolUse hook. See antigravityAnswer().
 
 const fs = require('fs');
 const os = require('os');
@@ -89,10 +92,16 @@ function segments(cmd) {
   return segs;
 }
 
+// Words for the deny/ask guard, from a rule or a command alike: quotes and
+// backslashes dropped, split at whitespace and at shell operators, so a rule
+// word stays one whether written next to a `|` or `>` or quoted.
+const guardWords = (s) => s.replace(/["'\\]/g, '').split(/[\s|&;<>()`]+/).filter(Boolean);
+
 // Prefix every wrappable segment with the runner; null when nothing changes.
 // `guarded` holds programs named by deny/ask rules ('*' = all of them).
+// segments() does not read `$'...'` quoting, so a command holding one is left alone.
 function rewriteCommand(cmd, prefix, guarded = new Set()) {
-  if (typeof cmd !== 'string' || !cmd.trim() || guarded.has('*') || cmd.includes(prefix.trim())) return null;
+  if (typeof cmd !== 'string' || !cmd.trim() || guarded.has('*') || cmd.includes(prefix.trim()) || cmd.includes("$'")) return null;
   const segs = segments(cmd);
   if (!segs) return null;
   let out = '';
@@ -100,8 +109,11 @@ function rewriteCommand(cmd, prefix, guarded = new Set()) {
   for (const [a, b] of segs) {
     const text = cmd.slice(a, b);
     const at = envAssignEnd(text, text.length - text.trimStart().length);
-    const words = text.slice(at).split(/\s+/);
-    if (SKIP_FIRST.has(words[0]) || words.some(w => guarded.has(w)) || !wrappable(text)) continue;
+    const program = text.slice(at).split(/\s+/)[0];
+    // Leading assignments count for the guard too: a rule may name one. While a
+    // rule guards anything, a quoted or escaped program word or assignment is
+    // left alone: the shell reads it as a word the rule may name.
+    if (SKIP_FIRST.has(program) || guardWords(text).some(w => guarded.has(w)) || (guarded.size && /["'\\]/.test(text.slice(0, at) + program)) || !wrappable(text)) continue;
     out += cmd.slice(Math.max(last, 0), a + at) + prefix;
     last = a + at;
   }
@@ -125,7 +137,7 @@ function guardedPrograms(cwd, claudeDir) {
       if (typeof rule !== 'string') continue;
       const m = rule === 'Bash' ? [rule] : rule.match(/^Bash\((.*)\)$/);
       if (!m) continue;
-      const word = (m[1] || '').trim().split(/[\s:]/)[0];
+      const word = guardWords((m[1] || '').split(':')[0])[0];
       out.add(!word || word.includes('*') ? '*' : word);
     }
   }
@@ -215,7 +227,83 @@ function hook(input) {
   }));
 }
 
-function run(argv) {
+// Words of Antigravity's deny and ask command rules: `command(prefix)` or
+// `unsandboxed(prefix)` (https://antigravity.google/docs/permissions). Every
+// word counts, so `command(FOO=1 npm install)` still guards npm. A wildcard or
+// regex rule could name any program, and so could a rule or list it cannot
+// read, so each of those guards them all. Rules for the other documented
+// actions guard nothing; any other rule, `Command(npm)` included, guards all.
+function antigravityGuarded(perms) {
+  if (perms === undefined) return new Set();
+  if (!perms || typeof perms !== 'object' || Array.isArray(perms)) return new Set(['*']);
+  const out = new Set();
+  for (const list of [perms.deny, perms.ask]) {
+    for (const rule of list === undefined ? [] : [].concat(Array.isArray(list) ? list : null)) {
+      const m = typeof rule === 'string' && rule.match(/^(command|unsandboxed|read_file|write_file|read_url|execute_url|download_url|mcp)\((.*)\)$/);
+      if (!m) { out.add('*'); continue; }
+      if (m[1] !== 'command' && m[1] !== 'unsandboxed') continue;
+      const target = m[2];
+      const words = guardWords(target);
+      for (const word of !words.length || target.includes('*') || target.trim().startsWith('regex:') ? ['*'] : words) out.add(word);
+    }
+  }
+  return out;
+}
+
+// Antigravity CLI's settings ({} when it has none), or null unless the
+// payload's transcript is where the documentation puts a CLI session's,
+// ~/.gemini/antigravity-cli/brain/<conversationId>/.system_generated/logs/transcript.jsonl
+// (its examples write it with a leading ~), or when the settings file cannot
+// be read as a JSON object. POSIX paths: the hook does nothing on Windows.
+function cliSettings(payload) {
+  const cli = path.join(os.homedir(), '.gemini', 'antigravity-cli');
+  const transcript = typeof payload.transcriptPath === 'string' ? payload.transcriptPath.replace(/^~(?=\/)/, () => os.homedir()) : '';
+  const m = transcript.startsWith(cli + '/') && transcript.slice(cli.length).match(/^\/brain\/([\w-]+)\/\.system_generated\/logs\/transcript\.jsonl$/);
+  if (!m || m[1] !== payload.conversationId) return null;
+  let settings;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Read-only parse of the settings file Antigravity CLI itself reads.
+  try { settings = JSON.parse(fs.readFileSync(path.join(cli, 'settings.json'), 'utf8')); } catch (e) { settings = e.code === 'ENOENT' ? {} : null; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  return settings && typeof settings === 'object' && !Array.isArray(settings) ? settings : null;
+}
+
+// The rewritten CommandLine, or null to leave the call as it is. The payload is
+// { toolCall: { name: 'run_command', args: { CommandLine, IsDaemon } }, transcriptPath }
+// (https://antigravity.google/docs/hooks). Only an Antigravity CLI session is
+// rewritten, known by its transcript under ~/.gemini/antigravity-cli: the App
+// and the IDE keep their permission rules where this hook cannot read them.
+// Opt-in only, by its own PURITANICAL_ANTIGRAVITY_WRAP=1, read before the
+// config module copies CHISLE_* names across so no old name turns it on and
+// Claude Code's PURITANICAL_COMPRESS_WRAP does not either. It reads the Global-scope
+// rules in ~/.gemini/antigravity-cli/settings.json, but not the Project and
+// Shared scopes or a remote agent's rules, which have no documented file, and
+// a rule there might not match the rewritten command. It never wraps a program
+// a deny or ask rule it can read names, nothing when the file is there but
+// unreadable, and never a daemon, whose output the runner would hold until it exits.
+function antigravityRewrite(payload) {
+  const env = process.env;
+  const optedIn = env.PURITANICAL_ANTIGRAVITY_WRAP === '1';
+  const { getDefaultMode } = require('./puritanical-config');
+  const call = (payload && payload.toolCall) || {};
+  if (process.platform === 'win32' || !optedIn || call.name !== 'run_command' || !call.args || call.args.IsDaemon ||
+      env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' || getDefaultMode() === 'off') return null;
+  const settings = cliSettings(payload);
+  if (!settings) return null;
+  const prefix = `${quote(process.execPath)} ${quote(__filename)} --state-dir ${quote(path.join(os.homedir(), '.gemini', 'config'))} -- `;
+  return rewriteCommand(call.args.CommandLine, prefix, antigravityGuarded(settings.permissions));
+}
+
+// Antigravity's answer: always JSON with a decision, as its hook contract
+// requires. 'allow' hands the call on to the next hook and the default
+// permission policy, so the hook approves nothing; `overwrite` replaces
+// CommandLine. Any payload it does not recognise passes through unchanged.
+function antigravityAnswer(input) {
+  let next = null;
+  try { next = antigravityRewrite(JSON.parse(input.replace(/^\uFEFF/, ''))); } catch {}
+  return JSON.stringify(next ? { decision: 'allow', overwrite: { CommandLine: next } } : { decision: 'allow' });
+}
+
+// stateDir: where spill files and savings go (Claude Code's folder unless given).
+function run(argv, stateDir) {
   const command = argv.map(quote).join(' ');
   // The user's own Bash command, already approved by Claude Code, run without a shell.
   const child = spawn(argv[0], argv.slice(1), { stdio: ['inherit', 'pipe', 'pipe'] }); // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process
@@ -242,15 +330,16 @@ function run(argv) {
     try {
       const { transform, limitsFor, recordSavings } = require('./puritanical-compress-output');
       const { getClaudeDir } = require('./puritanical-config');
+      const dir = stateDir || getClaudeDir();
       let saved = 0;
       res = raw.map((buf) => {
         const text = buf.toString('utf8');
-        const t = text && transform(text, limitsFor(), 'Bash', getClaudeDir(), command);
+        const t = text && transform(text, limitsFor(), 'Bash', dir, command);
         if (t == null) return buf;
         saved += text.length - t.length;
         return t.endsWith('\n') || !text.endsWith('\n') ? t : t + '\n';
       });
-      if (saved > 0) recordSavings(saved, getClaudeDir());
+      if (saved > 0) recordSavings(saved, dir);
     } catch { res = raw; } // filtering must never eat output
     process.stdout.write(res[0]);
     process.stderr.write(res[1]);
@@ -259,13 +348,17 @@ function run(argv) {
 }
 
 if (require.main === module) {
-  const dash = process.argv.indexOf('--');
-  if (dash > 1 && process.argv.length > dash + 1) run(process.argv.slice(dash + 1));
+  const argv = process.argv;
+  const dash = argv.indexOf('--');
+  if (dash > 1 && argv.length > dash + 1) run(argv.slice(dash + 1), argv[2] === '--state-dir' ? argv[3] : null);
   else {
     let input = '';
     process.stdin.on('data', c => { input += c; });
-    process.stdin.on('end', () => { try { hook(input); } catch {} });
+    process.stdin.on('end', () => {
+      if (argv[2] === '--antigravity') process.stdout.write(antigravityAnswer(input));
+      else { try { hook(input); } catch {} }
+    });
   }
 }
 
-module.exports = { segments, rewriteCommand, guardedPrograms, addedPackages };
+module.exports = { segments, rewriteCommand, guardedPrograms, antigravityGuarded, addedPackages };

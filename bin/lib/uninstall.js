@@ -157,6 +157,54 @@ function uninstallCopilotCli(ctx) {
       'puritanical-dedup', '.puritanical-compress-stats.json']));
 }
 
+// The group the installer writes to Antigravity's hooks.json: a PreToolUse
+// hook running the runner copy under root, its path single-quoted for the
+// hook's shell.
+function antigravityHook(root) {
+  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node ${quotedRunner(root)} --antigravity`, timeout: 10 }] }] };
+}
+
+function quotedRunner(root) {
+  const runner = path.join(root, NAME + '-hooks', 'puritanical-run.js'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  return `'${runner.replace(/'/g, `'\\''`)}'`;
+}
+
+// A group is ours, whatever its shape, when one of its strings runs the runner
+// copy under root, so a later installer still updates or removes it.
+function ourAntigravityGroup(group, root) {
+  const strings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+  return strings(group).some(s => s.includes(quotedRunner(root)));
+}
+
+// That group (the file goes once nothing else is in it), the runner copy and
+// its state. The user's other hook groups stay as they are. A group of that
+// name that does not run the runner copy, or a hooks.json it cannot read, leaves everything,
+// since a hook there may still call the runner copy.
+function uninstallAntigravity(ctx) {
+  const root = ENV.antigravityDir();
+  const file = path.join(root, 'hooks.json');
+  let cfg = {};
+  try {
+    if (FENCE.exists(file)) cfg = JSON.parse(FENCE.readText(file));
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('not a JSON object');
+  } catch {
+    ctx.note('  cannot read ' + file + ', so nothing was removed for Antigravity');
+    return 0;
+  }
+  const { [NAME]: group, ...others } = cfg;
+  if (group !== undefined && !ourAntigravityGroup(group, root)) {
+    ctx.note('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes');
+    return 0;
+  }
+  const n = removeEntries(ctx, root, [NAME + '-hooks', NAME + '-spill', NAME + '-dedup', '.' + NAME + '-compress-stats.json',
+    '.' + NAME + '-compress-last.json']);
+  if (group === undefined) return n;
+  if (!ctx.opts.dryRun && Object.keys(others).length) FENCE.writeText(file, JSON.stringify(others, null, 2) + '\n');
+  else if (!ctx.opts.dryRun) FENCE.removeTree(file);
+  ctx.note('  removed the ' + NAME + ' hook from ' + file);
+  return n + 1;
+}
+
 // MCP servers routed through the proxy by `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap`: restore
 // their original commands before anything else could remove the proxy.
 function uninstallMcp(ctx) {
@@ -176,6 +224,7 @@ const STEPS = [
   ['opencode', uninstallOpencode],
   ['hermes', uninstallHermes],
   ['copilot-cli', uninstallCopilotCli],
+  ['antigravity', uninstallAntigravity],
 ];
 
 function uninstall(ctx, providers) {
@@ -205,4 +254,4 @@ function piSources(output) {
     .map(source => source.replace(/@[^/@]+$/, ''));
 }
 
-module.exports = { uninstall, piSources };
+module.exports = { uninstall, piSources, antigravityHook, ourAntigravityGroup };

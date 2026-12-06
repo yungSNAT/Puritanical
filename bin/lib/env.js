@@ -110,6 +110,8 @@ function opencodeDir() { return getOpencodeDir({ home: homeDir() }); }
 // Copilot CLI reads hooks, instructions and MCP config under COPILOT_HOME.
 function copilotDir() { return process.env.COPILOT_HOME || path.join(homeDir(), '.copilot'); }
 function opencodeStateDir() { return getOpencodeStateDir({ home: homeDir() }); }
+// Antigravity's user-level folder: its global hooks.json, our runner copy and its state.
+function antigravityDir() { return path.join(homeDir(), '.gemini', 'config'); }
 function opencodeMajor() {
   let r = capture('opencode', ['--version']);
   if (!ranOk(r)) r = capture('opencode2', ['--version']);
@@ -120,5 +122,5 @@ function opencodeMajor() {
 module.exports = {
   REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile,
   run, ranOk, capture, listsPuritanical, claudeDir, homeDir, opencodeDir, copilotDir,
-  opencodeStateDir, opencodeMajor,
+  opencodeStateDir, opencodeMajor, antigravityDir,
 };

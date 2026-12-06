@@ -19,7 +19,8 @@ Detects supported agents and installs Puritanical for each:
 | Copilot CLI | fenced ruleset in `~/.copilot/copilot-instructions.md` + `postToolUse` compression hook | global |
 | OpenCode | fenced ruleset + skills + compression plugin under the configured OpenCode root | global |
 | Hermes Agent | skills in `~/.hermes/skills` (Agent Skills standard, `/puritanical` commands) | global |
-| Cursor / Windsurf / Cline / Kiro / Copilot / Antigravity | rule file in current project | project |
+| Antigravity | rule file in current project + `PreToolUse` command hook in `~/.gemini/config/hooks.json` (rewrites commands only in CLI sessions with `PURITANICAL_ANTIGRAVITY_WRAP=1`; not on Windows) | project rule, global hook |
+| Cursor / Windsurf / Cline / Kiro / Copilot | rule file in current project | project |
 
 ```bash
 npx --allow-git=root github:yungSNAT/Puritanical --list          # detect only
@@ -207,7 +208,7 @@ Add `--only <id>` to update one agent. The native command is listed where the ag
 | Cline | `npx --allow-git=root github:yungSNAT/Puritanical --update --only cline` | **Run inside the project.** |
 | Kiro | `npx --allow-git=root github:yungSNAT/Puritanical --update --only kiro` | **Run inside the project.** |
 | GitHub Copilot | `npx --allow-git=root github:yungSNAT/Puritanical --update --only copilot` | **Run inside the project.** |
-| Antigravity | `npx --allow-git=root github:yungSNAT/Puritanical --update --only antigravity` | **Run inside the project.** Writes `.agents/rules/puritanical.md`. |
+| Antigravity | `npx --allow-git=root github:yungSNAT/Puritanical --update --only antigravity` | **Run inside the project.** Writes `.agents/rules/puritanical.md` and refreshes the command hook under `~/.gemini/config`. |
 
 The last six keep their rule file inside the repo, because that is how those agents load rules. `--update` looks for that file in the current directory, so running it from `~` reports *"Nothing to update"* even when the project is set up correctly. Run it once per repo that has one.
 
@@ -321,7 +322,55 @@ program named by a deny or ask `Bash(...)` rule, and skips anything it cannot pa
 safely (subshells, `$(...)`, background jobs, watch mode). Output reaches Claude when
 the command ends, not as it streams. `PURITANICAL_COMPRESS_WRAP=1` turns it on in every
 permission mode (expect prompts for the wrapped command unless you allow it);
-`PURITANICAL_COMPRESS_WRAP=0` turns it off. Not on Windows.
+`PURITANICAL_COMPRESS_WRAP=0` turns it off. Neither touches the Antigravity hook below,
+which has its own variable. Not on Windows.
+
+Antigravity CLI gets the same wrapper through a `PreToolUse` hook on `run_command`. The
+installer adds it to `~/.gemini/config/hooks.json` under its own `puritanical` group, beside
+any hooks you already have, and copies the wrapper to `~/.gemini/config/puritanical-hooks/`;
+`--uninstall --only antigravity` removes both and leaves your other groups as they were
+(it rewrites the file with 2-space indentation). Install and uninstall leave alone a
+`puritanical` group that does not run the copied wrapper, and uninstall removes nothing while
+`hooks.json` cannot be read. The hook command runs `node`, so `node` must be on the PATH
+Antigravity gives its hooks; an app started from the desktop may not see a version manager's `node`.
+
+The rewrite is opt-in: without `PURITANICAL_ANTIGRAVITY_WRAP=1` in the environment Antigravity
+gives its hooks, the installed hook answers a plain `allow` for every command and changes
+nothing, whatever `toolPermission` says. Claude Code's `PURITANICAL_COMPRESS_WRAP=1` does not
+turn it on, and neither does any old `CHISLE_*` name. Export the variable in the shell you
+start the CLI from; Antigravity's documentation does not say whether hooks inherit that
+environment, so check that a wrapped `npm test` comes back with the notice described below.
+Before you set it, know what the hook can and cannot see. It reads deny and ask rules from one file, `~/.gemini/antigravity-cli/settings.json`:
+the Global scope of `/permissions`. It does not see rules in the Project or Shared scopes,
+which have no documented file, or the remote settings a remote agent session uses.
+Antigravity may check a deny or ask rule against the rewritten command line, which starts
+with the path to `node`, so a rule the hook cannot read may no longer match a wrapped
+command. If you rely on deny or ask rules outside that file, do not set the variable.
+With the terminal sandbox on (`enableTerminalSandbox`, or `agentMode: auto`), a wrapped
+command fails if the sandbox does not let it read `~/.gemini/config/puritanical-hooks/`;
+this has not been checked.
+
+With the variable set, the hook rewrites commands only in Antigravity CLI sessions, which it
+recognises by the payload's `transcriptPath` under `~/.gemini/antigravity-cli/`. The
+Antigravity app and IDE load the same `hooks.json` but keep their permission rules where the
+hook cannot read them, so in their sessions the hook always answers a plain `allow` and
+changes nothing: they get the rule file only. No documented field of the hook payload marks
+a remote agent session, so the hook cannot tell one apart from a local CLI session. Expect prompts for
+the wrapped command unless you allow it. The hook never touches a command segment holding
+any word of a deny or ask `command(...)` or `unsandboxed(...)` rule in that file, splitting
+both into words at shell operators such as `|`, `;` and `>` as well as at whitespace, with
+quotes and backslashes dropped. While such a rule exists it also leaves a segment whose
+program or leading assignment holds a quote or a backslash. It wraps nothing when a rule uses
+`*` or `regex:`, when the settings file is there but cannot be read, or when a rule is not one of the documented `action(target)` forms
+(`Command(npm)` or ` command(npm)`, say). It leaves daemon commands alone and answers
+`allow`, which leaves the decision to Antigravity's own permission policy.
+Antigravity prepends a notice naming the changed `CommandLine` to each wrapped command's
+result, and a later `PreToolUse` hook or a `PostToolUse` hook may see the wrapped command
+line. Not on Windows: the installer adds no hook there.
+
+Both wrappers run the program without a shell and pass on its output when it ends, so a
+program that is a shell function or alias is not found once wrapped (exit 127). A wrapped `cmd > file` writes the filtered text
+to the file, and a command holding `$'...'` quoting is left as written.
 
 The same hook can also refuse. It is off by default; `PURITANICAL_GUARD_DEPS=1` makes it deny a Bash
 command that names a package to add or upgrade (`npm`, `pnpm`, `yarn` or `bun` add and install,

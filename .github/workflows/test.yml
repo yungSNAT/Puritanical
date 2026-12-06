@@ -90,7 +90,7 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - name: Test standalone installation and PowerShell status output
-        run: node --test --test-name-pattern='standalone Claude hook wiring' tests/test_installer.js
+        run: node --test --test-name-pattern='standalone Claude hook wiring|Antigravity rule lands' tests/test_installer.js
 
   # Branch protection requires a check named coverage.
   coverage:
