@@ -93,9 +93,6 @@ pub(super) fn banner(t: &Theme, l: &Lang) -> String {
 
 /// Left: the pitch.
 fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
-    // The install line and its box stay within the taglines' 520 px.
-    let cmd = format!("$ {INSTALL}");
-    let cmd_fs = fit_as(&cmd, 18.0, 480.0, true);
     o.extend([
         format!(
             "<rect x=\"64\" y=\"58\" width=\"{}\" height=\"30\" rx=\"15\" fill=\"{}\" stroke=\"{}\"/>",
@@ -131,19 +128,28 @@ fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
             t.accent,
             esc(l.tag2)
         ),
+    ]);
+    o.extend(banner_install(t));
+}
+
+/// The install line in its box, both within the taglines' 520 px.
+fn banner_install(t: &Theme) -> [String; 2] {
+    let cmd = format!("$ {INSTALL}");
+    let fs = fit_as(&cmd, 18.0, 480.0, true);
+    [
         format!(
             "<rect x=\"64\" y=\"330\" width=\"{}\" height=\"44\" rx=\"10\" fill=\"{}\" stroke=\"{}\"/>",
-            n(r1(text_w(&cmd, cmd_fs, true) + 40.0)),
+            n(r1(text_w(&cmd, fs, true) + 40.0)),
             t.card,
             t.border
         ),
         format!(
             "<text x=\"84\" y=\"358.5\"{}><tspan fill=\"{}\">$</tspan><tspan fill=\"{}\"> {INSTALL}</tspan></text>",
-            mono(cmd_fs),
+            mono(fs),
             t.faint,
             t.text
         ),
-    ]);
+    ]
 }
 
 /// Right: the terminal, the falling filler, the chisel and the receipt.

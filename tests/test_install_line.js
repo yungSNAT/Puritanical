@@ -8,14 +8,14 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
-const { readText, repoPath } = require('./helpers/sandbox');
+const { linkStat, listDir, readText, repoPath } = require('./helpers/sandbox');
 
 const SPEC = 'github:yungSNAT/Puritanical';
 // Also the form a test regex escapes, github:yungSNAT\/Puritanical.
 const SPECS = /github:yungSNAT\\?\/Puritanical/g;
 // CHANGELOG entries describe earlier releases as they shipped; this file names the old form.
 const SKIP = new Set(['CHANGELOG.md', 'tests/test_install_line.js']);
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'target']);
 
 function prefixBefore(text, at) {
   const start = text.lastIndexOf('npx', at);
@@ -29,10 +29,19 @@ test('the README install line lets npm 12 fetch the package from GitHub', () => 
   assert.equal(truth, 'npx --allow-git=root ');
 });
 
-test(`every tracked file shows ${SPEC} with the README's npx flags`, () => {
-  const files = execFileSync('git', ['ls-files', '-z'], { cwd: repoPath(), encoding: 'utf8' })
-    .split('\0')
-    .filter(f => f && !SKIP.has(f) && !f.endsWith('.wasm'));
+// Every file in the checkout, as repository-relative paths.
+function walk(parts = []) {
+  return listDir(repoPath(...parts)).flatMap(name => {
+    if (SKIP_DIRS.has(name)) return [];
+    const child = [...parts, name];
+    const stat = linkStat(repoPath(...child));
+    if (stat.isDirectory()) return walk(child);
+    return stat.isFile() ? [child.join('/')] : [];
+  });
+}
+
+test(`every file shows ${SPEC} with the README's npx flags`, () => {
+  const files = walk().filter(f => !SKIP.has(f) && !f.endsWith('.wasm'));
   const wrong = [];
   for (const file of files) {
     const text = readText(repoPath(...file.split('/')));
