@@ -325,6 +325,82 @@ test('hook: small Bash output is filtered via tool_input.command', () => {
   if (prev === undefined) delete process.env.PURITANICAL_COMPRESS_FILTERS; else process.env.PURITANICAL_COMPRESS_FILTERS = prev;
 });
 
+// Claude Code's PowerShell tool sends the same payload as Bash: tool_input.command.
+function shellRun(tool, command, stdout) {
+  return processPayload({ tool_name: tool, tool_input: { command }, tool_response: { stdout, stderr: '' } }, 'on');
+}
+
+function withFilters(fn) {
+  const prev = process.env.PURITANICAL_COMPRESS_FILTERS;
+  delete process.env.PURITANICAL_COMPRESS_FILTERS;
+  try { fn(); } finally { if (prev !== undefined) process.env.PURITANICAL_COMPRESS_FILTERS = prev; }
+}
+
+const LS_L = `total 8
+drwxr-xr-x  2 ada ada  4096 Nov 19 03:44 src
+-rwxr-xr-x  1 ada ada  1234 Nov 19 03:44 run.sh`;
+
+test('hook: PowerShell output is filtered exactly as the Bash equivalent', () => withFilters(() => {
+  for (const [ps, bash, text] of [
+    ['git status', 'git status', GIT_STATUS],
+    ['python -m pytest -q', 'python -m pytest -q', PYTEST],
+    ['cd app; git status', 'cd app; git status', GIT_STATUS],
+    ['& git status', 'git status', GIT_STATUS],
+    ["$env:CI='1'; python -m pytest -q", 'CI=1 python -m pytest -q', PYTEST],
+  ]) {
+    const out = shellRun('PowerShell', ps, text);
+    assert.ok(out && out.length < text.length, ps);
+    assert.equal(out, shellRun('Bash', bash, text), ps);
+  }
+}));
+
+test('hook: PowerShell text the Bash classifier could misread passes through unfiltered', () => withFilters(() => {
+  // ls is Get-ChildItem in PowerShell, so Bash's ls -l filter must not touch it.
+  assert.ok(shellRun('Bash', 'ls -la', LS_L));
+  assert.equal(shellRun('PowerShell', 'ls -la', LS_L), null);
+  for (const command of [
+    'git log `\n  --oneline',                    // backtick line continuation
+    'git `status',                               // backtick escape
+    "$m = @'\ngit status\n'@",                   // here-string body is not a command
+    'git add "C:\\dir\\"; git status',           // \" ends the string in PowerShell
+    '.\\build.ps1',                              // unclassified
+    'Get-ChildItem -Recurse',                    // unclassified
+  ]) {
+    assert.equal(shellRun('PowerShell', command, GIT_STATUS), null, command);
+  }
+  // Copilot CLI's powershell tool takes the same rule.
+  const copilot = command => processPayload({ toolName: 'powershell', toolArgs: { command },
+    toolResult: { textResultForLlm: GIT_STATUS } }, 'on');
+  assert.ok(copilot('git status'));
+  assert.equal(copilot('git `status'), null);
+}));
+
+test('hook: a large PowerShell listing still takes the generic elision', () => withFilters(() => {
+  const rows = Array.from({ length: 400 }, (_, i) => `-a---          19/11/2026  3:44 AM           1234 file${i}.txt`).join('\n');
+  const out = shellRun('PowerShell', 'ls', rows);
+  assert.ok(out && out.includes('[puritanical: elided'));
+  assert.equal(processPayload({ tool_name: 'PowerShell', tool_response: rows }, 'on'), out, 'no command');
+}));
+
+test('hook: non-shell tools and an allowlist without PowerShell ignore a command', () => withFilters(() => {
+  for (const tool of ['Read', 'Write', 'Edit']) assert.equal(shellRun(tool, 'git status', GIT_STATUS), null, tool);
+  process.env.PURITANICAL_COMPRESS_TOOLS = 'Bash';
+  try {
+    assert.equal(shellRun('PowerShell', 'git status', GIT_STATUS), null);
+  } finally { delete process.env.PURITANICAL_COMPRESS_TOOLS; }
+}));
+
+test('the Claude Code PostToolUse matchers name PowerShell wherever they name Bash', () => {
+  const plugin = require('../.claude-plugin/plugin.json');
+  const installer = require('node:fs').readFileSync(require.resolve('../bin/lib/claude.js'), 'utf8');
+  const matchers = [
+    ...plugin.hooks.PostToolUse.map(e => e.matcher),
+    ...[...installer.matchAll(/'PostToolUse',[^]*?matcher: '([^']+)'/g)].map(m => m[1]),
+  ];
+  assert.equal(matchers.length, 2);
+  for (const m of matchers) assert.ok(new RegExp(`^(?:${m})$`).test('PowerShell') && new RegExp(`^(?:${m})$`).test('Bash'), m);
+});
+
 test('commandOf reads object and JSON-string args, rejects junk', () => {
   assert.equal(commandOf({ command: 'git status' }), 'git status');
   assert.equal(commandOf('{"command":"ls"}'), 'ls');

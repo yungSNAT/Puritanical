@@ -68,7 +68,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getClaudeDir, getCopilotDir, getOpencodeStateDir, readFlag, readRegularFile, getDefaultMode,
   secureDirectory, safeAtomicWrite } = require('./puritanical-config');
-const { filterCommand } = require('./puritanical-command-filters');
+const { filterCommand, kindsFor } = require('./puritanical-command-filters');
 const coreWasm = require('./puritanical-core-wasm.cjs');
 
 // One threshold. Env overrides all.
@@ -79,7 +79,7 @@ const THRESHOLDS = { maxChars: 8000, headLines: 60, tailLines: 40 };
 // Tools whose output is safe to elide. Read/Edit/Write are absent on purpose:
 // their output feeds exact-match edits. mcp__* tools are allowed unless
 // unsafeToolName() marks them as file or source readers.
-const SAFE_TOOLS = ['Bash', 'Agent', 'WebFetch', 'WebSearch', 'Grep', 'Glob'];
+const SAFE_TOOLS = ['Bash', 'PowerShell', 'Agent', 'WebFetch', 'WebSearch', 'Grep', 'Glob'];
 
 // The correctness invariant, enforced rather than merely defaulted: these tools'
 // output feeds later exact-match edits, so eliding it makes the model edit text
@@ -463,9 +463,22 @@ function commandOf(args) {
   return args && typeof args.command === 'string' ? args.command : null;
 }
 
+// A PowerShell command goes to the Bash command classifier only where
+// PowerShell reads it the same way. Left unfiltered (the generic tiers still
+// apply): a backtick (PowerShell's escape and line continuation), a here-string
+// (@' or @"), a backslash before a double quote (literal in PowerShell, an
+// escape in Bash) and `ls`, an alias of Get-ChildItem, which never prints
+// `ls -l` output.
+function powershellCommand(command) {
+  if (typeof command !== 'string' || /[`]|@['"]|\\"/.test(command)) return null;
+  const kinds = kindsFor(command);
+  return kinds && kinds.has('ls') ? null : command;
+}
+
 function transform(text, limits, toolName, stateDir, command) {
   if (!text) return null;
-  let t = commandFilter(command, text) || text;
+  const shell = String(toolName).toLowerCase() === 'powershell' ? powershellCommand(command) : command;
+  let t = commandFilter(shell, text) || text;
   if (t === text && text.length <= SCRUB_MIN) return null;
   // A command filter's win counts at any size; MIN_WIN gates the generic tiers.
   const filtered = t.length < text.length;

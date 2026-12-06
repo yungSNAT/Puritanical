@@ -5,6 +5,12 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- Claude Code's PowerShell tool output is now compressed as Bash output is. On Windows, Claude Code runs shell commands through its PowerShell tool, which the `PostToolUse` matcher and the hook's allowlist did not name, so `git status`, test runs and other output went through whole. A PowerShell command takes the Bash command filters only where PowerShell reads its text the same way: a command with a backtick, a here-string or `\"`, and `ls` (an alias of `Get-ChildItem`), keep their output unfiltered, though large output is still elided. Copilot CLI's `powershell` tool takes the same rule. Standalone hooks wired before this change keep the old matcher until removed with `--uninstall` and installed again.
+
 ## [4.1.0] - 2026-12-06
 
 ### Added
