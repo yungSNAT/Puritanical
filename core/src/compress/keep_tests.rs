@@ -249,6 +249,31 @@ fn json_arrays_nested_or_broken() {
 }
 
 #[test]
+fn no_cut_is_longer_than_its_input() {
+    let mut bad = Vec::new();
+    for over in 1..=200 {
+        let len = 200 + over;
+        let lines = format!("{}{}", "line one\n".repeat(19), "y".repeat(len - 171));
+        let json = format!(
+            "[\"{0}\",\"{1}\",\"{0}\"]",
+            "x".repeat(60),
+            "z".repeat(len - 130)
+        );
+        for (name, text) in [("lines", lines), ("json", json), ("chars", "c".repeat(len))] {
+            assert_eq!(text.len(), len, "{name}");
+            for spill in [None, Some(u16_from_str(SPILL))] {
+                let text = u16_from_str(&text);
+                let out = compress(&text, 200, 3, 3, spill.as_deref());
+                if out.is_some_and(|o| o.len() >= text.len()) {
+                    bad.push(format!("{name} +{over} spill {}", spill.is_some()));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
 fn a_json_cut_never_grows_an_array() {
     let cut = |s: &str| {
         let s = u16_from_str(s);
@@ -287,6 +312,10 @@ fn path_of(k: usize) -> String {
         "Makefile".into()
     } else if k == 97 {
         "my dir/m97.rs".into()
+    } else if k == 96 {
+        "123-dir/m96.rs".into()
+    } else if k == 95 {
+        "2024-01/m95.txt".into()
     } else {
         format!("src/m{k}.rs")
     }
@@ -385,7 +414,15 @@ fn edge_corpus() -> Vec<(&'static str, Vec<String>)> {
     let mut long: Vec<String> = (0..60).map(|i| format!("step {i} ok")).collect();
     long[20] = "error[E0308]: mismatched types".into();
     long[21] = format!("  --> src/store.rs:212:16 {} error", "x".repeat(400));
+    // A blank line between files, as with `rg --heading`, and paths that
+    // start with a number.
+    let blank: Vec<String> = (0..10)
+        .chain(95..97)
+        .chain(10..20)
+        .flat_map(|f| [vec![String::new()], grep_files(f..f + 1, false)].concat())
+        .collect();
     vec![
+        ("numbered paths", blank),
         ("spaced path", spaced),
         ("separated tail", separated),
         ("long location", long),

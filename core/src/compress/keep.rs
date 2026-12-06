@@ -111,13 +111,15 @@ fn grep_line<'a>(lines: &[&'a [u16]], i: usize) -> Option<GrepLine<'a>> {
     if eq_ascii(l, b"--") {
         return Some(GrepLine::Separator);
     }
-    if is_grep_row(l) {
+    let header = is_name(l) && lines.get(i + 1).is_some_and(|n| is_grep_row(n));
+    // A path such as `123-file` after the blank line between files.
+    if is_grep_row(l) && !(header && i > 0 && lines[i - 1].is_empty()) {
         return Some(GrepLine::Row);
     }
     if let Some((file, _, _)) = parse_grep_match(l).filter(|m| is_path(m.0)) {
         return Some(GrepLine::Match(file));
     }
-    (is_name(l) && lines.get(i + 1).is_some_and(|n| is_grep_row(n))).then_some(GrepLine::Header)
+    header.then_some(GrepLine::Header)
 }
 
 /// The grep shape of each line of `lines[start..end]`, when 9 in 10 have

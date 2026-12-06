@@ -226,7 +226,8 @@ pub fn compress(
 ) -> Option<Vec<u16>> {
     let lines = split_lf(text);
     if lines.len() <= head_lines.saturating_add(tail_lines) {
-        return compress_char_cut(text, max_chars, spill_path);
+        // A marker can make a cut just over `max_chars` longer than the text.
+        return compress_char_cut(text, max_chars, spill_path).filter(|out| out.len() < text.len());
     }
 
     let head = &lines[..head_lines];

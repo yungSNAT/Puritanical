@@ -39,9 +39,11 @@ test('puritanical-core-wasm handles edge arguments, surrogates, and custom headi
   const big20 = Array.from({ length: 20 }, (_, i) => `line ${i} padding text`).join('\n');
   assert.equal(coreWasm.compress(big20, { maxChars: 20, headLines: 5, tailLines: 0 }, null), null);
   assert.match(
-    coreWasm.compress('hello world', { maxChars: -5, headLines: 5, tailLines: 5 }, null),
-    /elided 11 chars from the middle/,
+    coreWasm.compress('x'.repeat(200), { maxChars: -5, headLines: 5, tailLines: 5 }, null),
+    /^\n\.\.\. \[puritanical: elided 200 chars from the middle/,
   );
+  // A cut whose marker would make it longer leaves the text as it is.
+  assert.equal(coreWasm.compress('hello world', { maxChars: -5, headLines: 5, tailLines: 5 }, null), null);
   assert.equal(coreWasm.boundForOpencode('tiny', null, 0), 'tiny');
   assert.equal(coreWasm.boundForOpencode('tiny', null, Infinity), 'tiny');
   assert.equal(coreWasm.boundForOpencode('a\uD83D\uDE00b\uD83D\uDE00c', null, 4), 'a\uD83D\uDE00b');
