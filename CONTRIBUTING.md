@@ -61,7 +61,9 @@ cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay [claude|pi
 
 ## Releases
 
-Pushing a `v*` tag runs `.github/workflows/publish.yml`, which reruns the Node suite and the generated-file checks on the tagged commit, builds `puritanical-tools` for 4 targets, then creates a GitHub release with generated notes, the binaries and `SHA256SUMS`, and records a build provenance attestation for each binary; nothing is published to npm or crates.io.
+Pushing a `v*` tag runs `.github/workflows/publish.yml`, which reruns the Node suite and the generated-file checks on the tagged commit, builds `puritanical-tools` for 4 targets, creates a GitHub release with generated notes, the binaries and `SHA256SUMS`, records a build provenance attestation for each binary, and publishes `@yungsnat/puritanical` to npm via OIDC trusted publishing; nothing is published to crates.io.
+
+Because npm requires an existing package before Trusted Publishing can be configured, the first publish of `@yungsnat/puritanical` must run interactively (`npm publish --access public` with 2FA), followed by configuring Trusted Publishing on npmjs.com (`yungSNAT` / `Puritanical` / `publish.yml`, blank environment, allow `npm publish`) and disallowing tokens (**Require two-factor authentication and disallow tokens**), then bumping to a fresh version before pushing the first automated OIDC `v*` tag (after confirming registry existence, publisher setup and free version).
 
 ## Hacktoberfest
 

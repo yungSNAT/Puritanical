@@ -190,7 +190,7 @@ fn is_clone(root: &Path) -> bool {
     std::fs::read(root.join("package.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-        .is_some_and(|v| v["name"] == "puritanical")
+        .is_some_and(|v| v["name"] == "@yungsnat/puritanical")
 }
 
 /// The benchmark analysis commands.

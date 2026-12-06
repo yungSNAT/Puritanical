@@ -31,7 +31,7 @@ fn inputs() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().expect("temp dir");
     write(
         &tmp.path().join("package.json"),
-        r#"{"name":"puritanical"}"#,
+        r#"{"name":"@yungsnat/puritanical"}"#,
     );
     tmp
 }
@@ -122,7 +122,7 @@ fn the_proof_section_must_name_real_scripts_and_files() {
     ok(&cmd(root, &[], &["readme-art"]));
     write(
         &root.join("package.json"),
-        r#"{"name":"puritanical","scripts":{"test":"x","check:rules":"x"}}"#,
+        r#"{"name":"@yungsnat/puritanical","scripts":{"test":"x","check:rules":"x"}}"#,
     );
     write(&root.join("codecov.yml"), "");
     write(&root.join("INSTALL.md"), "");
@@ -158,7 +158,10 @@ fn the_proof_section_must_name_real_scripts_and_files() {
     );
 
     // No package.json scripts at all: `npm test` is unbacked.
-    write(&root.join("package.json"), r#"{"name":"puritanical"}"#);
+    write(
+        &root.join("package.json"),
+        r#"{"name":"@yungsnat/puritanical"}"#,
+    );
     assert_eq!(
         readme("`npm test`").stderr,
         "README Proof: no npm script `test` in package.json\n"
