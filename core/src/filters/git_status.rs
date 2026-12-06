@@ -356,3 +356,6 @@ fn rewrite_branch_header_plain(text: Vec<u16>) -> Vec<u16> {
     }
     text
 }
+
+#[cfg(test)]
+mod tests;

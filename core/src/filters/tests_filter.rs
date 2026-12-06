@@ -23,7 +23,7 @@ fn ends_with_pct_bracket(s: &[u16]) -> Option<usize> {
     while k > 0 && is_js_whitespace(inner[k - 1]) {
         k -= 1;
     }
-    (k > 0 && inner[k - 1] == u16::from(b'[')).then_some(k - 1)
+    k.checked_sub(1).filter(|&j| inner[j] == u16::from(b'['))
 }
 
 fn has_pytest_node_pass(body: &[u16]) -> bool {
@@ -312,3 +312,6 @@ fn rewrite_cargo_result_line(l: &[u16]) -> Option<Vec<u16>> {
     out.push(u16::from(b')'));
     Some(out)
 }
+
+#[cfg(test)]
+mod tests;

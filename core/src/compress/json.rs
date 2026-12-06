@@ -365,9 +365,7 @@ pub fn minify_json(text: &[u16]) -> Option<Vec<u16>> {
             out.push(c);
             if c == 0x005C {
                 i += 1;
-                if let Some(&next) = s.get(i) {
-                    out.push(next);
-                }
+                out.extend(s.get(i));
             } else if c == 0x0022 {
                 in_str = false;
             }
@@ -380,4 +378,119 @@ pub fn minify_json(text: &[u16]) -> Option<Vec<u16>> {
         i += 1;
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{MAX_JSON_DEPTH, is_valid_json, minify_json, strip_ansi};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn stripped(s: &str) -> String {
+        str_from_u16_lossy(&strip_ansi(&u16_from_str(s)))
+    }
+
+    fn valid(s: &str) -> bool {
+        is_valid_json(&u16_from_str(s))
+    }
+
+    #[test]
+    fn rab_strip_ansi_removes_csi_and_osc_sequences() {
+        for (input, want) in [
+            (
+                "\x1b[1;31merror\x1b[0m: mismatched types",
+                "error: mismatched types",
+            ),
+            // A CSI with an intermediate byte (cursor shape).
+            ("\x1b[2 qready", "ready"),
+            // OSC ended by BEL, then OSC 8 links ended by ESC backslash.
+            ("\x1b]0;widget-build\x07done", "done"),
+            (
+                "see \x1b]8;;https://example.com/widget/docs\x1b\\the docs\x1b]8;;\x1b\\ now",
+                "see the docs now",
+            ),
+        ] {
+            assert_eq!(stripped(input), want, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn rab_strip_ansi_keeps_escapes_it_does_not_recognise() {
+        for kept in [
+            // CSI without a final byte, OSC without a terminator, a charset
+            // designation and a lone ESC at the end.
+            "progress \x1b[12",
+            "\x1b]0;widget-build",
+            "\x1b(Bplain",
+            "trailing \x1b",
+        ] {
+            assert_eq!(stripped(kept), kept, "{kept:?}");
+        }
+        // An OSC cut short by a CSI keeps its own bytes; the CSI goes.
+        assert_eq!(stripped("\x1b]0;t\x1b[0mok"), "\x1b]0;tok");
+    }
+
+    #[test]
+    fn rab_minify_keeps_literals_escapes_numbers_and_empty_containers() {
+        let pretty = r#"{
+  "name": "widget-api",
+  "private": true,
+  "beta": false,
+  "licence": null,
+  "notes": "line one\nline \"two\"\t\u00e9 \/ \\ \b\f\r",
+  "ratio": -1.5e+3,
+  "scale": 2E-2,
+  "big": 6e10,
+  "tags": [ ],
+  "meta": { },
+  "deps": [ "serde", 0, 12 ]
+}"#;
+        let min = minify_json(&u16_from_str(pretty)).unwrap();
+        assert_eq!(
+            str_from_u16_lossy(&min),
+            r#"{"name":"widget-api","private":true,"beta":false,"licence":null,"notes":"line one\nline \"two\"\t\u00e9 \/ \\ \b\f\r","ratio":-1.5e+3,"scale":2E-2,"big":6e10,"tags":[],"meta":{},"deps":["serde",0,12]}"#
+        );
+    }
+
+    #[test]
+    fn rab_invalid_json_at_each_step() {
+        for bad in [
+            "",
+            "{\"name\" \"widget\"}",
+            "{name: 1}",
+            "{\"a\": 1, b: 2}",
+            "{\"a\": 1, \"b\" 2}",
+            "{\"a\":",
+            "[",
+            "[1, 2,]",
+            "{\"ok\": tru}",
+            "[fals]",
+            "[nul]",
+            "[\"bad \\x escape\"]",
+            "[\"\\u12\"]",
+            "\"\\u1",
+            "\"ends with a backslash\\",
+            "[\"tab\there\"]",
+            "[\"unterminated",
+            "-",
+            "[-x]",
+            "1.",
+            "1e",
+            "1e+",
+        ] {
+            assert!(!valid(bad), "{bad:?}");
+        }
+        for good in ["[]", "{ }", "\"\\u00E9\"", "-0.5E-7", "0"] {
+            assert!(valid(good), "{good:?}");
+        }
+    }
+
+    #[test]
+    fn rab_nesting_stops_at_the_depth_limit() {
+        let arrays = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
+        assert!(valid(&arrays(MAX_JSON_DEPTH)));
+        assert!(!valid(&arrays(MAX_JSON_DEPTH + 1)));
+        let object_in = |n: usize| format!("{}{{}}{}", "[".repeat(n), "]".repeat(n));
+        assert!(valid(&object_in(MAX_JSON_DEPTH - 1)));
+        assert!(!valid(&object_in(MAX_JSON_DEPTH)));
+    }
 }

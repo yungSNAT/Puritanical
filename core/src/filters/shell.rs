@@ -215,3 +215,95 @@ pub(crate) fn split_segments(s: &[u16]) -> Vec<&[u16]> {
     segs.push(&s[start..]);
     segs
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{env_assign_end, split_segments, split_ws, strip_quotes, strip_runners};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn strings(parts: &[&[u16]]) -> Vec<String> {
+        parts.iter().copied().map(str_from_u16_lossy).collect()
+    }
+
+    #[test]
+    fn r_env_assignments_end_before_the_command_word() {
+        let cases: &[(&str, usize, usize)] = &[
+            ("NODE_ENV=production npm test", 0, 20),
+            ("CI=1 ", 0, 5),
+            ("CI=1 npm test", 99, 13),
+            ("PORT=8080 ./serve.sh", 0, 10),
+            ("GREETING='hello world' ./greet.sh", 0, 23),
+            ("TITLE=\"say \\\"hi\\\"\" make", 0, 19),
+            // No assignment is consumed when the value runs to the end, an
+            // opening quote never closes or a backslash ends the value.
+            ("DEBUG=1", 0, 0),
+            ("MSG='oops npm test", 0, 0),
+            ("A=\"tail\\", 0, 0),
+            ("A=\"one\\\ntwo\" cmd", 0, 0),
+            ("A=\"open cmd", 0, 0),
+            ("1PASS=x cmd", 0, 0),
+        ];
+        for &(input, start, end) in cases {
+            assert_eq!(
+                env_assign_end(&u16_from_str(input), start),
+                end,
+                "input: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn r_closed_quotes_become_empty_pairs_and_open_ones_stay() {
+        let cases: &[(&str, &str)] = &[
+            ("git commit -m 'fix: a && b'", "git commit -m \"\""),
+            ("echo \"it's \\\"fine\\\"\" done", "echo \"\" done"),
+            ("echo 'unterminated", "echo 'unterminated"),
+            ("echo \"unterminated", "echo \"unterminated"),
+        ];
+        for &(input, expected) in cases {
+            assert_eq!(
+                str_from_u16_lossy(&strip_quotes(&u16_from_str(input))),
+                expected,
+                "input: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn r_words_split_on_whitespace_runs() {
+        let input = u16_from_str("cargo  test  ");
+        assert_eq!(strings(&split_ws(&input)), ["cargo", "test"]);
+        assert!(split_ws(&u16_from_str("   ")).is_empty());
+    }
+
+    #[test]
+    fn r_runners_and_launchers_are_stripped_from_the_front() {
+        let cases: &[(&str, &str)] = &[
+            ("npx jest --ci", "jest --ci"),
+            ("env CI=true npm test", "npm test"),
+            ("uv run pytest -q", "pytest -q"),
+            ("poetry run  python -m pytest", "pytest"),
+            ("python3.12 -m pip install requests", "pip install requests"),
+            // Not runner forms: left as they are.
+            ("python3 manage.py test", "python3 manage.py test"),
+            ("python -mpytest", "python -mpytest"),
+            ("uv run", "uv run"),
+        ];
+        for &(input, expected) in cases {
+            assert_eq!(
+                str_from_u16_lossy(&strip_runners(&u16_from_str(input))),
+                expected,
+                "input: {input:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn r_segments_split_on_semicolons_newlines_and_or() {
+        let input = u16_from_str("cd app; npm test\nnpm run lint || echo failed");
+        assert_eq!(
+            strings(&split_segments(&input)),
+            ["cd app", " npm test", "npm run lint ", " echo failed"]
+        );
+    }
+}
