@@ -287,6 +287,29 @@ mod tests {
                 "+++ b/docs/new.md",
                 "@@ -0,0 +1 @@",
                 "+# Notes",
+            ],
+        );
+        assert_eq!(
+            out,
+            [
+                "src/app.rs",
+                "@@ -1,3 +1,3 @@",
+                " fn main() {",
+                "-    run(1);",
+                "+    run(2);",
+                " }",
+                "docs/new.md (new)",
+                "@@ -0,0 +1 @@",
+                "+# Notes",
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_headers_name_deleted_files_and_mode_changes() {
+        let out = run(
+            compact_diff,
+            &[
                 "diff --git a/old.txt b/old.txt",
                 "deleted file mode 100644",
                 "index 5716ca5..0000000",
@@ -297,6 +320,24 @@ mod tests {
                 "diff --git a/run.sh b/run.sh",
                 "old mode 100644",
                 "new mode 100755",
+            ],
+        );
+        assert_eq!(
+            out,
+            [
+                "old.txt (deleted)",
+                "@@ -1 +0,0 @@",
+                "-bye",
+                "run.sh (mode 100644 -> 100755)",
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_headers_collapse_renames_copies_and_binaries() {
+        let out = run(
+            compact_diff,
+            &[
                 "diff --git a/lib/util.rs b/lib/helpers.rs",
                 "similarity index 92%",
                 "rename from lib/util.rs",
@@ -327,19 +368,6 @@ mod tests {
         assert_eq!(
             out,
             [
-                "src/app.rs",
-                "@@ -1,3 +1,3 @@",
-                " fn main() {",
-                "-    run(1);",
-                "+    run(2);",
-                " }",
-                "docs/new.md (new)",
-                "@@ -0,0 +1 @@",
-                "+# Notes",
-                "old.txt (deleted)",
-                "@@ -1 +0,0 @@",
-                "-bye",
-                "run.sh (mode 100644 -> 100755)",
                 "lib/util.rs -> lib/helpers.rs",
                 "@@ -1 +1 @@",
                 "-old",

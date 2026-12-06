@@ -416,6 +416,15 @@ mod tests {
             ("git log | grep fixup", 0),
             ("cargo test 2>&1 | tail -n 20", KIND_TEST | KIND_PROGRESS),
             ("rtk git status", 0),
+        ];
+        for &(cmd, kinds) in cases {
+            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
+        }
+    }
+
+    #[test]
+    fn r_runner_installer_and_search_commands_map_to_their_filter_kinds() {
+        let cases: &[(&str, u16)] = &[
             // Test runners.
             ("node --test tests/", KIND_TEST),
             ("node scripts/build.js", 0),
@@ -448,6 +457,15 @@ mod tests {
             ("docker run widget", 0),
             ("composer install", KIND_PROGRESS),
             ("bundle install", KIND_PROGRESS),
+        ];
+        for &(cmd, kinds) in cases {
+            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
+        }
+    }
+
+    #[test]
+    fn r_search_and_count_commands_map_to_their_filter_kinds() {
+        let cases: &[(&str, u16)] = &[
             // Searches and counts.
             ("grep -rn TODO src", KIND_GREP),
             ("grep --line-number --recursive TODO src", KIND_GREP),
