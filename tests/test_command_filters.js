@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { filterCommand, kindsFor } = require('../hooks/puritanical-command-filters');
-const { processPayload, commandOf } = require('../hooks/puritanical-compress-output');
+const { processPayload, commandOf, rebuildResponse, SAFE_TOOLS } = require('../hooks/puritanical-compress-output');
 
 const GIT_STATUS = `On branch main
 Changes not staged for commit:
@@ -323,6 +323,169 @@ test('hook: small Bash output is filtered via tool_input.command', () => {
   process.env.PURITANICAL_COMPRESS_FILTERS = '0';
   assert.equal(processPayload(payload, 'on'), null);
   if (prev === undefined) delete process.env.PURITANICAL_COMPRESS_FILTERS; else process.env.PURITANICAL_COMPRESS_FILTERS = prev;
+});
+
+// Claude Code's PowerShell tool sends the same payload as Bash: tool_input.command.
+function shellRun(tool, command, stdout) {
+  return processPayload({ tool_name: tool, tool_input: { command }, tool_response: { stdout, stderr: '' } }, 'on');
+}
+
+function withFilters(fn) {
+  const prev = process.env.PURITANICAL_COMPRESS_FILTERS;
+  delete process.env.PURITANICAL_COMPRESS_FILTERS;
+  try { fn(); } finally { if (prev !== undefined) process.env.PURITANICAL_COMPRESS_FILTERS = prev; }
+}
+
+const LS_L = `total 8
+drwxr-xr-x  2 ada ada  4096 Nov 19 03:44 src
+-rwxr-xr-x  1 ada ada  1234 Nov 19 03:44 run.sh`;
+
+const PIP_LOG = `Collecting requests
+  Downloading requests-2.32.3-py3-none-any.whl (64 kB)
+Installing collected packages: requests
+Successfully installed requests-2.32.3`;
+
+const TAP_LOG = `TAP version 13
+ok 1 - parses input
+ok 2 - skips blanks
+not ok 3 - rejects junk`;
+
+test('hook: PowerShell output is filtered exactly as the Bash equivalent', () => withFilters(() => {
+  assert.equal(shellRun('PowerShell', 'git status', GIT_STATUS), '* main\n M src/a.js\n?? src/b.js');
+  for (const [ps, bash, text] of [
+    ['python -m pytest -q', 'python -m pytest -q', PYTEST],
+    ['cd app; git status', 'cd app; git status', GIT_STATUS],
+    ['cd app && git status 2>&1', 'cd app && git status 2>&1', GIT_STATUS],
+    ["$env:CI='1'; python -m pytest -q", 'CI=1 python -m pytest -q', PYTEST],
+  ]) {
+    const out = shellRun('PowerShell', ps, text);
+    assert.ok(out && out.length < text.length, ps);
+    assert.equal(out, shellRun('Bash', bash, text), ps);
+  }
+}));
+
+// Each command trips one part of the PowerShell rule alone, and the Bash
+// classifier filters its output, so dropping that part fails this test. A null
+// result means the hook emits nothing: the output stays byte-identical.
+test('hook: each PowerShell form the Bash classifier could misread keeps its output', () => withFilters(() => {
+  for (const [command, text] of [
+    ['cd app\ngit status', GIT_STATUS],                         // a newline
+    ['Write-Output \u2018done; git status \u2019', GIT_STATUS], // curly quotes, a PowerShell string
+    ['git status `--porcelain', GIT_STATUS],                     // backtick escape
+    ['Get-Content notes.txt # ; git status', GIT_STATUS],        // line comment
+    ['git status @flags', GIT_STATUS],                           // splatting
+    ['git status $(Write-Output --short)', GIT_STATUS],          // subexpression
+    ['try { Get-Content log.txt; git status }', GIT_STATUS],     // script block
+    ['git status < nul', GIT_STATUS],                            // < is reserved
+    ['git status -s,-b', GIT_STATUS],                            // array argument: -s -b
+    ['git add "C:\\dir\\"; git status', GIT_STATUS],             // \" ends the string in PowerShell
+    ['cmd --% /c dir ; git status', GIT_STATUS],                 // stop-parsing token
+    ['git status &', GIT_STATUS],                                // background job
+    ['git status | head -20', GIT_STATUS],                       // no head on Windows
+    ['CI=1 git status', GIT_STATUS],                             // not an assignment in PowerShell
+    ['command git status', GIT_STATUS],                          // command is Get-Command
+    ['ls -la', LS_L],                                            // ls is Get-ChildItem
+  ]) {
+    assert.ok(shellRun('Bash', command, text), `Bash filters ${command}`);
+    assert.equal(shellRun('PowerShell', command, text), null, command);
+  }
+}));
+
+test('hook: PowerShell comments, hashtables, here-strings and multi-line commands keep their output', () => withFilters(() => {
+  for (const [command, text] of [
+    ['<# pip install ran earlier #> Get-Content pip.log', PIP_LOG],
+    ['<# pip install ran earlier\n#>\nGet-Content pip.log', PIP_LOG],
+    ['<# npm test output saved below #> Get-Content tap.log', TAP_LOG],
+    ['$h = @{\n  pytest = 1\n}\nGet-Content tap.log', TAP_LOG],
+    ["$m = @'\nit's\ngit status\n'@", GIT_STATUS],
+    ['cd app &&\n  git status', GIT_STATUS],
+  ]) {
+    assert.ok(shellRun('Bash', command, text), `Bash filters ${command}`);
+    assert.equal(shellRun('PowerShell', command, text), null, command);
+  }
+  // Also left alone, whether or not the Bash classifier would filter them.
+  for (const command of [
+    '# git status\nGet-Content notes.txt',
+    'git status |\n  Select-Object -First 5',
+    'git show HEAD@{1}',
+    'git log --author=ada@example.com',
+    "Write-Output '--%'; git status",
+    '@(1, 2) | ForEach-Object { git status }',
+    '& git status',
+    '& "C:\\Program Files\\Git\\bin\\git.exe" status',
+    'Write-Output pip install; Get-Content pip.log',
+    '$out = git status',
+    '.\\build.ps1',
+    'Get-ChildItem -Recurse',
+  ]) {
+    assert.equal(shellRun('PowerShell', command, GIT_STATUS), null, command);
+  }
+  // Copilot CLI's lower-case powershell tool takes the same rule.
+  const copilot = (tool, command) => processPayload({ toolName: tool, toolArgs: { command },
+    toolResult: { textResultForLlm: LS_L } }, 'on');
+  assert.ok(copilot('bash', 'ls -la'));
+  assert.equal(copilot('powershell', 'ls -la'), null);
+}));
+
+test('hook: a large PowerShell listing still takes the generic elision', () => withFilters(() => {
+  const rows = Array.from({ length: 400 }, (_, i) => `-a---          19/11/2026  3:44 AM           1234 file${i}.txt`).join('\n');
+  const out = shellRun('PowerShell', 'ls -l', rows);
+  assert.ok(out && out.includes('[puritanical: elided'));
+  assert.equal(processPayload({ tool_name: 'PowerShell', tool_response: rows }, 'on'), out, 'no command');
+}));
+
+// The PowerShell tool_response shape is not documented; stored results show
+// {stdout, stderr, interrupted, isImage}, and a string when the call fails.
+test('hook: a PowerShell result of unknown or partial shape passes through untouched', () => withFilters(() => {
+  const run = response => {
+    const updated = processPayload({ tool_name: 'PowerShell', tool_input: { command: 'git status' }, tool_response: response }, 'on');
+    return updated == null ? null : rebuildResponse(response, updated);
+  };
+  for (const response of [undefined, null, 42, {}, { unknown: GIT_STATUS }, { stdout: { text: GIT_STATUS } },
+    { output: [GIT_STATUS] }, [{ type: 'text', text: GIT_STATUS }]]) {
+    assert.equal(run(response), null, JSON.stringify(response));
+  }
+  assert.deepEqual(run({ stdout: GIT_STATUS, stderr: '', interrupted: false, isImage: false }),
+    { stdout: '* main\n M src/a.js\n?? src/b.js', stderr: '', interrupted: false, isImage: false });
+  assert.equal(run(GIT_STATUS), '* main\n M src/a.js\n?? src/b.js');
+}));
+
+test('hook process: a PowerShell result it cannot rebuild exits 0 and prints nothing', t => {
+  const { tempRoot, under, writeText } = require('./helpers/sandbox');
+  const dir = tempRoot(t, 'puritanical-ps-');
+  const hook = input => require('node:child_process').spawnSync(process.execPath,
+    [require.resolve('../hooks/puritanical-compress-output.js')],
+    { input, encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: dir, PURITANICAL_COMPRESS: '', PURITANICAL_COMPRESS_FILTERS: '' } });
+  const payload = response => JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'git status' }, tool_response: response });
+  writeText(under(dir, '.puritanical-active'), 'on');
+  const ok = hook(payload({ stdout: GIT_STATUS, stderr: '' }));
+  assert.equal(JSON.parse(ok.stdout).hookSpecificOutput.updatedToolOutput.stdout, '* main\n M src/a.js\n?? src/b.js');
+  for (const input of [payload([{ type: 'text', text: GIT_STATUS }]), payload({ stdout: { text: GIT_STATUS } }),
+    '{"tool_name":"PowerShell"']) {
+    const r = hook(input);
+    assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], input);
+  }
+});
+
+test('hook: non-shell tools and an allowlist without PowerShell ignore a command', () => withFilters(() => {
+  for (const tool of ['Read', 'Write', 'Edit']) assert.equal(shellRun(tool, 'git status', GIT_STATUS), null, tool);
+  const prev = process.env.PURITANICAL_COMPRESS_TOOLS;
+  process.env.PURITANICAL_COMPRESS_TOOLS = 'Bash';
+  try {
+    assert.equal(shellRun('PowerShell', 'git status', GIT_STATUS), null);
+  } finally { if (prev === undefined) delete process.env.PURITANICAL_COMPRESS_TOOLS; else process.env.PURITANICAL_COMPRESS_TOOLS = prev; }
+}));
+
+test('the Claude Code PostToolUse matchers agree and name every allowlisted tool', () => {
+  const plugin = require('../.claude-plugin/plugin.json');
+  const installer = require('node:fs').readFileSync(require.resolve('../bin/lib/claude.js'), 'utf8');
+  const matchers = [
+    ...plugin.hooks.PostToolUse.map(e => e.matcher),
+    ...[...installer.matchAll(/'PostToolUse',[^]*?matcher: '([^']+)'/g)].map(m => m[1]),
+  ];
+  assert.equal(matchers.length, 2);
+  assert.equal(matchers[0], matchers[1]);
+  for (const tool of SAFE_TOOLS) assert.ok(matchers[0].split('|').includes(tool), tool);
 });
 
 test('commandOf reads object and JSON-string args, rejects junk', () => {
