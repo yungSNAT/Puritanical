@@ -116,7 +116,7 @@ test('Antigravity hook: install, reinstall, uninstall leave the user\'s other ho
   writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
   const answer = JSON.parse(execFileSync(process.execPath, [runner, '--antigravity'], {
     input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, conversationId: 'c1', transcriptPath: cliTranscript(home) }), encoding: 'utf8',
-    env: { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS_WRAP: '1' },
+    env: { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_ANTIGRAVITY_WRAP: '1' },
   }));
   assert.equal(answer.overwrite.CommandLine, `${process.execPath} ${runner} --state-dir ${root} -- npm test`);
 
@@ -143,7 +143,7 @@ test('Antigravity hook: a hooks.json it created goes on uninstall; a bad one is 
   const file = under(root, 'hooks.json');
 
   const dry = runCLI(['--only', 'antigravity', '--dry-run'], { cwd: proj, env });
-  assert.match(dry.out, /would copy the command runner to .* and add a PreToolUse hook to /);
+  assert.match(dry.out, /would copy the command runner to .* and add a PreToolUse hook to .*hooks.json unless it cannot be read or holds a puritanical group that does not run that copy/);
   assert.ok(!exists(under(home, '.gemini')), 'dry-run wrote nothing');
 
   runCLI(['--only', 'antigravity'], { cwd: proj, env });
@@ -226,7 +226,7 @@ test('Antigravity hook: the hook command runs from a home with a space or a $ in
     makeDir(under(home, '.gemini', 'antigravity-cli'), { recursive: true });
     writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
     const command = readJson(under(home, '.gemini', 'config', 'hooks.json')).puritanical.PreToolUse[0].hooks[0].command;
-    const env = { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS_WRAP: '1', PATH: `${process.cwd()}${path.delimiter}${process.env.PATH}` };
+    const env = { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_ANTIGRAVITY_WRAP: '1', PATH: `${process.cwd()}${path.delimiter}${process.env.PATH}` };
     const payload = { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, conversationId: 'c1', transcriptPath: cliTranscript(home) };
     // The hook command and the command it rewrote, run by a shell as Antigravity would.
     const answer = JSON.parse(execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify(payload), encoding: 'utf8', env })); // nosemgrep: javascript.lang.security.audit.dangerous-spawn-shell.dangerous-spawn-shell

@@ -299,7 +299,8 @@ function installAntigravity(ctx, prov) {
   const file = path.join(root, 'hooks.json');
   const hooksDir = path.join(root, NAME + '-hooks');
   if (ENV.IS_WIN) note('  no command hook on Windows (POSIX shell quoting); the rule is installed');
-  else if (opts.dryRun) note('  would copy the command runner to ' + hooksDir + ' and add a PreToolUse hook to ' + file);
+  else if (opts.dryRun) note('  would copy the command runner to ' + hooksDir + ' and add a PreToolUse hook to ' + file +
+    ' unless it cannot be read or holds a puritanical group that does not run that copy');
   else {
     try {
       const cfg = FENCE.exists(file) ? JSON.parse(FENCE.readText(file)) : {};

@@ -92,6 +92,11 @@ function segments(cmd) {
   return segs;
 }
 
+// Words for the deny/ask guard, from a rule or a command alike: quotes and
+// backslashes dropped, split at whitespace and at shell operators, so a rule
+// word stays one whether written next to a `|` or `>` or quoted.
+const guardWords = (s) => s.replace(/["'\\]/g, '').split(/[\s|&;<>()`]+/).filter(Boolean);
+
 // Prefix every wrappable segment with the runner; null when nothing changes.
 // `guarded` holds programs named by deny/ask rules ('*' = all of them).
 // segments() does not read `$'...'` quoting, so a command holding one is left alone.
@@ -108,7 +113,7 @@ function rewriteCommand(cmd, prefix, guarded = new Set()) {
     // Leading assignments count for the guard too: a rule may name one. While a
     // rule guards anything, a quoted or escaped program word or assignment is
     // left alone: the shell reads it as a word the rule may name.
-    if (SKIP_FIRST.has(program) || text.split(/\s+/).some(w => guarded.has(w)) || (guarded.size && /["'\\]/.test(text.slice(0, at) + program)) || !wrappable(text)) continue;
+    if (SKIP_FIRST.has(program) || guardWords(text).some(w => guarded.has(w)) || (guarded.size && /["'\\]/.test(text.slice(0, at) + program)) || !wrappable(text)) continue;
     out += cmd.slice(Math.max(last, 0), a + at) + prefix;
     last = a + at;
   }
@@ -132,7 +137,7 @@ function guardedPrograms(cwd, claudeDir) {
       if (typeof rule !== 'string') continue;
       const m = rule === 'Bash' ? [rule] : rule.match(/^Bash\((.*)\)$/);
       if (!m) continue;
-      const word = (m[1] || '').trim().split(/[\s:]/)[0];
+      const word = guardWords((m[1] || '').split(':')[0])[0];
       out.add(!word || word.includes('*') ? '*' : word);
     }
   }
@@ -237,8 +242,9 @@ function antigravityGuarded(perms) {
       const m = typeof rule === 'string' && rule.match(/^(command|unsandboxed|read_file|write_file|read_url|execute_url|download_url|mcp)\((.*)\)$/);
       if (!m) { out.add('*'); continue; }
       if (m[1] !== 'command' && m[1] !== 'unsandboxed') continue;
-      const target = m[2].trim();
-      for (const word of !target || target.includes('*') || target.startsWith('regex:') ? ['*'] : target.split(/\s+/)) out.add(word);
+      const target = m[2];
+      const words = guardWords(target);
+      for (const word of !words.length || target.includes('*') || target.trim().startsWith('regex:') ? ['*'] : words) out.add(word);
     }
   }
   return out;
@@ -265,7 +271,9 @@ function cliSettings(payload) {
 // (https://antigravity.google/docs/hooks). Only an Antigravity CLI session is
 // rewritten, known by its transcript under ~/.gemini/antigravity-cli: the App
 // and the IDE keep their permission rules where this hook cannot read them.
-// Opt-in only (PURITANICAL_COMPRESS_WRAP=1): the hook reads the Global-scope
+// Opt-in only, by its own PURITANICAL_ANTIGRAVITY_WRAP=1, read before the
+// config module copies CHISLE_* names across so no old name turns it on and
+// Claude Code's PURITANICAL_COMPRESS_WRAP does not either. It reads the Global-scope
 // rules in ~/.gemini/antigravity-cli/settings.json, but not the Project and
 // Shared scopes or a remote agent's rules, which have no documented file, and
 // a rule there might not match the rewritten command. It never wraps a program
@@ -273,9 +281,10 @@ function cliSettings(payload) {
 // unreadable, and never a daemon, whose output the runner would hold until it exits.
 function antigravityRewrite(payload) {
   const env = process.env;
+  const optedIn = env.PURITANICAL_ANTIGRAVITY_WRAP === '1';
   const { getDefaultMode } = require('./puritanical-config');
   const call = (payload && payload.toolCall) || {};
-  if (process.platform === 'win32' || env.PURITANICAL_COMPRESS_WRAP !== '1' || call.name !== 'run_command' || !call.args || call.args.IsDaemon ||
+  if (process.platform === 'win32' || !optedIn || call.name !== 'run_command' || !call.args || call.args.IsDaemon ||
       env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' || getDefaultMode() === 'off') return null;
   const settings = cliSettings(payload);
   if (!settings) return null;

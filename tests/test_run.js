@@ -77,10 +77,12 @@ test('hook: wraps only in bypassPermissions mode unless PURITANICAL_COMPRESS_WRA
 });
 
 // Antigravity's PreToolUse answer for one run_command payload, with HOME as the fixture home.
+// A variable given as undefined is left out of the hook's environment.
 function agy(input, env = {}) {
+  const all = { ...process.env, HOME: process.cwd(), PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS_WRAP: '', PURITANICAL_ANTIGRAVITY_WRAP: '', ...env };
   const r = spawnSync(process.execPath, [RUNNER, '--antigravity'], {
     input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8',
-    env: { ...process.env, HOME: process.cwd(), PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS_WRAP: '', ...env },
+    env: Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)),
   });
   assert.equal(r.status, 0);
   return JSON.parse(r.stdout);
@@ -94,7 +96,7 @@ const agySettings = (s) => {
   fs.mkdirSync('.gemini/antigravity-cli', { recursive: true });
   fs.writeFileSync('.gemini/antigravity-cli/settings.json', typeof s === 'string' ? s : JSON.stringify(s));
 };
-const ON = { PURITANICAL_COMPRESS_WRAP: '1' };
+const ON = { PURITANICAL_ANTIGRAVITY_WRAP: '1' };
 const pass = { decision: 'allow' };
 // The answer with the opt-in set, after checking that without it the hook changes nothing.
 function wrapped(input, env = {}) {
@@ -102,7 +104,15 @@ function wrapped(input, env = {}) {
   return agy(input, { ...env, ...ON });
 }
 
-test('antigravity: wraps run_command only with PURITANICAL_COMPRESS_WRAP=1, whatever toolPermission says', { skip: process.platform === 'win32' }, () => {
+test('antigravity: only PURITANICAL_ANTIGRAVITY_WRAP=1 turns the rewrite on, with no old-name alias', { skip: process.platform === 'win32' }, () => {
+  const unset = { PURITANICAL_COMPRESS_WRAP: undefined, PURITANICAL_ANTIGRAVITY_WRAP: undefined };
+  for (const name of ['PURITANICAL_COMPRESS_WRAP', 'CHISLE_COMPRESS_WRAP', 'CHISLE_ANTIGRAVITY_WRAP']) {
+    assert.deepEqual(agy(agyCall('npm test'), { ...unset, [name]: '1' }), pass, name);
+  }
+  assert.ok(agy(agyCall('npm test'), { ...unset, PURITANICAL_ANTIGRAVITY_WRAP: '1' }).overwrite, 'the new variable alone');
+});
+
+test('antigravity: wraps run_command only with PURITANICAL_ANTIGRAVITY_WRAP=1, whatever toolPermission says', { skip: process.platform === 'win32' }, () => {
   assert.ok(wrapped(agyCall('npm test')).overwrite, 'opt-in without settings');
   agySettings({ toolPermission: 'always-proceed' });
   const out = wrapped(agyCall('cd app && npm test'));
@@ -113,7 +123,7 @@ test('antigravity: wraps run_command only with PURITANICAL_COMPRESS_WRAP=1, what
   assert.deepEqual(agy(agyCall(out.overwrite.CommandLine), ON), pass, 'already wrapped');
   assert.deepEqual(agy(agyCall('git status'), ON), pass, 'nothing to wrap');
   assert.deepEqual(agy(agyCall('npm test', 'read_file'), ON), pass, 'not run_command');
-  for (const env of [{ PURITANICAL_COMPRESS_WRAP: '0' }, { ...ON, PURITANICAL_COMPRESS: '0' }, { ...ON, PURITANICAL_COMPRESS_FILTERS: '0' }, { ...ON, PURITANICAL_DEFAULT_MODE: 'off' }]) {
+  for (const env of [{ PURITANICAL_ANTIGRAVITY_WRAP: '0' }, { ...ON, PURITANICAL_COMPRESS: '0' }, { ...ON, PURITANICAL_COMPRESS_FILTERS: '0' }, { ...ON, PURITANICAL_DEFAULT_MODE: 'off' }]) {
     assert.deepEqual(agy(agyCall('npm test'), env), pass, JSON.stringify(env));
   }
   agySettings({ toolPermission: 'request-review' });
@@ -127,7 +137,7 @@ test('antigravity: programs named by deny or ask rules are never wrapped', { ski
     ask: ['unsandboxed(cargo)', 'execute_url(b.com)', 'download_url(c.com)', 'mcp(sql/x)'] } });
   const line = wrapped(agyCall('npm install x && cargo test && go test ./...')).overwrite.CommandLine;
   assert.ok(line.startsWith('npm install x && cargo test && ') && line.endsWith(' -- go test ./...'), line);
-  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)', 'command(FOO=1 go test)', 'command(FOO=1)']) {
+  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'command("")', 'command(|)', 'unsandboxed(npm run *)', 'command(FOO=1 go test)', 'command(FOO=1)']) {
     agySettings({ toolPermission: 'always-proceed', permissions: { ask: [rule] } });
     assert.deepEqual(agy(agyCall('FOO=1 go test ./...'), ON), pass, rule);
   }
@@ -144,12 +154,35 @@ test('antigravity: a rule it does not recognise wraps nothing', { skip: process.
 
 test('antigravity: a quoted or escaped program word or assignment is not wrapped while a rule guards a program', { skip: process.platform === 'win32' }, () => {
   agySettings({ permissions: { deny: ['command(/usr/bin/npm)', 'command(npm)', 'command(FOO=1)'] } });
-  for (const cmd of ['/usr/"bin"/npm test', '"/usr/bin"/npm test', '\\npm test', 'FOO="1" go test', "FOO='1' go test", 'FOO=\\1 go test']) {
+  for (const cmd of ['/usr/"bin"/npm test', '"/usr/bin"/npm test', '\\npm test', 'FOO="1" go test', "FOO='1' go test", 'FOO=\\1 go test',
+    'env FOO="1" go test', 'env F\\OO=1 go test', "env 'FOO=1' go test"]) {
     assert.deepEqual(agy(agyCall(cmd), ON), pass, cmd);
   }
   assert.ok(agy(agyCall('go test ./...'), ON).overwrite, 'other programs still wrap');
   assert.equal(rewriteCommand('FOO="1" go test', P, new Set(['npm'])), null);
   assert.equal(rewriteCommand('FOO="1" go test', P), 'FOO="1" RUN go test', 'no rule, nothing to keep matching');
+});
+
+// The shell splits words at these operators too, so a rule word written against one is still that word.
+const OPERATOR_FORMS = ['pytest|tail -5', 'echo hi;pytest|tail -2', 'go vet&&pytest|head', 'go vet||pytest', 'pytest&', 'pytest>out.txt',
+  'pytest 2>&1|tail', 'pytest<in.txt', '(pytest)', '`pytest`', 'echo $(pytest)', 'go test>pytest', 'go test |pytest'];
+
+test('both hosts: a rule word next to a shell operator is still never wrapped', { skip: process.platform === 'win32' }, () => {
+  for (const list of ['deny', 'ask']) {
+    agySettings({ permissions: { [list]: ['command(pytest)'] } });
+    for (const cmd of OPERATOR_FORMS) assert.deepEqual(agy(agyCall(cmd), ON), pass, `${list} ${cmd}`);
+    assert.ok(agy(agyCall('go test|tail -5'), ON).overwrite, `${list}: no rule word, still wrapped`);
+    // A rule word holding an operator or quotes is split and unquoted the same way.
+    for (const rule of ['command(pytest|tail)', 'command("pytest")']) {
+      agySettings({ permissions: { [list]: [rule] } });
+      assert.deepEqual(agy(agyCall('pytest |tail -5'), ON), pass, `${list} ${rule}`);
+    }
+    fs.mkdirSync('cc', { recursive: true });
+    fs.writeFileSync('cc/settings.json', JSON.stringify({ permissions: { [list]: ['Bash(pytest:*)'] } }));
+    const guarded = guardedPrograms(null, 'cc');
+    for (const cmd of OPERATOR_FORMS) assert.equal(rewriteCommand(cmd, P, guarded), null, `Claude Code ${list} ${cmd}`);
+    assert.equal(rewriteCommand('go test|tail -5', P, guarded), 'RUN go test|tail -5');
+  }
 });
 
 test('antigravity: rules or settings it cannot read wrap nothing', { skip: process.platform === 'win32' }, () => {
@@ -180,7 +213,7 @@ test('antigravity: only an Antigravity CLI session is rewritten', { skip: proces
   const elsewhere = { ...app, transcriptPath: cli + '/settings.json' };
   const nested = { ...app, transcriptPath: cli + '/brain/c1/x/.system_generated/logs/transcript.jsonl' };
   const otherId = { ...agyCall('go test ./...'), conversationId: 'c2' };
-  for (const env of [{}, { PURITANICAL_COMPRESS_WRAP: '1' }]) {
+  for (const env of [{}, ON]) {
     for (const [what, payload] of Object.entries({ app, ide, unknown, escaped, elsewhere, nested, otherId, number: { ...app, transcriptPath: 7 } })) {
       assert.deepEqual(agy(payload, env), { decision: 'allow' }, what + JSON.stringify(env));
     }
@@ -197,7 +230,7 @@ test('antigravity: a background or daemon command is not wrapped', { skip: proce
 test('antigravity: any payload it does not recognise passes through unchanged', () => {
   for (const input of ['{not json', 'null', '7', '{}', { toolCall: null }, { toolCall: { name: 'run_command' } },
     { toolCall: { name: 'run_command', args: { CommandLine: 42 } } }, { tool_name: 'Bash', tool_input: { command: 'npm test' } }]) {
-    assert.deepEqual(agy(input, { PURITANICAL_COMPRESS_WRAP: '1' }), { decision: 'allow' }, JSON.stringify(input));
+    assert.deepEqual(agy(input, ON), { decision: 'allow' }, JSON.stringify(input));
   }
 });
 
