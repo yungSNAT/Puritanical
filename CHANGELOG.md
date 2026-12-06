@@ -11,8 +11,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 - An opt-in guard that refuses a command naming a package to add or upgrade. With `PURITANICAL_GUARD_DEPS=1`, the `PreToolUse` hook (`hooks/puritanical-run.js`) denies a Bash command that names a package for `npm`, `pnpm`, `yarn` or `bun` add and install, `cargo add`, `pip install`, `uv add` or `go get`, and tells the agent to ask you. It cannot tell a new package from one already installed. `PURITANICAL_GUARD_DEPS_ALLOW=name,name` allows named packages and `PURITANICAL_GUARD_DEPS=0` turns the guard off. A bare `npm install`, a global install and a `--dry-run` pass; it is off by default, reads the command text only, and fails open if the hook errors. Not on Windows. INSTALL.md lists what it does not inspect.
 - The README's Proof section says how the dependency guard is tested and how to rerun it. `puritanical-tools readme-art --check` now also fails if a `node --test` command there names a file that does not exist.
+- 2 paired agentic fixtures with the same task text: `shipping-report-live`, where a reported boundary defect is real, and `shipping-report-stale`, where the checkout is already correct and any final diff fails. They are new and unscored. `benchmarks/agentic/PURITANICAL-HEAD-TO-HEAD.md` sets out a rules-only comparison against the upstream project; it publishes a method and no results.
 
 ### Changed
+
+- A reported defect now needs evidence before an edit: check the promised behaviour for the reported case and one neighbour, change nothing when both already hold, say what stays unverified when a check cannot run, and otherwise fix the earliest shared point that breaks the contract. The rule is in `SKILL.md`, `AGENTS.md`, `GEMINI.md` and the 6 generated rule files.
 
 - The input-axis replay is now `puritanical-tools replay [claude|pi] [dir]`, a Rust port of `benchmarks/replay-compress.js` that needs Rust 1.100 or later, not Node. It prints the same report for the same transcripts, apart from the differences listed in the module doc of `tools/src/replay.rs`. `benchmarks/replay-compress.js` and `benchmarks/replay-commands.js` (which nothing called) are removed, and `tests/test_replay.js` goes with them.
 
