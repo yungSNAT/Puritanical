@@ -199,7 +199,7 @@ function wireHooks(settings, hooksDst) {
   }
   SETTINGS.addCommandHook(settings, 'PostToolUse',
     { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 30,
-      matcher: 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
+      matcher: 'Bash|PowerShell|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
 }
 
 function statusLineCommand(hooksDst) {
