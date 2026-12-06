@@ -398,7 +398,7 @@ test('the Claude Code PostToolUse matchers name PowerShell wherever they name Ba
     ...[...installer.matchAll(/'PostToolUse',[^]*?matcher: '([^']+)'/g)].map(m => m[1]),
   ];
   assert.equal(matchers.length, 2);
-  for (const m of matchers) assert.ok(new RegExp(`^(?:${m})$`).test('PowerShell') && new RegExp(`^(?:${m})$`).test('Bash'), m);
+  for (const m of matchers) assert.ok(m.split('|').includes('PowerShell') && m.split('|').includes('Bash'), m);
 });
 
 test('commandOf reads object and JSON-string args, rejects junk', () => {
