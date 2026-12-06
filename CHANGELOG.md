@@ -5,7 +5,7 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [4.1.0] - 2026-12-06
 
 ### Added
 
@@ -14,6 +14,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.1.0; the Wasm core crate is 4.1.0. The committed Wasm file is unchanged by the version bump.
 - The input-axis replay is now `puritanical-tools replay [claude|pi] [dir]`, a Rust port of `benchmarks/replay-compress.js` that needs Rust 1.100 or later, not Node. It prints the same report for the same transcripts, apart from the differences listed in the module doc of `tools/src/replay.rs`. `benchmarks/replay-compress.js` and `benchmarks/replay-commands.js` (which nothing called) are removed, and `tests/test_replay.js` goes with them.
 
 ### Fixed
