@@ -157,19 +157,38 @@ function uninstallCopilotCli(ctx) {
       'puritanical-dedup', '.puritanical-compress-stats.json']));
 }
 
-// The hook group the installer added to Antigravity's hooks.json (the file
-// goes once nothing else is in it), the runner copy and its state. The
-// user's other hook groups stay as they are.
+// The group the installer writes to Antigravity's hooks.json: a PreToolUse
+// hook running the runner copy under root, its path single-quoted for the
+// hook's shell.
+function antigravityHook(root) {
+  const runner = path.join(root, NAME + '-hooks', 'puritanical-run.js');
+  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node '${runner.replace(/'/g, `'\\''`)}' --antigravity`, timeout: 10 }] }] };
+}
+
+// That group (the file goes once nothing else is in it), the runner copy and
+// its state. The user's other hook groups stay as they are. A group of that
+// name it did not write, or a hooks.json it cannot read, leaves everything,
+// since a hook there may still call the runner copy.
 function uninstallAntigravity(ctx) {
   const root = ENV.antigravityDir();
   const file = path.join(root, 'hooks.json');
+  let cfg = {};
+  try {
+    if (FENCE.exists(file)) cfg = JSON.parse(FENCE.readText(file));
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error('not a JSON object');
+  } catch {
+    ctx.note('  cannot read ' + file + ', so nothing was removed for Antigravity');
+    return 0;
+  }
+  const { [NAME]: group, ...others } = cfg;
+  if (group !== undefined && JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
+    ctx.note('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes');
+    return 0;
+  }
   const n = removeEntries(ctx, root, [NAME + '-hooks', NAME + '-spill', NAME + '-dedup', '.' + NAME + '-compress-stats.json',
     '.' + NAME + '-compress-last.json']);
-  let cfg;
-  try { cfg = JSON.parse(FENCE.readText(file)); } catch { return n; }
-  if (!cfg || !Object.hasOwn(cfg, NAME)) return n;
-  delete cfg[NAME];
-  if (!ctx.opts.dryRun && Object.keys(cfg).length) FENCE.writeText(file, JSON.stringify(cfg, null, 2) + '\n');
+  if (group === undefined) return n;
+  if (!ctx.opts.dryRun && Object.keys(others).length) FENCE.writeText(file, JSON.stringify(others, null, 2) + '\n');
   else if (!ctx.opts.dryRun) FENCE.removeTree(file);
   ctx.note('  removed the ' + NAME + ' hook from ' + file);
   return n + 1;
@@ -224,4 +243,4 @@ function piSources(output) {
     .map(source => source.replace(/@[^/@]+$/, ''));
 }
 
-module.exports = { uninstall, piSources };
+module.exports = { uninstall, piSources, antigravityHook };

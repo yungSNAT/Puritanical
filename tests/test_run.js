@@ -31,7 +31,7 @@ test('rewrite: test/build/install segments wrapped, the rest left as written', (
 test('rewrite: shell it cannot parse safely is never touched', () => {
   for (const c of ['npm test &', 'echo $(npm test)', 'echo `npm test`', '(cd a && npm test)', '{ npm test; }',
     'for f in a; do npm test; done', 'cat <<EOF\nnpm test\nEOF', 'npm test # run', 'npm test "unterminated',
-    'RUN npm test']) {
+    'RUN npm test', "echo $'\\'; npm test; x\\''", "npm test $'a b'"]) {
     assert.equal(rewriteCommand(c, P), null, c);
   }
   assert.equal(rewriteCommand('npm test 2>&1 > out.log', P), 'RUN npm test 2>&1 > out.log');
@@ -85,7 +85,11 @@ function agy(input, env = {}) {
   assert.equal(r.status, 0);
   return JSON.parse(r.stdout);
 }
-const agyCall = (CommandLine, name = 'run_command') => ({ toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse' });
+// A run_command payload from an Antigravity CLI session: its transcript lives in the CLI's app data folder.
+const transcript = (host) => path.join(process.cwd(), '.gemini', host, 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl');
+const agyCall = (CommandLine, name = 'run_command', host = 'antigravity-cli') => ({
+  toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse', transcriptPath: transcript(host),
+});
 const agySettings = (s) => {
   fs.mkdirSync('.gemini/antigravity-cli', { recursive: true });
   fs.writeFileSync('.gemini/antigravity-cli/settings.json', typeof s === 'string' ? s : JSON.stringify(s));
@@ -115,15 +119,50 @@ test('antigravity: wraps run_command only under always-proceed or PURITANICAL_CO
 });
 
 test('antigravity: programs named by deny or ask rules are never wrapped', { skip: process.platform === 'win32' }, () => {
-  agySettings({ toolPermission: 'always-proceed', permissions: { deny: ['command(npm install)', 'read_file(.env)', 7], ask: ['unsandboxed(cargo)'] } });
+  agySettings({ toolPermission: 'always-proceed', permissions: { deny: ['command(npm install)', 'read_file(.env)'], ask: ['unsandboxed(cargo)'] } });
   const line = agy(agyCall('npm install x && cargo test && go test ./...')).overwrite.CommandLine;
   assert.ok(line.startsWith('npm install x && cargo test && ') && line.endsWith(' -- go test ./...'), line);
-  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)']) {
+  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)', 'command(FOO=1 go test)']) {
     agySettings({ toolPermission: 'always-proceed', permissions: { ask: [rule] } });
-    assert.deepEqual(agy(agyCall('go test ./...')), { decision: 'allow' }, rule);
+    assert.deepEqual(agy(agyCall('FOO=1 go test ./...')), { decision: 'allow' }, rule);
   }
   assert.deepEqual(antigravityGuarded(undefined), new Set());
-  assert.deepEqual(antigravityGuarded({ deny: 'command(npm)' }), new Set(['npm']));
+  assert.deepEqual(antigravityGuarded({ deny: ['command(FOO=1 npm install)'] }), new Set(['FOO=1', 'npm', 'install']));
+});
+
+test('antigravity: rules or settings it cannot read wrap nothing', { skip: process.platform === 'win32' }, () => {
+  for (const permissions of ['x', 7, null, [], { deny: { a: 'command(npm)' } }, { ask: 'command(npm)' }, { deny: [7] }, { ask: [null] }]) {
+    agySettings({ toolPermission: 'always-proceed', permissions });
+    assert.deepEqual(agy(agyCall('go test ./...')), { decision: 'allow' }, JSON.stringify(permissions));
+  }
+  for (const settings of ['[]', '7', '"always-proceed"', 'null']) {
+    agySettings(settings);
+    assert.deepEqual(agy(agyCall('go test ./...'), { PURITANICAL_COMPRESS_WRAP: '1' }), { decision: 'allow' }, settings);
+  }
+});
+
+test('antigravity: only an Antigravity CLI session is rewritten', { skip: process.platform === 'win32' }, () => {
+  agySettings({ toolPermission: 'always-proceed' });
+  assert.ok(agy(agyCall('go test ./...')).overwrite, 'CLI session');
+  const tilde = { ...agyCall('go test ./...'), transcriptPath: '~/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl' };
+  assert.ok(agy(tilde).overwrite, 'CLI session, path written with ~ as in the documentation');
+  const app = agyCall('go test ./...', 'run_command', 'antigravity');
+  const ide = agyCall('go test ./...', 'run_command', 'antigravity-ide');
+  const unknown = { ...app };
+  delete unknown.transcriptPath;
+  const escaped = { ...app, transcriptPath: path.join(process.cwd(), '.gemini', 'antigravity-cli') + '/../antigravity/brain/c1/t.jsonl' };
+  for (const env of [{}, { PURITANICAL_COMPRESS_WRAP: '1' }]) {
+    for (const [what, payload] of Object.entries({ app, ide, unknown, escaped, number: { ...app, transcriptPath: 7 } })) {
+      assert.deepEqual(agy(payload, env), { decision: 'allow' }, what + JSON.stringify(env));
+    }
+  }
+});
+
+test('antigravity: a background or daemon command is not wrapped', { skip: process.platform === 'win32' }, () => {
+  agySettings({ toolPermission: 'always-proceed' });
+  const call = agyCall('go test ./...');
+  call.toolCall.args.IsDaemon = true;
+  assert.deepEqual(agy(call), { decision: 'allow' });
 });
 
 test('antigravity: any payload it does not recognise passes through unchanged', () => {

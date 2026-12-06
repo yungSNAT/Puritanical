@@ -9,7 +9,7 @@
 const path = require('path');
 const ENV = require('./env');
 const FENCE = require('./fence');
-const { piSources } = require('./uninstall');
+const { piSources, antigravityHook } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
 const OLD_RULES = require('./old-rules');
@@ -287,14 +287,12 @@ function writeProjectRule(ctx, prov) {
 // install commands through puritanical-run.js. It goes in the user-level
 // ~/.gemini/config/hooks.json (https://antigravity.google/docs/hooks) under
 // its own group name, so the user's other groups are never rewritten, and runs
-// a copy of the runner beside that file by absolute path. Not on Windows, where
-// Claude Code's Bash pre-hook is skipped too: the rewrite quotes for POSIX shells.
-function antigravityHook(runner) {
-  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: 'node "' + runner + '" --antigravity', timeout: 10 }] }] };
-}
-
+// a copy of the runner beside that file by absolute path (antigravityHook in
+// uninstall.js). Not on Windows, where Claude Code's Bash pre-hook is skipped
+// too: the rewrite quotes for POSIX shells. A group of that name the installer
+// did not write is left alone, and uninstall leaves it too.
 function installAntigravity(ctx, prov) {
-  const { note, opts, results } = ctx;
+  const { note, warn, opts, results } = ctx;
   writeProjectRule(ctx, prov);
   const root = ENV.antigravityDir();
   const file = path.join(root, 'hooks.json');
@@ -305,12 +303,16 @@ function installAntigravity(ctx, prov) {
     try {
       const cfg = FENCE.exists(file) ? JSON.parse(FENCE.readText(file)) : {};
       if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Error(file + ' does not hold a JSON object');
-      copyCompressor(hooksDir);
-      FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', 'puritanical-run.js'), path.join(hooksDir, 'puritanical-run.js'));
-      const hook = antigravityHook(path.join(hooksDir, 'puritanical-run.js'));
-      if (JSON.stringify(cfg[NAME]) !== JSON.stringify(hook)) {
-        FENCE.writeText(file, JSON.stringify({ ...cfg, [NAME]: hook }, null, 2) + '\n');
-        process.stdout.write('  installed: PreToolUse hook in ' + file + '\n');
+      const { [NAME]: group, ...others } = cfg;
+      if (group !== undefined && JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
+        warn('  left the ' + NAME + ' group in ' + file + ': it is not the hook this installer writes; rename or remove it, then rerun to add the hook');
+      } else {
+        copyCompressor(hooksDir);
+        FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', 'puritanical-run.js'), path.join(hooksDir, 'puritanical-run.js'));
+        if (group === undefined) {
+          FENCE.writeText(file, JSON.stringify({ ...others, [NAME]: antigravityHook(root) }, null, 2) + '\n');
+          process.stdout.write('  installed: PreToolUse hook in ' + file + '\n');
+        }
       }
     } catch (e) { results.failed.push([prov.id, failure(e, 'hook install failed')]); }
   }

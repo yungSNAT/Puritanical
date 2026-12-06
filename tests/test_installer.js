@@ -12,12 +12,14 @@ const {
 const fs = require('fs');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const { readSettings } = require('../bin/lib/settings');
 const { readFlag } = require('../hooks/puritanical-config');
 const { recordSavings } = require('../hooks/puritanical-compress-output');
 
 const CLI = under(__dirname, '..', 'bin', 'install.js');
+// Where an Antigravity CLI session's transcript lives: the hook rewrites commands only for those sessions.
+const cliTranscript = (home) => under(home, '.gemini', 'antigravity-cli', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl');
 
 isolateWorkingDirectory();
 
@@ -85,6 +87,7 @@ test('Antigravity rule lands in .agents/rules as an always-on workspace rule', (
   assert.match(r.out, /installed:/);
   // Antigravity ignores a workspace rule without a `trigger` in its frontmatter.
   assert.match(readText(ruleFile), /^---\ntrigger: always_on\n/);
+  if (process.platform === 'win32') assert.ok(!exists(absolutePath('home', '.gemini')), 'no command hook on Windows');
 });
 
 test('Antigravity hook: install, reinstall, uninstall leave the user\'s other hooks alone', { skip: process.platform === 'win32' }, () => {
@@ -105,14 +108,14 @@ test('Antigravity hook: install, reinstall, uninstall leave the user\'s other ho
   const hooks = readJson(file);
   assert.deepEqual(hooks['my-linter'], foreign['my-linter']);
   assert.deepEqual(hooks.puritanical, { PreToolUse: [{ matcher: 'run_command',
-    hooks: [{ type: 'command', command: `node "${runner}" --antigravity`, timeout: 10 }] }] });
+    hooks: [{ type: 'command', command: `node '${runner}' --antigravity`, timeout: 10 }] }] });
   const installed = readText(file);
 
   // The installed copy answers a real payload on its own.
   makeDir(under(home, '.gemini', 'antigravity-cli'), { recursive: true });
   writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
   const answer = JSON.parse(execFileSync(process.execPath, [runner, '--antigravity'], {
-    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } } }), encoding: 'utf8',
+    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, transcriptPath: cliTranscript(home) }), encoding: 'utf8',
     env: { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on' },
   }));
   assert.equal(answer.overwrite.CommandLine, `${process.execPath} ${runner} --state-dir ${root} -- npm test`);
@@ -157,6 +160,56 @@ test('Antigravity hook: a hooks.json it created goes on uninstall; a bad one is 
     assert.ok(!exists(under(root, 'puritanical-hooks')), 'nothing copied for a hook it cannot add');
     runCLI(['--uninstall', '--only', 'antigravity'], { cwd: proj, env });
     assert.equal(readText(file), bad);
+  }
+});
+
+test('Antigravity hook: a puritanical group it did not write stays, and so does a hook in a hooks.json it cannot read', { skip: process.platform === 'win32' }, () => {
+  const proj = absolutePath('project');
+  makeDir('project');
+  const home = absolutePath('home');
+  const env = { PURITANICAL_HOME: home };
+  const root = under(home, '.gemini', 'config');
+  const file = under(root, 'hooks.json');
+  const runner = under(root, 'puritanical-hooks', 'puritanical-run.js');
+  const mine = { puritanical: { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: './mine.sh' }] }] } };
+  makeDir(root, { recursive: true });
+  writeText(file, JSON.stringify(mine));
+
+  let r = runCLI(['--only', 'antigravity'], { cwd: proj, env });
+  assert.match(r.out, /left the puritanical group in .*hooks\.json: it is not the hook this installer writes/);
+  assert.deepEqual(readJson(file), mine);
+  assert.ok(!exists(runner), 'no runner copy for a hook it did not add');
+  r = runCLI(['--uninstall', '--only', 'antigravity'], { cwd: proj, env });
+  assert.match(r.out, /left the puritanical group in .*hooks\.json: it is not the hook this installer writes/);
+  assert.deepEqual(readJson(file), mine);
+
+  writeText(file, '{}');
+  runCLI(['--only', 'antigravity'], { cwd: proj, env });
+  writeText(file, '{"puritanical":');
+  r = runCLI(['--uninstall', '--only', 'antigravity'], { cwd: proj, env });
+  assert.match(r.out, /cannot read .*hooks\.json, so nothing was removed/);
+  assert.equal(readText(file), '{"puritanical":');
+  assert.ok(exists(runner), 'the runner the hook may still call stays');
+});
+
+test('Antigravity hook: the hook command runs from a home with a space or a $ in its path', { skip: process.platform === 'win32' }, () => {
+  const proj = absolutePath('project');
+  makeDir('project');
+  // A stand-in for npm that fails, so the wrapped command's own exit status shows.
+  writeText('npm', '#!/bin/sh\necho "1 passing"\nexit 3\n');
+  fs.chmodSync('npm', 0o755);
+  for (const name of ['my home', 'ho$me']) {
+    const home = absolutePath(name);
+    assert.equal(runCLI(['--only', 'antigravity'], { cwd: proj, env: { PURITANICAL_HOME: home } }).status, 0, name);
+    makeDir(under(home, '.gemini', 'antigravity-cli'), { recursive: true });
+    writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
+    const command = readJson(under(home, '.gemini', 'config', 'hooks.json')).puritanical.PreToolUse[0].hooks[0].command;
+    const env = { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PATH: `${process.cwd()}${path.delimiter}${process.env.PATH}` };
+    const payload = { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, transcriptPath: cliTranscript(home) };
+    const answer = JSON.parse(execFileSync('sh', ['-c', command], { input: JSON.stringify(payload), encoding: 'utf8', env }));
+    const run = spawnSync('sh', ['-c', answer.overwrite.CommandLine], { encoding: 'utf8', env });
+    assert.equal(run.status, 3, name);
+    assert.equal(run.stdout, '1 passing\n', name);
   }
 });
 

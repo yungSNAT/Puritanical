@@ -24,7 +24,7 @@ to every agent that supports a rules/context file. One source, many targets.
 | Cline | `.clinerules/puritanical.md` | plain markdown |
 | Kiro | `.kiro/steering/puritanical.md` | `inclusion: always` |
 | GitHub Copilot | `.github/copilot-instructions.md` | plain markdown |
-| Antigravity (IDE + `agy` CLI) | `.agents/rules/puritanical.md` + `PreToolUse` hook in `~/.gemini/config/hooks.json` (not on Windows) | `trigger: always_on` ([rules docs](https://antigravity.google/docs/rules)); command wrapper ([hooks docs](https://antigravity.google/docs/hooks)) |
+| Antigravity (IDE + `agy` CLI) | `.agents/rules/puritanical.md` + `PreToolUse` hook in `~/.gemini/config/hooks.json` (rewrites commands in CLI sessions only; not on Windows) | `trigger: always_on` ([rules docs](https://antigravity.google/docs/rules)); command wrapper ([hooks docs](https://antigravity.google/docs/hooks)) |
 | OpenCode | `<config root>/AGENTS.md` (fenced block) + `<config root>/skills/` + version-matched plugin under `<config root>/plugins/` | global ruleset + Agent Skills + compression plugin |
 | Hermes Agent | `~/.hermes/skills/` | Agent Skills (`/puritanical` commands) |
 
