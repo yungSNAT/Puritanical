@@ -3,7 +3,8 @@
 //! Math answers: the last `ANSWER:` line against the key, by value.
 
 use super::Verdict;
-use crate::{bench, js};
+use crate::bench;
+use crate::js::{self, num};
 use serde_json::Value;
 
 /// Grades the value, not the formatting: strips currency and percent marks,

@@ -248,6 +248,7 @@ pub(super) fn record_changes(rec: &mut Map<String, Value>, repo: &Path, before: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::js::stringify;
 
     #[test]
     fn summaries_and_blocks_follow_the_old_records() {
