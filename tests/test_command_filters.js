@@ -356,7 +356,6 @@ test('hook: PowerShell output is filtered exactly as the Bash equivalent', () =>
     ['python -m pytest -q', 'python -m pytest -q', PYTEST],
     ['cd app; git status', 'cd app; git status', GIT_STATUS],
     ['cd app && git status 2>&1', 'cd app && git status 2>&1', GIT_STATUS],
-    ["$env:CI='1'; python -m pytest -q", 'CI=1 python -m pytest -q', PYTEST],
   ]) {
     const out = shellRun('PowerShell', ps, text);
     assert.ok(out && out.length < text.length, ps);
@@ -370,16 +369,16 @@ test('hook: PowerShell output is filtered exactly as the Bash equivalent', () =>
 test('hook: each PowerShell form the Bash classifier could misread keeps its output', () => withFilters(() => {
   for (const [command, text] of [
     ['cd app\ngit status', GIT_STATUS],                         // a newline
-    ['Write-Output \u2018done; git status \u2019', GIT_STATUS], // curly quotes, a PowerShell string
+    ['cd \u2018done; git status \u2019', GIT_STATUS],          // curly quotes, a PowerShell string
     ['git status `--porcelain', GIT_STATUS],                     // backtick escape
-    ['Get-Content notes.txt # ; git status', GIT_STATUS],        // line comment
+    ['cd notes # ; git status', GIT_STATUS],                     // line comment
     ['git status @flags', GIT_STATUS],                           // splatting
     ['git status $(Write-Output --short)', GIT_STATUS],          // subexpression
-    ['try { Get-Content log.txt; git status }', GIT_STATUS],     // script block
+    ['cd {; git status }', GIT_STATUS],                          // script block
     ['git status < nul', GIT_STATUS],                            // < is reserved
     ['git status -s,-b', GIT_STATUS],                            // array argument: -s -b
-    ['git add "C:\\dir\\"; git status', GIT_STATUS],             // \" ends the string in PowerShell
-    ['cmd --% /c dir ; git status', GIT_STATUS],                 // stop-parsing token
+    ['cd "C:\\dir\\\\"; git status', GIT_STATUS],                // \" is literal in PowerShell, an escape in Bash
+    ['cd --% /c dir ; git status', GIT_STATUS],                  // stop-parsing token
     ['git status &', GIT_STATUS],                                // background job
     ['git status | head -20', GIT_STATUS],                       // no head on Windows
     ['CI=1 git status', GIT_STATUS],                             // not an assignment in PowerShell
@@ -394,10 +393,7 @@ test('hook: each PowerShell form the Bash classifier could misread keeps its out
 test('hook: PowerShell comments, hashtables, here-strings and multi-line commands keep their output', () => withFilters(() => {
   for (const [command, text] of [
     ['<# pip install ran earlier #> Get-Content pip.log', PIP_LOG],
-    ['<# pip install ran earlier\n#>\nGet-Content pip.log', PIP_LOG],
     ['<# npm test output saved below #> Get-Content tap.log', TAP_LOG],
-    ['$h = @{\n  pytest = 1\n}\nGet-Content tap.log', TAP_LOG],
-    ["$m = @'\nit's\ngit status\n'@", GIT_STATUS],
     ['cd app &&\n  git status', GIT_STATUS],
   ]) {
     assert.ok(shellRun('Bash', command, text), `Bash filters ${command}`);
@@ -405,6 +401,10 @@ test('hook: PowerShell comments, hashtables, here-strings and multi-line command
   }
   // Also left alone, whether or not the Bash classifier would filter them.
   for (const command of [
+    '<# pip install ran earlier\n#>\nGet-Content pip.log',
+    '$h = @{\n  pytest = 1\n}\nGet-Content tap.log',
+    "$m = @'\nit's\ngit status\n'@",
+    "$env:CI='1'; python -m pytest -q",
     '# git status\nGet-Content notes.txt',
     'git status |\n  Select-Object -First 5',
     'git show HEAD@{1}',

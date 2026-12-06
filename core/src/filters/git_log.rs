@@ -2,7 +2,7 @@
 
 //! Git log compaction: collapsed headers, ISO dates and capped commit bodies.
 
-use super::{is_ascii_digit, is_ascii_hex_lower};
+use super::{is_ascii_alpha, is_ascii_digit, is_ascii_hex_lower};
 use crate::utf16::{
     eq_ascii, is_js_whitespace, is_js_word, push_ascii, push_usize, starts_with_ascii, trim,
 };
@@ -205,23 +205,42 @@ fn emit_commit_block(
     hdr.push(u16::from(b')'));
     out.push(hdr);
 
+    // Trailers say who signed, wrote or reviewed the commit: the last 12 are
+    // kept past the cap, enough for a patch's fixes, reports, links, reviews,
+    // acks, tests and sign-offs, whilst a squash commit's longer run of
+    // `feat: ...` subjects is still capped.
+    const TRAILER_CAP: usize = 12;
+    let trailers = body_rest
+        .iter()
+        .rev()
+        .take_while(|b| is_trailer(b))
+        .take(TRAILER_CAP)
+        .count();
+    let (prose, trailers) = body_rest.split_at(body_rest.len() - trailers);
     let keep_n = if many {
-        body_rest.len().min(BODY_CAP)
+        prose.len().min(BODY_CAP)
     } else {
-        body_rest.len()
+        prose.len()
     };
-    for b in &body_rest[..keep_n] {
-        let mut indented = vec![u16::from(b' '), u16::from(b' ')];
-        indented.extend_from_slice(b);
-        out.push(indented);
-    }
-    if keep_n < body_rest.len() {
+    let indent = |b: &[u16]| [&[u16::from(b' '), u16::from(b' ')][..], b].concat();
+    out.extend(prose[..keep_n].iter().map(|&b| indent(b)));
+    if keep_n < prose.len() {
         let mut more = Vec::new();
         push_ascii(&mut more, "  [+");
-        push_usize(&mut more, body_rest.len() - keep_n);
+        push_usize(&mut more, prose.len() - keep_n);
         push_ascii(&mut more, " lines]");
         out.push(more);
     }
+    out.extend(trailers.iter().map(|&b| indent(b)));
+}
+
+/// `Token: value`, as git reads a trailer such as `Signed-off-by: A <a@b>`.
+fn is_trailer(l: &[u16]) -> bool {
+    let token = l
+        .iter()
+        .take_while(|&&u| is_ascii_alpha(u) || is_ascii_digit(u) || u == u16::from(b'-'))
+        .count();
+    token > 0 && l[0] != u16::from(b'-') && starts_with_ascii(&l[token..], b": ")
 }
 
 pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
@@ -253,7 +272,12 @@ pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         let (body, mut p) = collect_commit_body(&lines, meta_end);
         emit_commit_block(hash, rest_hdr, &meta, &merge, &body, many, &mut out);
         while p < lines.len() && is_commit_header(&lines[p]).is_none() {
-            if !(many && trim(&lines[p]).is_empty()) {
+            // Only the empty line before the next commit or at the end: a
+            // patch's blank context line is empty under `diff.suppressBlankEmpty`.
+            let last = lines
+                .get(p + 1)
+                .is_none_or(|l| is_commit_header(l).is_some());
+            if !(many && last && lines[p].is_empty()) {
                 out.push(lines[p].clone());
             }
             p += 1;
@@ -264,152 +288,4 @@ pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::compact_git_log;
-    use crate::utf16::{str_from_u16_lossy, u16_from_str};
-
-    fn run(lines: &[&str]) -> Vec<String> {
-        compact_git_log(lines.iter().copied().map(u16_from_str).collect())
-            .iter()
-            .map(Vec::as_slice)
-            .map(str_from_u16_lossy)
-            .collect()
-    }
-
-    #[test]
-    fn log_of_several_authors_caps_long_bodies() {
-        let out = run(&[
-            "commit 0123456789abcdef0123456789abcdef01234567 (HEAD -> main, origin/main)",
-            "Merge: 1a2b3c4 5d6e7f8",
-            "Author: Avery Example <avery@example.com>",
-            "Date:   Tue Nov 17 09:15:02 2026 +1100",
-            "",
-            "    Merge branch 'feature/search'",
-            "",
-            "commit 1111111111111111111111111111111111111111",
-            "Author: Blake Sample <blake@example.org>",
-            "Date:   Mon Nov 2 18:04:59 2026 -0500",
-            "",
-            "    Add search index",
-            "",
-            "    First body line.",
-            "    Second body line.",
-            "    Third body line.",
-            "    Fourth body line.",
-            "    Fifth body line.",
-            "",
-            "commit 2222222222222222222222222222222222222222",
-            "Author: Avery Example <avery@example.com>",
-            "Date:   Sun Oct 25 07:00:00 2026 +0000",
-            "",
-            "    Fix typo",
-        ]);
-        assert_eq!(
-            out,
-            [
-                "0123456789 (HEAD -> main, origin/main) merge 1a2b3c4 5d6e7f8 Merge branch 'feature/search' (2026-11-17 Avery Example)",
-                "1111111111 Add search index (2026-11-02 Blake Sample)",
-                "  First body line.",
-                "  Second body line.",
-                "  Third body line.",
-                "  [+2 lines]",
-                "2222222222 Fix typo (2026-10-25 Avery Example)",
-            ]
-        );
-    }
-
-    #[test]
-    fn log_by_one_author_names_them_once_and_drops_blank_lines() {
-        let out = run(&[
-            "commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "Author: Casey Demo <casey@example.net>",
-            "Date:   Wed Jan 7 08:30:00 2026 +1000",
-            "",
-            "    Bump version",
-            "",
-            " Cargo.toml | 2 +-",
-            " 1 file changed, 1 insertion(+), 1 deletion(-)",
-            "",
-            "commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-            "Author: Casey Demo <casey@example.net>",
-            "Date:   Thu Dec 31 23:59:59 2025 +1000",
-            "",
-            "    Initial commit",
-        ]);
-        assert_eq!(
-            out,
-            [
-                "(all by Casey Demo)",
-                "aaaaaaaaaa Bump version (2026-01-07)",
-                " Cargo.toml | 2 +-",
-                " 1 file changed, 1 insertion(+), 1 deletion(-)",
-                "bbbbbbbbbb Initial commit (2025-12-31)",
-            ]
-        );
-    }
-
-    #[test]
-    fn single_commit_keeps_its_whole_body_and_unparsed_date() {
-        let out = run(&[
-            "commit 89abcdef0123456789abcdef0123456789abcdef (tag: v1.2.0)",
-            "Author: build-robot",
-            "Date:   2026-11-17 09:15:02 +1100",
-            "",
-            "    Release 1.2.0",
-            "",
-            "    - one",
-            "    - two",
-            "    - three",
-            "    - four",
-            "",
-            "diff --git a/VERSION b/VERSION",
-        ]);
-        assert_eq!(
-            out,
-            [
-                "89abcdef01 (tag: v1.2.0) Release 1.2.0 (2026-11-17 09:15:02 +1100 build-robot)",
-                "  - one",
-                "  - two",
-                "  - three",
-                "  - four",
-                "diff --git a/VERSION b/VERSION",
-            ]
-        );
-    }
-
-    #[test]
-    fn log_keeps_odd_authors_dates_and_empty_messages() {
-        let out = run(&[
-            "warning: refname 'main' is ambiguous.",
-            "commit fedcba9876543210fedcba9876543210fedcba98",
-            "Author: Ops Team >ops@example.test>",
-            "Date:   Fri Feb 27 12:00:00 2026 +0930",
-            "",
-            "commit 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
-            "Author: Eden Trial <eden@example.test>",
-            "Date:   Tue Nov 17 noon 2026 +1100",
-            "",
-            "    Tidy imports",
-        ]);
-        assert_eq!(
-            out,
-            [
-                "warning: refname 'main' is ambiguous.",
-                "fedcba9876  (2026-02-27 Ops Team >ops@example.test>)",
-                "0a1b2c3d4e Tidy imports (Tue Nov 17 noon 2026 +1100 Eden Trial)",
-            ]
-        );
-    }
-
-    #[test]
-    fn abbreviated_hashes_are_not_commit_headers() {
-        let input = [
-            "commit 1a2b3c4",
-            "Author: Avery Example <avery@example.com>",
-            "Date:   Tue Nov 17 09:15:02 2026 +1100",
-            "",
-            "    Short hash",
-        ];
-        assert_eq!(run(&input), input);
-    }
-}
+mod tests;

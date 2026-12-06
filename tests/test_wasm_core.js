@@ -51,8 +51,11 @@ test('puritanical-core-wasm handles edge arguments, surrogates, and custom headi
   assert.equal(coreWasm.envAssignEnd('A=1 cmd', undefined), 4);
   assert.deepEqual([...coreWasm.kindsFor('git status')], ['git-status']);
   assert.deepEqual([...coreWasm.kindsFor('cargo test')], ['test', 'progress']);
-  assert.deepEqual([...coreWasm.kindsFor('cargo test && git status')], ['test', 'progress', 'git-status']);
+  assert.equal(coreWasm.kindsFor('cargo test && cargo test --doc'), null);
+  assert.equal(coreWasm.kindsFor('cargo test && git status'), null);
   assert.equal(coreWasm.kindsFor('echo ok'), null);
+  assert.equal(coreWasm.kindsFor('git status && cat m.py'), null);
+  assert.deepEqual([...coreWasm.kindsFor('cd app && git status')], ['git-status']);
   assert.equal(coreWasm.wrappable('cargo test'), true);
   assert.equal(coreWasm.filterCommand('cat a', 'hi', null), null);
   assert.equal(

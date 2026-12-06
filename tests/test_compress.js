@@ -168,6 +168,63 @@ test('transform still elides oversized outputs after scrubbing', () => {
   assert.ok(out.includes('[puritanical: elided'));
 });
 
+// ── whole pipeline: command filter, then scrub ──────────────────────────────
+const viaHook = (command, text) => transform(text, THRESHOLDS, undefined, undefined, command);
+
+// A `git diff` whose hunk has 2 blank context lines in a row, in the form git
+// prints them (one space, or nothing under diff.suppressBlankEmpty).
+function blankContextPatch(blank) {
+  const adds = Array.from({ length: 45 }, (_, i) => `+v${String(i).padStart(2, '0')} = ${'y'.repeat(30)}`);
+  adds.push('+' + 'z'.repeat(46));
+  const hunk = ['@@ -1,4 +1,50 @@', ' def a():', blank, blank, '-old', '+new', ...adds];
+  const head = ['diff --git a/m.py b/m.py', 'index 1111111..2222222 100644', '--- a/m.py', '+++ b/m.py'];
+  return { text: [...head, ...hunk].join('\n') + '\n', out: ['m.py', ...hunk].join('\n') };
+}
+
+test('a patch over the scrub threshold keeps its blank context lines', () => {
+  for (const [blank, size] of [[' ', 1876], ['', 1874]]) {
+    const { text, out } = blankContextPatch(blank);
+    assert.equal(text.length, size);
+    assert.equal(viaHook('git diff', text), out);
+  }
+});
+
+test('a quote in a comment does not hide the next command from the filter', () => {
+  const text = 'On branch main\nChanges not staged for commit:\n\tmodified:   x.js\nimport os\n\n\ndef f():\n\n\n    return 1\n';
+  assert.equal(viaHook("git status # don't\ncat m.py # it's here", text), null);
+});
+
+test('git show leaves a file, a tree or a possible blob unfiltered', () => {
+  const file = `commit ${'a'.repeat(40)}\nAuthor: x\n\ndiff --git a/x b/x\nindex 1111111..2222222 100644\n--- a/x\n+++ b/x\nplain line\n`;
+  for (const command of ['git show 0123abc', 'git show HEAD^{tree}', 'git show $spec']) {
+    assert.equal(viaHook(command, file), null, command);
+  }
+});
+
+test('a test run that crashes keeps the crash output', () => {
+  // `go test -v ./...` (go1.27.4) where `TestBoot` calls `log.Fatal`.
+  const go = '=== RUN   TestOK\n--- PASS: TestOK (0.00s)\n=== RUN   TestBoot\n    app_test.go:11: starting\n'
+    + '2026/12/06 21:53:43 open config.toml: no such file or directory\nFAIL\texample.com/m/app\t0.027s\n'
+    + '=== RUN   TestOK\n    lib_test.go:5: fine\n--- PASS: TestOK (0.00s)\nPASS\nok  \texample.com/m/lib\t0.021s\nFAIL\n';
+  const tap = 'TAP version 13\nok 1 - parses config\n  ---\n  duration_ms: 1.2\nnode:internal/process: uncaught Error: boom\n';
+  for (const [command, text, kept] of [
+    ['go test -v ./...', go, ['    app_test.go:11: starting', '2026/12/06 21:53:43 open config.toml: no such file or directory', 'FAIL\texample.com/m/app\t0.027s']],
+    ['npm test', tap, ['node:internal/process: uncaught Error: boom']],
+  ]) {
+    const lines = (viaHook(command, text) ?? text).split('\n');
+    for (const line of kept) assert.ok(lines.includes(line), `${command}: ${line}`);
+  }
+});
+
+test('a chain of commands that each print is left unfiltered', () => {
+  const commit = `commit ${'1'.repeat(40)}\nAuthor: Ada <ada@example.com>\nDate:   Sat Dec 6 10:00:00 2026 +1100\n\n    Fix the parser\n\n`
+    + ['one', 'two', 'three', 'four', 'five'].map(w => `    Body line ${w}.`).join('\n') + '\n';
+  const go = '=== RUN   TestBoot\n2026/12/06 10:00:00 open config.toml: no such file or directory\nFAIL\texample.com/app\t0.012s\n';
+  const cargo = 'running 1 test\ntest tests::b ... FAILED\n\nfailures:\n\n---- tests::b stdout ----\nboom\n\ntest result: FAILED. 0 passed; 1 failed; 0 ignored\n';
+  assert.equal(viaHook('git log -1 && git show HEAD', commit + commit), null);
+  assert.equal(viaHook('go test -v ./... ; cargo test', go + cargo), null);
+});
+
 // ── dedup ────────────────────────────────────────────────────────────────────
 
 test('identical consecutive tool output becomes a marker (isolated config dir)', () => {

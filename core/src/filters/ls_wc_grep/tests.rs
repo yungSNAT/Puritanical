@@ -89,22 +89,50 @@ fn ls_by_the_current_user_drops_the_owner_line_and_keeps_errors() {
     );
 }
 
+/// Each bad row next to a row that differs only in the field it names, so
+/// the bad one fails at that field's check and no earlier one.
+fn assert_rejected_at(pairs: &[(&str, &str)]) {
+    for &(bad, good) in pairs {
+        assert!(
+            parse_ls_row(&u16_from_str(good)).is_some(),
+            "line: {good:?}"
+        );
+        assert!(parse_ls_row(&u16_from_str(bad)).is_none(), "line: {bad:?}");
+    }
+}
+
 #[test]
 fn ls_rows_with_a_malformed_field_are_not_parsed() {
-    for line in [
-        "-rw-r--r--1 alice staff 10 Mar  3 09:15 a",
-        "drwxr-xr-x  x alice staff 64 Mar  3 09:15 dir",
-        "-rw-r--r--  1 alice staff big Mar  3 09:15 a",
-        "-rw-r--r--  1 alice staff 8,x Mar  3 09:15 a",
-        "-rw-r--r--  1 alice staff 10 yesterday a",
-        "-rw-r--r--  1 alice staff 10 Mar xx 09:15 a",
-        "-rw-r--r--  1 alice staff 10 Mar  3 123 a",
-    ] {
-        assert!(
-            parse_ls_row(&u16_from_str(line)).is_none(),
-            "line: {line:?}"
-        );
-    }
+    assert_rejected_at(&[
+        (
+            "-rw-r--r--1 alice staff 10 Mar  3 09:15 a",
+            "-rw-r--r-- 1 alice staff 10 Mar  3 09:15 a",
+        ),
+        (
+            "drwxr-xr-x  x alice staff 64 Mar  3 09:15 dir",
+            "drwxr-xr-x  2 alice staff 64 Mar  3 09:15 dir",
+        ),
+        (
+            "-rw-r--r--  1 alice staff big Mar  3 09:15 a",
+            "-rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ),
+        (
+            "-rw-r--r--  1 alice staff 8,x Mar  3 09:15 a",
+            "-rw-r--r--  1 alice staff 8,1 Mar  3 09:15 a",
+        ),
+        (
+            "-rw-r--r--  1 alice staff 10 yesterday a",
+            "-rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ),
+        (
+            "-rw-r--r--  1 alice staff 10 Mar xx 09:15 a",
+            "-rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ),
+        (
+            "-rw-r--r--  1 alice staff 10 Mar  3 123 a",
+            "-rw-r--r--  1 alice staff 10 Mar  3 2025 a",
+        ),
+    ]);
 }
 
 #[test]
@@ -142,15 +170,16 @@ fn r_ls_without_entries_has_no_owner_line() {
 
 #[test]
 fn r_ls_rows_need_a_known_type_letter() {
-    for line in [
-        "?rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
-        "Mrw-r--r--  1 alice staff 10 Mar  3 09:15 a",
-    ] {
-        assert!(
-            parse_ls_row(&u16_from_str(line)).is_none(),
-            "line: {line:?}"
-        );
-    }
+    assert_rejected_at(&[
+        (
+            "?rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+            "-rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ),
+        (
+            "Mrw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+            "srw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ),
+    ]);
 }
 
 #[test]

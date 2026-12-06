@@ -19,8 +19,8 @@ pub use classify::{
 pub use shell::env_assign_end;
 
 use crate::compress::strip_ansi;
-use crate::utf16::{join_u16, split_lf, trim};
-use classify::{Classified, classify, cmd_has_flag};
+use crate::utf16::{join_u16, split_lf};
+use classify::classified_command;
 use git_branch::compact_branches;
 use git_diff::{compact_diff, compact_stat};
 use git_log::compact_git_log;
@@ -30,7 +30,6 @@ use ls_wc_grep::{
     collapse_blank_and_trim_newlines, compact_ls, compact_wc, group_grep, trim_newlines,
 };
 use progress::should_drop_line;
-use shell::{split_segments, strip_quotes};
 use tests_filter::{compact_cargo, drop_tap_passes, go_verbose};
 
 pub(crate) fn is_ascii_digit(u: u16) -> bool {
@@ -105,28 +104,24 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
     if text.is_empty() {
         return None;
     }
-    let kinds = kinds_for(command);
-    if kinds == 0 {
-        return None;
-    }
-    let stripped = strip_quotes(command);
-    let segs: Vec<Classified> = split_segments(&stripped)
-        .into_iter()
-        .filter_map(|s| {
-            let t = trim(s);
-            (!t.is_empty()).then(|| classify(t)).flatten()
-        })
-        .collect();
+    let c = classified_command(command)?;
+    let kinds = c.kinds;
     let lines = normalise_cr_lines(&strip_ansi(text));
     let filtered = apply_filters(
         kinds,
         lines,
-        cmd_has_flag(&segs, b"r") || cmd_has_flag(&segs, b"--remotes"),
-        cmd_has_flag(&segs, b"t"),
+        c.has_flag(b"r") || c.has_flag(b"--remotes"),
+        c.has_flag(b"t"),
         me,
     );
     let refs: Vec<&[u16]> = filtered.iter().map(Vec::as_slice).collect();
-    let out = collapse_blank_and_trim_newlines(&join_u16(&refs, 0x000A));
+    let joined = join_u16(&refs, 0x000A);
+    // Under `diff.suppressBlankEmpty` a patch's blank context lines are empty.
+    let out = if kinds & KIND_GIT_DIFF == 0 {
+        collapse_blank_and_trim_newlines(&joined)
+    } else {
+        trim_newlines(&joined).to_vec()
+    };
     (out.len() < trim_newlines(text).len()).then_some(out)
 }
 
@@ -142,8 +137,8 @@ mod tests {
         assert_eq!(env_assign_end(&u16_from_str("FOO=1 BAR=\"a\" cmd"), 0), 14);
         assert_eq!(kinds_for(&u16_from_str("git status")), KIND_GIT_STATUS);
         assert_eq!(
-            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cargo test && git status")).unwrap()),
-            "test,progress,git-status"
+            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cd app && cargo test")).unwrap()),
+            "test,progress"
         );
         assert!(wrappable(&u16_from_str("cargo test")));
         assert!(!wrappable(&u16_from_str("git push")));
@@ -190,6 +185,7 @@ mod tests {
     fn r_empty_output_and_unknown_commands_are_not_filtered() {
         assert_eq!(r_filter("git status", ""), None);
         assert_eq!(r_filter("echo done", "done\n"), None);
+        assert_eq!(r_filter("cd app\n\n\n", "done\n\n\n"), None);
     }
 
     #[test]
@@ -252,6 +248,72 @@ mod tests {
             &b[..10]
         );
         assert_eq!(r_filter("git log", &text), Some(expected));
+    }
+
+    #[test]
+    fn r_another_command_in_the_call_leaves_the_output_unfiltered() {
+        let status = "On branch main\nChanges not staged for commit:\n\tmodified:   x.js\n";
+        let file = "import os\n\n\ndef f():\n    return 1\n";
+        assert_eq!(
+            r_filter("git status && cat m.py", &format!("{status}{file}")),
+            None
+        );
+        assert_eq!(
+            r_filter("cd app && git status", status).as_deref(),
+            Some("* main\n M x.js")
+        );
+    }
+
+    fn log_commit(c: &str, subject: &str, rest: &str) -> String {
+        format!(
+            "commit {}\nAuthor: Ada <ada@example.com>\n\
+             Date:   Tue Nov 17 09:15:02 2026 +1100\n\n    {subject}\n\n{rest}",
+            c.repeat(40)
+        )
+    }
+
+    #[test]
+    fn r_commands_with_other_filters_leave_the_output_unfiltered() {
+        let log = log_commit("a", "Subject a", "") + &log_commit("b", "Subject b", "");
+        let file = "import os\n\n\ndef f():\n    return 1\n";
+        assert_eq!(
+            r_filter("git log -2 && git show HEAD:m.py", &format!("{log}{file}")),
+            None
+        );
+        let status = "On branch main\nChanges not staged for commit:\n\tmodified:   x.js\n";
+        let diff = "diff --git a/notes.txt b/notes.txt\n--- a/notes.txt\n+++ b/notes.txt\n\
+                    @@ -1,2 +1,2 @@\n   (use \"git add <file>...\" to update)\n-old\n+new\n";
+        assert_eq!(
+            r_filter("git status && git diff", &format!("{status}{diff}")),
+            None
+        );
+    }
+
+    #[test]
+    fn r_patches_keep_their_blank_context_lines() {
+        // One space, or an empty line under `diff.suppressBlankEmpty`.
+        for blank in [" ", ""] {
+            let hunk = format!("@@ -1,4 +1,4 @@\n a\n{blank}\n{blank}\n-old\n+new");
+            let patch = format!(
+                "diff --git a/x.js b/x.js\nindex 1111111..2222222 100644\n\
+                 --- a/x.js\n+++ b/x.js\n{hunk}\n"
+            );
+            let text =
+                log_commit("a", "Subject a", &patch) + "\n" + &log_commit("b", "Subject b", &patch);
+            assert_eq!(
+                r_filter("git log -p -2", &text),
+                Some(format!(
+                    "(all by Ada)\naaaaaaaaaa Subject a (2026-11-17)\nx.js\n{hunk}\n\
+                     bbbbbbbbbb Subject b (2026-11-17)\nx.js\n{hunk}"
+                )),
+                "blank: {blank:?}"
+            );
+            assert_eq!(
+                r_filter("git diff", &patch),
+                Some(format!("x.js\n{hunk}")),
+                "blank: {blank:?}"
+            );
+        }
     }
 
     #[test]

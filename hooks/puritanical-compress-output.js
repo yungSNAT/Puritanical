@@ -35,7 +35,8 @@
 //                           lossless), and collapse ≥6 consecutive passing-test
 //                           or progress lines to first 2 + count + last 1. The
 //                           last drops only which tests passed; failures and
-//                           error-like lines always break a run.
+//                           error-like lines always break a run. Output with a
+//                           patch hunk header loses only its ANSI escapes.
 //   elide  (output > threshold) — head + tail + error salvage, as above.
 // Plus dedup: a tool output byte-identical to that tool's immediately previous
 // output is replaced by a short marker — the content is already in context.
