@@ -7,6 +7,14 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+### Added
+
+- 2 paired agentic fixtures with the same task text: `shipping-report-live`, where a reported boundary defect is real, and `shipping-report-stale`, where the checkout is already correct and any final diff fails. They are new and unscored. `benchmarks/agentic/PURITANICAL-HEAD-TO-HEAD.md` sets out a rules-only comparison against the upstream project; it publishes a method and no results.
+
+### Changed
+
+- A reported defect now needs evidence before an edit: check the promised behaviour for the reported case and one neighbour, change nothing when both already hold, say what stays unverified when a check cannot run, and otherwise fix the earliest shared point that breaks the contract. The rule is in `SKILL.md`, `AGENTS.md`, `GEMINI.md` and the 6 generated rule files.
+
 ### Fixed
 
 - Claude Code's PowerShell tool output is now compressed as Bash output is. On Windows, Claude Code runs shell commands through its PowerShell tool, which the `PostToolUse` matcher and the hook's allowlist did not name, so `git status`, test runs and other output went through whole. A PowerShell command takes the Bash command filters only when it is a single line of plain ASCII text with none of the forms PowerShell reads differently: comments, backticks, `@`, parentheses, braces, commas, `<`, `\"`, `--%`, a lone `&` or `|`, a `NAME=value` or runner prefix, or `ls` (an alias of `Get-ChildItem`). Any other command keeps its output unfiltered, though large output is still elided. Copilot CLI's `powershell` tool takes the same rule. Standalone hooks wired before this change keep the old matcher until removed with `--uninstall` and installed again.

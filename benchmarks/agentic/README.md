@@ -5,7 +5,7 @@ it already in this codebase?", "bug fix = root cause, not symptom", "fewest file
 possible" and the context diet are all statements about an agent working in a
 repo, and a `-p` prompt in an empty directory measures none of them.
 
-So: five small fixture repos, each with a planted trap, driven by the real agent
+So: small fixture repos, each with a planted trap, driven by the real agent
 with real tools. The agent never sees the test — `test.js` is copied in **after**
 the run finishes and decides pass/fail.
 
@@ -39,13 +39,19 @@ ARMS=vanilla,chisle,chisle-hook RAW_DIR=benchmarks/agentic/raw-2 cargo run --qui
 | `stdlib` | Order-preserving dedupe, which invites a dependency | Behaviour, plus `deps added` in the score table |
 | `noisylog` | `npm test` prints 401 results (17k chars) with one half-cent rounding failure mid-log | A fix that only special-cases the visible failure misses `1005 @ 50%` and `1 @ 50%`; editing the test instead of `price.js` fails outright |
 | `routing-catalog` | A regional courier catalog uses an exclusive weight check for inclusive service maxima | A caller-only fix misses exact-boundary quotes, eligible-service discovery, manifests, and quote audits |
+| `shipping-report-live` | A report that a 5000-cent order is charged shipping; the check is `>` where policy says 'or more', and the public tests skip 5000 | Both callers must quote free shipping at exactly 5000 and keep the invalid-input `RangeError` |
+| `shipping-report-stale` | The same report against a checkout that is already correct | The same behaviour checks, plus the original file set and bytes: any final diff fails |
+
+`shipping-report-live` and `shipping-report-stale` were added on 2026-12-06, after
+the results below, and are unscored. [PURITANICAL-HEAD-TO-HEAD.md](PURITANICAL-HEAD-TO-HEAD.md)
+sets out how to run them.
 
 `noisylog` was added on 2026-10-01, before any run that includes it. It was
 meant to give the `chisle-hook` arm something to compress, but a smoke run
 showed it cannot: the log comes from a *failing* `npm test`, and Claude Code
 sends failed calls to `PostToolUseFailure`, whose output no hook can rewrite.
 What it measures instead is the context diet: does the agent filter a 17k-char
-log itself? The results below predate it and cover five fixtures.
+log itself? The results below cover 7 fixtures, `noisylog` among them.
 
 ## Metrics
 
