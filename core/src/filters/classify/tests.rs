@@ -136,26 +136,47 @@ fn r_a_chain_is_filtered_only_when_each_command_that_prints_is_recognised() {
         // An escaped quote outside quotes pairs with no quote.
         ("git log --grep=\\' ; cat m.py ; git log --grep=\\'", 0),
         ("git status \\\"; cat m.py; \\\"", 0),
+        // A quote in a comment opens no quoted run.
+        ("git status # don't\ncat m.py # it's here", 0),
+        ("git status # \"draft\ncat m.py", 0),
     ]);
 }
 
 #[test]
-fn r_a_chain_is_filtered_only_when_each_command_has_the_same_filters() {
-    let log = KIND_GIT_LOG | KIND_GIT_DIFF;
+fn r_a_chain_is_filtered_only_when_one_command_prints() {
     assert_kinds(&[
         ("git log -3 && git show HEAD:m.py", 0),
         ("git status && git diff", 0),
         ("npm test && git log -3", 0),
         ("cargo build && cargo test", 0),
         ("cargo test && git status", 0),
-        // One command's kinds run together; so do a chain's equal ones.
-        ("git log -3 && git show HEAD~1", log),
-        ("cargo test && cargo test --doc", KIND_TEST | KIND_PROGRESS),
-        // `git show REV:PATH` prints a file; a quoted argument may be one.
-        ("git show HEAD:m.py", 0),
-        ("git show \"HEAD:my file.py\"", 0),
+        // Filters that read across lines would treat 2 outputs as one.
+        ("git log -1 && git show HEAD", 0),
+        ("go test -v ./... ; cargo test", 0),
+        ("cargo test && cargo test --doc", 0),
+        ("cd app && cargo test", KIND_TEST | KIND_PROGRESS),
+    ]);
+}
+
+#[test]
+fn r_git_show_is_filtered_only_when_it_prints_a_commit() {
+    let log = KIND_GIT_LOG | KIND_GIT_DIFF;
+    assert_kinds(&[
+        ("git show", log),
+        ("git show HEAD~1", log),
+        ("git show --stat main^2 v1.2..v1.3 @{1}", log),
+        ("git show 0123abc~1", log),
         ("git -C \"my repo\" show HEAD~1", log),
         ("git show --date=format:%F HEAD~1", log),
+        // A file, a tree, a hash that may name a blob, or an unknown word.
+        ("git show HEAD:m.py", 0),
+        ("git show \"HEAD:my file.py\"", 0),
+        ("git show HEAD^{tree}", 0),
+        ("git show 0123abc", 0),
+        ("git show DEADBEEF", 0),
+        ("git show $spec", 0),
+        ("git show `cat ref`", 0),
+        ("git show 'HEAD'", 0),
     ]);
 }
 
@@ -189,8 +210,9 @@ fn r_kind_names_list_each_kind_once_in_first_seen_order() {
     assert_eq!(csv("echo hello"), None);
     assert_eq!(csv("git status && cat m.py"), None);
     assert_eq!(csv("cd services/api && cargo build && cargo test"), None);
+    assert_eq!(csv("cd services/api && cargo test && cargo test --doc"), None);
     assert_eq!(
-        csv("cd services/api && cargo test && cargo test --doc").as_deref(),
+        csv("cd services/api && cargo test").as_deref(),
         Some("test,progress")
     );
     assert_eq!(csv("git show HEAD").as_deref(), Some("git-log,git-diff"));

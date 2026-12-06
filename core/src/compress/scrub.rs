@@ -246,6 +246,17 @@ mod rab_tests {
     }
 
     #[test]
+    fn r_a_patch_loses_only_its_ansi_escapes() {
+        let hunk = " def a():\n \n \n\n\n-old\n+new\n+}\n+}\n+}\n+}\n   Compiling a\n   Compiling b\n   Compiling c\n   Compiling d\n   Compiling e\n   Compiling f\n";
+        for header in ["@@ -1,14 +1,17 @@", "@@@ -1,3 -1,3 +1,3 @@@"] {
+            let patch = format!("m.py\n{header}\n{hunk}");
+            let coloured = format!("m.py\n\u{1b}[36m{header}\u{1b}[m\n{hunk}");
+            assert_eq!(scrubbed(&coloured), patch);
+        }
+        assert_eq!(scrubbed("x @@ -1 +1 @@ \n\n\n\ny"), "x @@ -1 +1 @@\n\ny");
+    }
+
+    #[test]
     fn rab_4_identical_lines_become_one_and_a_count() {
         let log =
             "Waiting for widget-db to accept connections...\n".repeat(4) + "widget-db is ready";

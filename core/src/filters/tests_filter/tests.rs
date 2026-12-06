@@ -152,6 +152,52 @@ fn go_verbose_keeps_only_failed_and_skipped_tests() {
 }
 
 #[test]
+fn r_go_verbose_keeps_a_test_that_never_finished() {
+    // `go test -v ./...` (go1.27.4) where `TestBoot` calls `log.Fatal`, and
+    // another package has a `TestOK` too.
+    let input = [
+        "=== RUN   TestOK",
+        "--- PASS: TestOK (0.00s)",
+        "=== RUN   TestBoot",
+        "    app_test.go:11: starting",
+        "2026/12/06 21:53:43 open config.toml: no such file or directory",
+        "FAIL\texample.com/m/app\t0.027s",
+        "=== RUN   TestOK",
+        "    lib_test.go:5: fine",
+        "--- PASS: TestOK (0.00s)",
+        "PASS",
+        "ok  \texample.com/m/lib\t0.021s",
+        "FAIL",
+    ];
+    let mut expected = input.to_vec();
+    expected.drain(6..8);
+    expected.remove(0);
+    assert_eq!(text(&go_verbose(lines(&input))), expected);
+    // A test of the same name that crashed in one package and passed in
+    // another keeps both runs.
+    let same_name = [
+        "=== RUN   TestOK",
+        "2026/12/06 21:53:43 open config.toml: no such file or directory",
+        "FAIL\texample.com/m/app\t0.027s",
+        "=== RUN   TestOK",
+        "--- PASS: TestOK (0.00s)",
+        "ok  \texample.com/m/lib\t0.021s",
+    ];
+    assert_eq!(text(&go_verbose(lines(&same_name))), same_name);
+}
+
+#[test]
+fn r_a_tap_block_that_never_closes_is_kept() {
+    let input = [
+        "ok 1 - parses config",
+        "  ---",
+        "  duration_ms: 1.2",
+        "Error: boom",
+    ];
+    assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..]);
+}
+
+#[test]
 fn go_verbose_leaves_non_verbose_output_alone() {
     let input = ["ok  \texample.com/widget\t0.012s", "=== RUN"];
     assert_eq!(text(&go_verbose(lines(&input))), input);

@@ -138,7 +138,7 @@ mod tests {
         assert_eq!(kinds_for(&u16_from_str("git status")), KIND_GIT_STATUS);
         assert_eq!(
             str_from_u16_lossy(
-                &kinds_for_csv(&u16_from_str("cargo test && cargo test --doc")).unwrap()
+                &kinds_for_csv(&u16_from_str("cd app && cargo test")).unwrap()
             ),
             "test,progress"
         );
