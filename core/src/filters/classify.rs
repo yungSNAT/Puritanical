@@ -276,6 +276,16 @@ fn compute_git_kinds(c: &mut Classified) {
     {
         push_kind(c, KIND_GIT_STATUS, "git-status");
     }
+    // `git show REV:PATH` prints a file, which no filter was written for; a
+    // quoted argument can hide the colon, so it counts as one.
+    if c.sub_in(&[b"show"])
+        && split_ws(&c.text)
+            .iter()
+            .skip_while(|w| !eq_ascii(w, b"show"))
+            .any(|w| w[0] != u16::from(b'-') && w.iter().any(|&u| matches!(u, 0x0022 | 0x003A)))
+    {
+        return;
+    }
     if c.sub_in(&[b"push", b"pull", b"fetch", b"clone"]) {
         push_kind(c, KIND_PROGRESS, "progress");
     }
@@ -311,8 +321,12 @@ fn compute_kinds(c: &mut Classified) {
 }
 
 /// A segment that prints nothing when it succeeds: `true`, `:`, `cd` other
-/// than `cd -`, `export NAME`, or assignments alone.
+/// than `cd -`, `export NAME`, or assignments alone. A pipe means another
+/// command prints.
 fn is_silent(seg: &[u16]) -> bool {
+    if seg.contains(&u16::from(b'|')) {
+        return false;
+    }
     let words = split_ws(seg);
     match words.as_slice() {
         [w] if eq_ascii(w, b"true") || eq_ascii(w, b":") => true,
@@ -332,58 +346,67 @@ fn is_silent(seg: &[u16]) -> bool {
 }
 
 /// Blanks each backslash-newline, which continues a line, so it does not
-/// split a segment. An even run of backslashes escapes itself instead.
+/// split a segment. An even run of backslashes escapes itself instead, and a
+/// line with a `#`, which may open a comment, is never continued.
 fn join_continued_lines(s: &mut [u16]) {
     let mut from = 0;
     while let Some(p) = s[from..].iter().position(|&u| u == 0x000A) {
         let lf = from + p;
         let end = lf - usize::from(lf > 0 && s[lf - 1] == 0x000D);
         let slashes = s[..end].iter().rev().take_while(|&&u| u == 0x005C).count();
-        if !slashes.is_multiple_of(2) {
+        if !slashes.is_multiple_of(2) && !s[from..end].contains(&u16::from(b'#')) {
             s[end - 1..=lf].fill(u16::from(b' '));
         }
         from = lf + 1;
     }
 }
 
-/// The classified segments of `command`, or `None` when a segment that
-/// prints is not recognised: the filters run over the whole call's output
-/// and would rewrite that segment's lines too. A command substitution can
-/// print from any segment, so with one no segment counts as silent.
+/// The classified segments of `command`, or `None` unless every segment that
+/// prints has the same filters: they run over the whole call's output and
+/// would rewrite another command's lines too. A command substitution can
+/// print from any segment, and a quoted `-` can be `cd -`, so with either no
+/// segment counts as silent. A backslash before a quote outside quotes
+/// escapes it, so the quotes `strip_quotes` paired may hide a command.
 pub(crate) fn classified_segments(command: &[u16]) -> Option<Vec<Classified>> {
-    let substitutes =
-        command.contains(&0x0060) || command.windows(2).any(|w| w == [0x0024, 0x0028]);
+    let silent_ok = !(command.contains(&0x0060)
+        || command.windows(2).any(|w| w == [0x0024, 0x0028])
+        || command
+            .windows(3)
+            .any(|w| matches!(w, [0x0022, 0x002D, 0x0022] | [0x0027, 0x002D, 0x0027])));
     let mut stripped = strip_quotes(command);
+    if stripped
+        .windows(2)
+        .any(|w| w[0] == 0x005C && matches!(w[1], 0x0022 | 0x0027))
+    {
+        return None;
+    }
     join_continued_lines(&mut stripped);
-    let mut segs = Vec::new();
+    let mut segs: Vec<Classified> = Vec::new();
     for seg in split_segments(&stripped) {
         let t = trim(seg);
-        if t.is_empty() || (!substitutes && is_silent(t)) {
+        if t.is_empty() || (silent_ok && is_silent(t)) {
             continue;
         }
-        segs.push(classify(t)?);
+        let c = classify(t)?;
+        if segs.first().is_some_and(|s| s.kinds != c.kinds) {
+            return None;
+        }
+        segs.push(c);
     }
     Some(segs)
 }
 
 #[must_use]
 pub fn kinds_for(command: &[u16]) -> u16 {
-    classified_segments(command).map_or(0, |segs| segs.iter().fold(0, |k, c| k | c.kinds))
+    classified_segments(command)
+        .and_then(|segs| segs.first().map(|c| c.kinds))
+        .unwrap_or(0)
 }
 
 #[must_use]
 pub fn kinds_for_csv(command: &[u16]) -> Option<Vec<u16>> {
-    let mut names: Vec<&'static str> = Vec::new();
-    for c in classified_segments(command)? {
-        for name in c.ordered_kinds {
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    }
-    if names.is_empty() {
-        return None;
-    }
+    let segs = classified_segments(command)?;
+    let names = &segs.first()?.ordered_kinds;
     let mut out = Vec::new();
     for (i, name) in names.iter().enumerate() {
         if i > 0 {

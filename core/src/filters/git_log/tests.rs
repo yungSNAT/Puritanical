@@ -101,9 +101,16 @@ const ADA: [&str; 2] = [
 ];
 
 fn commit(c: &str, body: Vec<String>) -> Vec<String> {
-    let mut lines = vec![format!("commit {}", c.repeat(40)), ADA[0].into(), ADA[1].into()];
+    let mut lines = vec![
+        format!("commit {}", c.repeat(40)),
+        ADA[0].into(),
+        ADA[1].into(),
+    ];
     lines.push(String::new());
-    lines.extend(body.into_iter().map(|l| if l.is_empty() { l } else { format!("    {l}") }));
+    lines.extend(
+        body.into_iter()
+            .map(|l| if l.is_empty() { l } else { format!("    {l}") }),
+    );
     lines
 }
 
@@ -115,7 +122,9 @@ fn acks(from: usize, to: usize) -> Vec<String> {
 
 /// A squash commit with 3 body lines and `n` trailers, then another commit.
 fn log_with_trailers(n: usize) -> Vec<String> {
-    let mut body: Vec<String> = ["Squash", "", "One", "Two", "Three", ""].map(String::from).into();
+    let mut body: Vec<String> = ["Squash", "", "One", "Two", "Three", ""]
+        .map(String::from)
+        .into();
     body.extend(acks(1, n));
     let mut input = commit("a", body);
     input.push(String::new());
@@ -123,7 +132,13 @@ fn log_with_trailers(n: usize) -> Vec<String> {
     run(&input.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-const SQUASH: [&str; 5] = ["(all by Ada)", "aaaaaaaaaa Squash (2026-11-17)", "  One", "  Two", "  Three"];
+const SQUASH: [&str; 5] = [
+    "(all by Ada)",
+    "aaaaaaaaaa Squash (2026-11-17)",
+    "  One",
+    "  Two",
+    "  Three",
+];
 
 #[test]
 fn a_run_of_twelve_trailers_is_kept_past_the_cap() {
@@ -200,7 +215,10 @@ fn several_commits_keep_blank_patch_context_lines() {
         expected.extend(hunk);
         expected.push("bbbbbbbbbb Subject b (2026-11-17)");
         expected.extend(hunk);
-        assert_eq!(run(&input.iter().map(String::as_str).collect::<Vec<_>>()), expected);
+        assert_eq!(
+            run(&input.iter().map(String::as_str).collect::<Vec<_>>()),
+            expected
+        );
     }
 }
 

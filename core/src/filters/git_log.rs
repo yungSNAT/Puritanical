@@ -205,8 +205,17 @@ fn emit_commit_block(
     hdr.push(u16::from(b')'));
     out.push(hdr);
 
-    // Trailers say who signed, wrote or reviewed the commit: kept past the cap.
-    let trailers = body_rest.iter().rev().take_while(|b| is_trailer(b)).count();
+    // Trailers say who signed, wrote or reviewed the commit: the last 12 are
+    // kept past the cap, enough for a patch's fixes, reports, links, reviews,
+    // acks, tests and sign-offs, whilst a squash commit's longer run of
+    // `feat: ...` subjects is still capped.
+    const TRAILER_CAP: usize = 12;
+    let trailers = body_rest
+        .iter()
+        .rev()
+        .take_while(|b| is_trailer(b))
+        .take(TRAILER_CAP)
+        .count();
     let (prose, trailers) = body_rest.split_at(body_rest.len() - trailers);
     let keep_n = if many {
         prose.len().min(BODY_CAP)
@@ -263,8 +272,12 @@ pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         let (body, mut p) = collect_commit_body(&lines, meta_end);
         emit_commit_block(hash, rest_hdr, &meta, &merge, &body, many, &mut out);
         while p < lines.len() && is_commit_header(&lines[p]).is_none() {
-            // Only empty lines: a patch's blank context line is one space.
-            if !(many && lines[p].is_empty()) {
+            // Only the empty line before the next commit or at the end: a
+            // patch's blank context line is empty under `diff.suppressBlankEmpty`.
+            let last = lines
+                .get(p + 1)
+                .is_none_or(|l| is_commit_header(l).is_some());
+            if !(many && last && lines[p].is_empty()) {
                 out.push(lines[p].clone());
             }
             p += 1;

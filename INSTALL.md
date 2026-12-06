@@ -300,12 +300,14 @@ also reformat: long `git status` becomes the short `XY path` form, default `git 
 `git branch -a` folds remotes onto one line, and `ls -l`, `wc` and `grep -rn` lose
 padding and repeated paths. Failures, errors and summaries are never dropped. With more
 than one commit, `git log` keeps 3 body lines per commit and counts the rest, but keeps
-trailers such as `Signed-off-by:` (`git show <hash>` has it all; `--stat` file lists are never cut); `ls -l` drops dates unless sorted by
+its last 12 trailers such as `Signed-off-by:` (`git show <hash>` has it all; `--stat` file lists are never cut); `ls -l` drops dates unless sorted by
 time (`-t`). A command piped into anything but `head`/`tail` is left alone, so
-`git status | cat` shows raw output; commands already run through `rtk` are skipped.
+`git status | cat` shows raw output; commands already run through `rtk` are skipped,
+and so is `git show REV:PATH`, which prints a file.
 A call that runs several commands (`&&`, `||`, `;`, `&` or a newline) is filtered only
-when every command in it that prints has a filter, so `git status && cat m.py` is left
-whole; `cd`, `export NAME`, assignments, `true` and `:` do not count.
+when every command in it that prints has the same filters, so `git status && cat m.py`
+and `git status && git diff` are left whole; `cd`, `export NAME`, assignments, `true`
+and `:` do not count.
 
 Claude Code passes a failed command's output to `PostToolUseFailure`, which cannot
 rewrite it, so a `PreToolUse` hook (`hooks/puritanical-run.js`) runs test, build and install

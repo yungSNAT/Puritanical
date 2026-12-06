@@ -162,7 +162,10 @@ fn r_a_chain_is_filtered_only_when_each_command_has_the_same_filters() {
 #[test]
 fn r_silent_commands_quotes_and_continued_lines_keep_a_call_filtered() {
     assert_kinds(&[
-        ("git log --grep \"a; cat b\" -3", KIND_GIT_LOG | KIND_GIT_DIFF),
+        (
+            "git log --grep \"a; cat b\" -3",
+            KIND_GIT_LOG | KIND_GIT_DIFF,
+        ),
         ("cd app && git status", KIND_GIT_STATUS),
         ("cd \"my app\"; git status;", KIND_GIT_STATUS),
         ("cd && git status", KIND_GIT_STATUS),

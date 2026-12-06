@@ -105,10 +105,7 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
         return None;
     }
     let segs = classified_segments(command)?;
-    let kinds = segs.iter().fold(0, |k, c| k | c.kinds);
-    if kinds == 0 {
-        return None;
-    }
+    let kinds = segs.first()?.kinds;
     let lines = normalise_cr_lines(&strip_ansi(text));
     let filtered = apply_filters(
         kinds,
@@ -118,7 +115,13 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
         me,
     );
     let refs: Vec<&[u16]> = filtered.iter().map(Vec::as_slice).collect();
-    let out = collapse_blank_and_trim_newlines(&join_u16(&refs, 0x000A));
+    let joined = join_u16(&refs, 0x000A);
+    // Under `diff.suppressBlankEmpty` a patch's blank context lines are empty.
+    let out = if kinds & KIND_GIT_DIFF == 0 {
+        collapse_blank_and_trim_newlines(&joined)
+    } else {
+        trim_newlines(&joined).to_vec()
+    };
     (out.len() < trim_newlines(text).len()).then_some(out)
 }
 
@@ -134,7 +137,9 @@ mod tests {
         assert_eq!(env_assign_end(&u16_from_str("FOO=1 BAR=\"a\" cmd"), 0), 14);
         assert_eq!(kinds_for(&u16_from_str("git status")), KIND_GIT_STATUS);
         assert_eq!(
-            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cargo test && cargo test --doc")).unwrap()),
+            str_from_u16_lossy(
+                &kinds_for_csv(&u16_from_str("cargo test && cargo test --doc")).unwrap()
+            ),
             "test,progress"
         );
         assert!(wrappable(&u16_from_str("cargo test")));
@@ -295,7 +300,8 @@ mod tests {
                 "diff --git a/x.js b/x.js\nindex 1111111..2222222 100644\n\
                  --- a/x.js\n+++ b/x.js\n{hunk}\n"
             );
-            let text = log_commit("a", "Subject a", &patch) + "\n" + &log_commit("b", "Subject b", &patch);
+            let text =
+                log_commit("a", "Subject a", &patch) + "\n" + &log_commit("b", "Subject b", &patch);
             assert_eq!(
                 r_filter("git log -p -2", &text),
                 Some(format!(
