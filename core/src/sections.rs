@@ -204,3 +204,67 @@ mod tests {
         )));
     }
 }
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{filter_sections, is_owned_statusline_command};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn filtered(doc: &str, prose: bool, code: bool) -> Option<String> {
+        filter_sections(&u16_from_str(doc), prose, code, None, None)
+            .map(|out| str_from_u16_lossy(&out))
+    }
+
+    #[test]
+    fn rab_default_headings_drop_the_disabled_group() {
+        // "## " with nothing after it is not a heading, so its text stays
+        // with the section before.
+        let doc = "Intro\n## \nBody\n## Code Rules\nReuse before adding.\n## Prose: Laconic\nLead with the answer.\n";
+        assert_eq!(
+            filtered(doc, true, false).as_deref(),
+            Some("Intro\n## \nBody\n## Prose: Laconic\nLead with the answer.\n")
+        );
+        assert_eq!(
+            filtered(doc, false, true).as_deref(),
+            Some("Intro\n## \nBody\n## Code Rules\nReuse before adding.\n")
+        );
+    }
+
+    #[test]
+    fn rab_nothing_to_drop_returns_none() {
+        assert_eq!(filtered("", false, false), None);
+        assert_eq!(filtered("## Code Rules\nReuse.\n", true, true), None);
+        assert_eq!(filtered("##Code Rules\nReuse.\n", true, false), None);
+        assert_eq!(filtered("## Notes\nKeep.\n", false, false), None);
+    }
+
+    #[test]
+    fn rab_windows_powershell_statusline_commands() {
+        for (cmd, owned) in [
+            (
+                r#"powershell -NoProfile -ExecutionPolicy Bypass -File "C:\widget\bin\puritanical-statusline.ps1""#,
+                true,
+            ),
+            (
+                r#"powershell -NoProfile -ExecutionPolicy Bypass -File "D:\widget\chisle-statusline.ps1""#,
+                true,
+            ),
+            // Extra arguments after the quoted path, and a different script.
+            (
+                r#"pwsh -NoProfile -ExecutionPolicy Bypass -File "C:\widget\bin\puritanical-statusline.ps1" -Compact"#,
+                false,
+            ),
+            (
+                r#"pwsh -NoProfile -ExecutionPolicy Bypass -File "C:\widget\bin\widget-statusline.ps1""#,
+                false,
+            ),
+            ("node statusline.js", false),
+        ] {
+            assert_eq!(
+                is_owned_statusline_command(&u16_from_str(cmd)),
+                owned,
+                "{cmd}"
+            );
+        }
+    }
+}

@@ -44,13 +44,7 @@ fn strip_author_email(raw: &[u16]) -> &[u16] {
     raw
 }
 
-fn month_num(m: &[u8]) -> Option<&'static str> {
-    let _ = m;
-    None
-}
-
 fn month_num_u16(m: &[u16]) -> Option<&'static str> {
-    let _ = month_num;
     MONTHS
         .iter()
         .find(|&&(k, _)| eq_ascii(m, k))
@@ -267,4 +261,155 @@ pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         i = p;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compact_git_log;
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn run(lines: &[&str]) -> Vec<String> {
+        compact_git_log(lines.iter().copied().map(u16_from_str).collect())
+            .iter()
+            .map(Vec::as_slice)
+            .map(str_from_u16_lossy)
+            .collect()
+    }
+
+    #[test]
+    fn log_of_several_authors_caps_long_bodies() {
+        let out = run(&[
+            "commit 0123456789abcdef0123456789abcdef01234567 (HEAD -> main, origin/main)",
+            "Merge: 1a2b3c4 5d6e7f8",
+            "Author: Avery Example <avery@example.com>",
+            "Date:   Tue Nov 17 09:15:02 2026 +1100",
+            "",
+            "    Merge branch 'feature/search'",
+            "",
+            "commit 1111111111111111111111111111111111111111",
+            "Author: Blake Sample <blake@example.org>",
+            "Date:   Mon Nov 2 18:04:59 2026 -0500",
+            "",
+            "    Add search index",
+            "",
+            "    First body line.",
+            "    Second body line.",
+            "    Third body line.",
+            "    Fourth body line.",
+            "    Fifth body line.",
+            "",
+            "commit 2222222222222222222222222222222222222222",
+            "Author: Avery Example <avery@example.com>",
+            "Date:   Sun Oct 25 07:00:00 2026 +0000",
+            "",
+            "    Fix typo",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "0123456789 (HEAD -> main, origin/main) merge 1a2b3c4 5d6e7f8 Merge branch 'feature/search' (2026-11-17 Avery Example)",
+                "1111111111 Add search index (2026-11-02 Blake Sample)",
+                "  First body line.",
+                "  Second body line.",
+                "  Third body line.",
+                "  [+2 lines]",
+                "2222222222 Fix typo (2026-10-25 Avery Example)",
+            ]
+        );
+    }
+
+    #[test]
+    fn log_by_one_author_names_them_once_and_drops_blank_lines() {
+        let out = run(&[
+            "commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "Author: Casey Demo <casey@example.net>",
+            "Date:   Wed Jan 7 08:30:00 2026 +1000",
+            "",
+            "    Bump version",
+            "",
+            " Cargo.toml | 2 +-",
+            " 1 file changed, 1 insertion(+), 1 deletion(-)",
+            "",
+            "commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "Author: Casey Demo <casey@example.net>",
+            "Date:   Thu Dec 31 23:59:59 2025 +1000",
+            "",
+            "    Initial commit",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "(all by Casey Demo)",
+                "aaaaaaaaaa Bump version (2026-01-07)",
+                " Cargo.toml | 2 +-",
+                " 1 file changed, 1 insertion(+), 1 deletion(-)",
+                "bbbbbbbbbb Initial commit (2025-12-31)",
+            ]
+        );
+    }
+
+    #[test]
+    fn single_commit_keeps_its_whole_body_and_unparsed_date() {
+        let out = run(&[
+            "commit 89abcdef0123456789abcdef0123456789abcdef (tag: v1.2.0)",
+            "Author: build-robot",
+            "Date:   2026-11-17 09:15:02 +1100",
+            "",
+            "    Release 1.2.0",
+            "",
+            "    - one",
+            "    - two",
+            "    - three",
+            "    - four",
+            "",
+            "diff --git a/VERSION b/VERSION",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "89abcdef01 (tag: v1.2.0) Release 1.2.0 (2026-11-17 09:15:02 +1100 build-robot)",
+                "  - one",
+                "  - two",
+                "  - three",
+                "  - four",
+                "diff --git a/VERSION b/VERSION",
+            ]
+        );
+    }
+
+    #[test]
+    fn log_keeps_odd_authors_dates_and_empty_messages() {
+        let out = run(&[
+            "warning: refname 'main' is ambiguous.",
+            "commit fedcba9876543210fedcba9876543210fedcba98",
+            "Author: Ops Team >ops@example.test>",
+            "Date:   Fri Feb 27 12:00:00 2026 +0930",
+            "",
+            "commit 0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+            "Author: Eden Trial <eden@example.test>",
+            "Date:   Tue Nov 17 noon 2026 +1100",
+            "",
+            "    Tidy imports",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "warning: refname 'main' is ambiguous.",
+                "fedcba9876  (2026-02-27 Ops Team >ops@example.test>)",
+                "0a1b2c3d4e Tidy imports (Tue Nov 17 noon 2026 +1100 Eden Trial)",
+            ]
+        );
+    }
+
+    #[test]
+    fn abbreviated_hashes_are_not_commit_headers() {
+        let input = [
+            "commit 1a2b3c4",
+            "Author: Avery Example <avery@example.com>",
+            "Date:   Tue Nov 17 09:15:02 2026 +1100",
+            "",
+            "    Short hash",
+        ];
+        assert_eq!(run(&input), input);
+    }
 }
