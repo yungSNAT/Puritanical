@@ -23,7 +23,7 @@ fn ends_with_pct_bracket(s: &[u16]) -> Option<usize> {
     while k > 0 && is_js_whitespace(inner[k - 1]) {
         k -= 1;
     }
-    (k > 0 && inner[k - 1] == u16::from(b'[')).then_some(k - 1)
+    k.checked_sub(1).filter(|&j| inner[j] == u16::from(b'['))
 }
 
 fn has_pytest_node_pass(body: &[u16]) -> bool {
@@ -405,6 +405,14 @@ mod tests {
         );
         assert_eq!(ends_with_pct_bracket(&u16_from_str("[%]")), None);
         assert_eq!(ends_with_pct_bracket(&u16_from_str("50%")), None);
+    }
+
+    #[test]
+    fn percent_bracket_with_nothing_before_the_digits_is_no_match() {
+        for line in ["50%]", "5%]", " 50%]", "x50%]", "%]"] {
+            assert_eq!(ends_with_pct_bracket(&u16_from_str(line)), None, "{line}");
+        }
+        assert_eq!(ends_with_pct_bracket(&u16_from_str("[ 50%]")), Some(0));
     }
 
     #[test]
