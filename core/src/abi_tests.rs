@@ -1,4 +1,4 @@
-﻿use super::{
+use super::{
     ARG0, ARG1, ARG2, MAX_CACHED_U16, RESULT, arg_buf, bound_for_opencode_u16, compress_u16,
     contains_credential_u16, duplicate_marker_u16, env_assign_end_u16, filter_command_u16,
     filter_sections_u16, is_old_statusline_u16, is_owned_statusline_u16, kinds_for_u16,
