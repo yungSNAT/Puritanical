@@ -19,7 +19,7 @@ Use a separate clean checkout and configuration per arm, no home instructions, h
 | Bare | No additional instructions |
 | Chisle v3.14.2 | [bda2483](https://github.com/JayPokale/Chisle/commit/bda2483c27e66f84e16b7b1ece9cfaf74c839753), use its shipped rule file |
 | Puritanical v4.0.0 | [e25d899](https://github.com/yungSNAT/Puritanical/commit/e25d8991ad8dd049fbd6d6007b47df96a807ac5c) |
-| Candidate | Checkout containing this patch, starting from [2322c38](https://github.com/yungSNAT/Puritanical/commit/2322c387dd97ee82048d94e1a4269447f39ce974) |
+| Candidate | Checkout containing this patch, starting from [9d19a26](https://github.com/yungSNAT/Puritanical/commit/9d19a2643f63f476145a79c59a0e26c099711f26) |
 
 Before results, freeze the published fixture suite plus the new pair; add a separately frozen set of never-seen live/stale pairs across different behaviours for any public superiority claim. Run the same planned repetitions per cell. Interleave arms and label repeats as repetitions, not as model seeds unless the provider actually controls sampling seeds. Keep failures and ties; record outages and predefine retry/missing-cell handling. Score the final tree, not the agent's summary.
 

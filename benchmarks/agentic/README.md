@@ -51,7 +51,7 @@ meant to give the `chisle-hook` arm something to compress, but a smoke run
 showed it cannot: the log comes from a *failing* `npm test`, and Claude Code
 sends failed calls to `PostToolUseFailure`, whose output no hook can rewrite.
 What it measures instead is the context diet: does the agent filter a 17k-char
-log itself? The results below predate it and cover five fixtures.
+log itself? The results below cover 7 fixtures, `noisylog` among them.
 
 ## Metrics
 
