@@ -284,3 +284,70 @@ pub fn u16_from_str(s: &str) -> Vec<u16> {
 pub fn str_from_u16_lossy(s: &[u16]) -> String {
     String::from_utf16_lossy(s)
 }
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{
+        ascii_lower, contains_ascii_word, find_ascii, find_ascii_ci, find_subslice,
+        has_word_bounds, safe_prefix, safe_slice, safe_suffix, str_from_u16_lossy, u16_from_str,
+    };
+
+    #[test]
+    fn rab_cuts_never_split_a_surrogate_pair() {
+        // "ship \u{1F680} now": the rocket is 2 code units, at 5 and 6.
+        let s = u16_from_str("ship \u{1F680} now");
+        let text = |cut: &[u16]| str_from_u16_lossy(cut);
+        assert_eq!(text(safe_prefix(&s, 6)), "ship ");
+        assert_eq!(text(safe_prefix(&s, 7)), "ship \u{1F680}");
+        assert_eq!(text(safe_suffix(&s, 5)), " now");
+        assert_eq!(text(safe_suffix(&s, 6)), "\u{1F680} now");
+        assert_eq!(text(safe_slice(&s, 6, 9)), " n");
+        assert_eq!(text(safe_slice(&s, 0, 6)), "ship ");
+        assert_eq!(text(safe_slice(&s, 6, 6)), "");
+    }
+
+    #[test]
+    fn rab_ascii_lower_changes_only_a_to_z() {
+        assert_eq!(
+            str_from_u16_lossy(&ascii_lower(&u16_from_str(
+                "HTTP 503 Service \u{00C9}t\u{00C9}"
+            ))),
+            "http 503 service \u{00C9}t\u{00C9}"
+        );
+    }
+
+    #[test]
+    fn rab_an_empty_needle_is_found_at_0() {
+        let hay = u16_from_str("widget");
+        assert_eq!(find_subslice(&hay, &[]), Some(0));
+        assert_eq!(find_ascii(&hay, b""), Some(0));
+        assert_eq!(find_ascii_ci(&hay, b""), Some(0));
+        assert_eq!(find_ascii(&u16_from_str("wid"), b"widget"), None);
+    }
+
+    #[test]
+    fn rab_word_bounds_at_the_edges_and_mid_word() {
+        let s = u16_from_str("cargo test --contest");
+        assert!(has_word_bounds(&s, 0, 5));
+        assert!(has_word_bounds(&s, 6, 10));
+        assert!(!has_word_bounds(&s, 16, 20));
+        assert!(!has_word_bounds(&s, 6, 9));
+    }
+
+    #[test]
+    fn rab_contains_ascii_word_needs_bounds_on_both_sides() {
+        for (hay, found) in [
+            ("ERROR[E0308]: mismatched types", true),
+            ("build finished with no error", true),
+            ("terrors and Error: disk full", true),
+            ("terrors and errors", false),
+            ("err", false),
+        ] {
+            assert_eq!(
+                contains_ascii_word(&u16_from_str(hay), b"error"),
+                found,
+                "{hay}"
+            );
+        }
+    }
+}

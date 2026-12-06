@@ -383,3 +383,122 @@ pub fn wrappable(segment: &[u16]) -> bool {
         && !c.prog_eq(b"docker-compose")
         && !eq_ascii(&c.sub, b"run")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        KIND_GIT_BRANCH, KIND_GIT_DIFF, KIND_GIT_LOG, KIND_GIT_STATUS, KIND_GREP, KIND_PROGRESS,
+        KIND_TEST, KIND_WC, kinds_for, kinds_for_csv, wrappable,
+    };
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    #[test]
+    fn r_commands_map_to_their_filter_kinds() {
+        let log = KIND_GIT_LOG | KIND_GIT_DIFF;
+        let cases: &[(&str, u16)] = &[
+            // Program paths, Windows suffixes and git's `-C`/`-c` options.
+            ("/usr/bin/git status", KIND_GIT_STATUS),
+            ("C:\\Tools\\Git\\cmd\\git.exe log -3", log),
+            ("npm.cmd ci", KIND_PROGRESS),
+            ("git -C services/api status", KIND_GIT_STATUS),
+            ("git -c core.pager=cat branch", KIND_GIT_BRANCH),
+            // Flags that opt out of a compactor.
+            ("git status --porcelain=v2", 0),
+            ("git status -s", 0),
+            ("git branch --verbose", 0),
+            ("git branch -a", KIND_GIT_BRANCH),
+            ("git diff --stat", KIND_GIT_DIFF),
+            ("git show --stat HEAD~1", log),
+            ("git log --oneline -10", KIND_GIT_DIFF),
+            ("git log --format=%h%x09%s", KIND_GIT_DIFF),
+            ("git log --graph --all", KIND_GIT_DIFF),
+            // Pipes: only `head` and `tail` keep a command filterable.
+            ("git log -5 | head -n 40", log),
+            ("git log | grep fixup", 0),
+            ("cargo test 2>&1 | tail -n 20", KIND_TEST | KIND_PROGRESS),
+            ("rtk git status", 0),
+            // Test runners.
+            ("node --test tests/", KIND_TEST),
+            ("node scripts/build.js", 0),
+            ("pytest -x tests/", KIND_TEST),
+            ("npx vitest run", KIND_TEST),
+            ("npm run test", KIND_TEST),
+            ("npm run-script test:unit", KIND_TEST),
+            ("pnpm run  test", KIND_TEST),
+            ("npm run build", 0),
+            ("npm run", 0),
+            ("pnpm t", KIND_TEST),
+            ("yarn test", KIND_TEST),
+            ("make check", KIND_TEST),
+            ("make test-unit", KIND_TEST),
+            ("make build", 0),
+            ("deno test", KIND_TEST),
+            ("go test ./...", KIND_TEST | KIND_PROGRESS),
+            ("uv run pytest -q", KIND_TEST),
+            // Installers and builds that print progress.
+            ("go vet ./...", KIND_PROGRESS),
+            ("npm ci", KIND_PROGRESS),
+            ("yarn add left-pad", KIND_PROGRESS),
+            ("pip3.12 install requests", KIND_PROGRESS),
+            ("python -m pip install requests", KIND_PROGRESS),
+            ("pipx install black", 0),
+            ("pip3.x install black", 0),
+            ("uv pip sync requirements.txt", KIND_PROGRESS),
+            ("poetry install", KIND_PROGRESS),
+            ("docker build -t widget .", KIND_PROGRESS),
+            ("docker run widget", 0),
+            ("composer install", KIND_PROGRESS),
+            ("bundle install", KIND_PROGRESS),
+            // Searches and counts.
+            ("grep -rn TODO src", KIND_GREP),
+            ("grep --line-number --recursive TODO src", KIND_GREP),
+            ("grep -nH TODO notes.md", KIND_GREP),
+            ("egrep -n TODO notes.md", 0),
+            ("grep TODO notes.md", 0),
+            ("rg TODO", KIND_GREP),
+            ("wc -l src/main.rs src/lib.rs", KIND_WC),
+            // Segments that do not classify are skipped.
+            ("cd services/api && npm test", KIND_TEST),
+            ("npm test &&", KIND_TEST),
+            ("   ", 0),
+        ];
+        for &(cmd, kinds) in cases {
+            assert_eq!(kinds_for(&u16_from_str(cmd)), kinds, "command: {cmd:?}");
+        }
+    }
+
+    #[test]
+    fn r_kind_names_list_each_kind_once_in_first_seen_order() {
+        let csv = |cmd: &str| kinds_for_csv(&u16_from_str(cmd)).map(|v| str_from_u16_lossy(&v));
+        assert_eq!(csv("  "), None);
+        assert_eq!(csv("echo hello"), None);
+        assert_eq!(
+            csv("cd services/api && cargo build && cargo test").as_deref(),
+            Some("progress,test")
+        );
+        assert_eq!(csv("git show HEAD").as_deref(), Some("git-log,git-diff"));
+        assert_eq!(
+            csv("go test ./... | tail -n 30").as_deref(),
+            Some("test,progress")
+        );
+    }
+
+    #[test]
+    fn r_only_tests_and_plain_installs_are_wrappable() {
+        let cases: &[(&str, bool)] = &[
+            ("echo hello", false),
+            ("ls -la | grep notes", false),
+            ("jest --watch", false),
+            ("vitest --watchAll=false", true),
+            ("uv run pytest -q", true),
+            ("npm install", true),
+            ("docker build -t widget .", false),
+            ("docker-compose pull", false),
+            ("cargo run --release", false),
+            ("grep -rn TODO src", false),
+        ];
+        for &(cmd, expected) in cases {
+            assert_eq!(wrappable(&u16_from_str(cmd)), expected, "command: {cmd:?}");
+        }
+    }
+}

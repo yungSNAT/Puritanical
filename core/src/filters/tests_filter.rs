@@ -539,6 +539,37 @@ mod tests {
     }
 
     #[test]
+    fn r_go_verbose_keeps_a_test_that_failed_on_each_run() {
+        let input = [
+            "=== RUN   TestRetry",
+            "    retry_test.go:15: dial tcp 127.0.0.1:9000: connection refused",
+            "--- FAIL: TestRetry (0.01s)",
+            "=== RUN   TestRetry",
+            "    retry_test.go:15: dial tcp 127.0.0.1:9000: connection refused",
+            "--- FAIL: TestRetry (0.01s)",
+            "=== RUN   TestHealth",
+            "--- PASS: TestHealth (0.00s)",
+            "FAIL",
+        ];
+        let out = go_verbose(lines(&input));
+        let mut expected = input.to_vec();
+        expected.remove(6);
+        assert_eq!(text(&out), expected);
+    }
+
+    #[test]
+    fn r_zero_counters_without_a_following_semicolon_are_kept() {
+        let out = rewrite_cargo_result_line(&u16_from_str(
+            "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured, 1 skipped; finished in 0.05s",
+        ))
+        .map(|v| str_from_u16_lossy(&v));
+        assert_eq!(
+            out.as_deref(),
+            Some("test result: ok. 7 passed; 0 measured, 1 skipped (0.05s)")
+        );
+    }
+
+    #[test]
     fn malformed_cargo_result_lines_are_not_rewritten() {
         for line in [
             "test result: ok, 3 passed",

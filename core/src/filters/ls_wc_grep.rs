@@ -561,6 +561,52 @@ mod tests {
     }
 
     #[test]
+    fn r_ls_by_one_other_owner_names_them_without_unless_shown() {
+        let out = compact_ls(
+            lines(&[
+                "total 8",
+                "-rw-r--r--  1 carol devs  512 Mar  4 10:00 plan.md",
+                "drwxr-xr-x  2 carol devs   64 Mar  4 10:00 docs",
+            ]),
+            false,
+            None,
+        );
+        assert_eq!(
+            text(&out),
+            ["(owner carol:devs)", "644 512 plan.md", "755 docs/"]
+        );
+    }
+
+    #[test]
+    fn r_ls_without_entries_has_no_owner_line() {
+        let out = compact_ls(
+            lines(&[
+                "ls: cannot open directory 'vault': Permission denied",
+                "total 0",
+            ]),
+            false,
+            None,
+        );
+        assert_eq!(
+            text(&out),
+            ["ls: cannot open directory 'vault': Permission denied"]
+        );
+    }
+
+    #[test]
+    fn r_ls_rows_need_a_known_type_letter() {
+        for line in [
+            "?rw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+            "Mrw-r--r--  1 alice staff 10 Mar  3 09:15 a",
+        ] {
+            assert!(
+                parse_ls_row(&u16_from_str(line)).is_none(),
+                "line: {line:?}"
+            );
+        }
+    }
+
+    #[test]
     fn wc_lists_a_shared_directory_once() {
         let out = compact_wc(lines(&[
             "  120 src/main.rs",

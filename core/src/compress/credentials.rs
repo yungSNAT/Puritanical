@@ -227,3 +227,218 @@ pub fn contains_credential(text: &[u16]) -> bool {
         || contains_jwt(text)
         || contains_auth_header(text)
 }
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{
+        contains_auth_header, contains_credential, contains_jwt, has_azure_or_secret_patterns,
+        has_cloud_or_git_token, is_pem_private_key,
+    };
+    use crate::utf16::u16_from_str;
+
+    // Invented key material. The bodies whose length decides the result are
+    // checked against that length first, so a miscounted fixture fails loudly.
+    const AIZA_BODY: &str = "SyB4kQ9-vLm2Xp7Rt5Nw8Zc1Hd6Fg3Jk0Ps";
+    const GH_BODY: &str = "R8kQ2vLm7Xp4Tz9Nw3Hb6Jc1Fy5Gs0Ue8Ad2";
+    const AWS_SECRET: &str = "q8Vn3/Lr7Tz+Kd2Wm5Xp9Hb4Jc6Fy1Gs0Ue7Ri3A";
+    const AAD_TAIL: &str = "kP3.nR7_tV9-wX2yZ4aB6cD8eF0gH1i";
+    const JWT_HEADER: &str = "eyJhbGciOiJIUzI1NiJ9";
+    const JWT_PAYLOAD: &str = "eyJzdWIiOiJ3aWRnZXQtYm90In0";
+    const JWT_SIGNATURE: &str = "Xq7vLm2Np4Rt6Vw8Yz0Ab1Cd";
+
+    fn check(detector: fn(&[u16]) -> bool, cases: &[(String, bool)]) {
+        for (text, want) in cases {
+            assert_eq!(detector(&u16_from_str(text)), *want, "{text}");
+        }
+    }
+
+    #[test]
+    fn rab_fixture_lengths_match_the_thresholds() {
+        assert_eq!(AIZA_BODY.len(), 35);
+        assert_eq!(GH_BODY.len(), 36);
+        assert_eq!(AWS_SECRET.len(), 40);
+        assert_eq!(AAD_TAIL.len(), 31);
+        assert_eq!(JWT_HEADER.len(), 20);
+    }
+
+    #[test]
+    fn rab_pem_blocks_count_only_when_private() {
+        check(
+            is_pem_private_key,
+            &[
+                (
+                    "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo\n"
+                        .into(),
+                    true,
+                ),
+                ("-----BEGIN OPENSSH PRIVATE KEY-----".into(), true),
+                ("-----BEGIN PRIVATE KEY-----".into(), true),
+                (
+                    "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE\n".into(),
+                    false,
+                ),
+                // The key type must be upper case, digits or spaces.
+                ("-----BEGIN rsa PRIVATE KEY-----".into(), false),
+                (
+                    "-----BEGIN CERTIFICATE-----\nMIIDdzCCAl+gAwIBAgIE\n".into(),
+                    false,
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_aws_key_ids_need_16_upper_or_digit_chars_and_a_right_bound() {
+        check(
+            has_cloud_or_git_token,
+            &[
+                ("export AWS_ACCESS_KEY_ID=AKIAQX7WPLM2ZR4TB9KD".into(), true),
+                ("aws_access_key_id = ASIAZ3K8M2Q7W4R9T6YB\n".into(), true),
+                ("AKIAqx7wplm2zr4tb9kd".into(), false),
+                ("AKIAQX7WPLM2ZR4TB9KDX".into(), false),
+                ("AKIAQX7WPLM2ZR4TB9K".into(), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_prefixed_cloud_and_git_tokens() {
+        let short_aiza = &AIZA_BODY[..34];
+        let short_gh = &GH_BODY[..35];
+        check(
+            has_cloud_or_git_token,
+            &[
+                (format!("maps_key: AIza{AIZA_BODY}"), true),
+                (format!("maps_key: AIza{short_aiza}"), false),
+                (
+                    "access_token=ya29.a0AfB_byC4kL9mN2pQ7rS5tV8wX1yZ3".into(),
+                    true,
+                ),
+                ("client_secret=GOCSPX-4kQ9vLm2Xp7Rt5Nw8Zc1Hd6F".into(), true),
+                (
+                    "GITHUB_TOKEN=github_pat_11ABCDE2F0aBcDeFgHiJkLmN_OpQrStUvWxYz".into(),
+                    true,
+                ),
+                (format!("GH_TOKEN=ghp_{GH_BODY}"), true),
+                (format!("ghs_{GH_BODY}"), true),
+                (format!("ghr_{GH_BODY}"), true),
+                // Unknown fourth letter, one alphanumeric short, and mid-word.
+                (format!("ghx_{GH_BODY}"), false),
+                (format!("ghp_{short_gh}-x"), false),
+                (format!("cghp_{GH_BODY}"), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_aws_secret_assignments() {
+        check(
+            has_azure_or_secret_patterns,
+            &[
+                (format!("aws_secret_access_key = {AWS_SECRET}"), true),
+                (
+                    format!("{{\"aws_secret_access_key\": \"{AWS_SECRET}\"}}"),
+                    true,
+                ),
+                (format!("AWS_SECRET_ACCESS_KEY:\t'{AWS_SECRET}'"), true),
+                ("aws_secret_access_key is not set".into(), false),
+                ("aws_secret_access_key = q8Vn3/Lr7Tz".into(), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_azure_keys_and_sas_signatures() {
+        check(
+            has_azure_or_secret_patterns,
+            &[
+                (
+                    "DefaultEndpointsProtocol=https;AccountName=widgetstore;AccountKey=Zm9vYmFyYmF6cXV4cXV1eA9kL2pQ+7vR3sT5uW==;EndpointSuffix=core.windows.net".into(),
+                    true,
+                ),
+                (
+                    "Endpoint=sb://widget-bus.servicebus.windows.net/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=Q2xpZW50U2VjcmV0R2VuZXJhdGVkMTIzNDU2Nzg5MA=".into(),
+                    true,
+                ),
+                (
+                    "https://widgetstore.blob.core.windows.net/reports/q3.csv?sv=2022-11-02&sp=r&sig=Xq7vLm2Np4Rt6Vw8Yz0Ab1Cd%2BEf3Gh5%3D".into(),
+                    true,
+                ),
+                ("AccountName=widgetstore;AccountKey=abc123;".into(), false),
+                (
+                    "MyAccountKey=Zm9vYmFyYmF6cXV4cXV1eA9kL2pQ+7vR3sT5uW==".into(),
+                    false,
+                ),
+                ("https://widgetstore.blob.core.windows.net/q3.csv?sig=abc".into(), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_aad_client_secrets_start_a_word() {
+        check(
+            has_azure_or_secret_patterns,
+            &[
+                (format!("AZURE_CLIENT_SECRET=Ab18Q~{AAD_TAIL}"), true),
+                // Mid-word: the shape starts one character into a word.
+                (format!("AZURE_CLIENT_SECRET=xAb18Q~{AAD_TAIL}"), false),
+                (format!("AZURE_CLIENT_SECRET=Ab18Q-{AAD_TAIL}"), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_authorization_headers() {
+        check(
+            contains_auth_header,
+            &[
+                // A 24+ character word counts without digits or symbols.
+                (
+                    "authorization: Bearer qwertyuiopasdfghjklzxcvbnm".into(),
+                    true,
+                ),
+                // A closing quote and spaces may sit before the colon.
+                (
+                    "{\"Authorization\" : \"Basic d2lkZ2V0OnMzY3JldA==\"}".into(),
+                    true,
+                ),
+                (
+                    "missing authorization header on GET /api/v1/reports".into(),
+                    false,
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_jwts_need_three_long_dot_parts() {
+        let jwt = format!("{JWT_HEADER}.{JWT_PAYLOAD}.{JWT_SIGNATURE}");
+        check(
+            contains_jwt,
+            &[
+                (format!("Authorization: Bearer {jwt}"), true),
+                (format!("token=app.v2.{jwt}"), true),
+                (format!("{JWT_HEADER}.{JWT_PAYLOAD}.abc"), false),
+                (
+                    format!("build.eyJhbGci.{JWT_PAYLOAD}.{JWT_SIGNATURE}"),
+                    false,
+                ),
+                ("released widget 1.2.3 to staging".into(), false),
+            ],
+        );
+    }
+
+    #[test]
+    fn rab_contains_credential_runs_every_detector() {
+        check(
+            contains_credential,
+            &[
+                ("-----BEGIN EC PRIVATE KEY-----".into(), true),
+                (format!("ghp_{GH_BODY}"), true),
+                (format!("aws_secret_access_key={AWS_SECRET}"), true),
+                (format!("{JWT_HEADER}.{JWT_PAYLOAD}.{JWT_SIGNATURE}"), true),
+                ("Compiling widget-api v0.3.1".into(), false),
+            ],
+        );
+    }
+}

@@ -189,3 +189,69 @@ pub fn scrub(text: &[u16]) -> Vec<u16> {
     let deduped = collapse_repeats(&lines);
     collapse_noise_runs(&deduped)
 }
+
+#[cfg(test)]
+mod rab_tests {
+    use super::{is_noise_line, scrub};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn scrubbed(text: &str) -> String {
+        str_from_u16_lossy(&scrub(&u16_from_str(text)))
+    }
+
+    #[test]
+    fn rab_noise_lines_by_prefix_and_passed_word() {
+        for (line, noise) in [
+            ("", false),
+            ("\u{2713} renders the invoice table (12 ms)", true),
+            ("  \u{2714} parses widget.toml", true),
+            ("\u{221A} formats currency", true),
+            ("\u{2713}renders the invoice table", false),
+            ("PASS src/invoice.test.ts (1.2 s)", true),
+            ("[PASS] widget_parser_roundtrip", true),
+            ("ok 12 - parses an empty invoice", true),
+            ("ok 3", true),
+            ("ok to proceed", false),
+            ("ok 12a", false),
+            ("    Downloaded serde v1.0.210", true),
+            (
+                "Receiving objects: 100% (1287/1287), 2.1 MiB | 4.0 MiB/s, done.",
+                true,
+            ),
+            ("Progressive rendering enabled", false),
+            ("tests/test_invoice.py::test_total PASSED      [ 25%]", true),
+            ("Total: 4 PASSED", true),
+            ("tests/test_invoice.py::test_total FAILED", false),
+            // A noise line that also holds a salvage word is kept.
+            ("ok 7 - handles timeout on slow disk", false),
+            ("PASS src/error.test.ts", false),
+        ] {
+            assert_eq!(is_noise_line(&u16_from_str(line)), noise, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn rab_a_run_of_6_progress_lines_keeps_2_a_marker_and_the_last() {
+        let log = "   Compiling serde v1.0.210\n   Compiling widget-core v0.3.1\n   Compiling widget-db v0.3.1\n   Compiling widget-api v0.3.1\n   Compiling widget-cli v0.3.1\n   Compiling widget-web v0.3.1\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.21s";
+        assert_eq!(
+            scrubbed(log),
+            "   Compiling serde v1.0.210\n   Compiling widget-core v0.3.1\n... [puritanical: 3 more passing/progress lines like these] ...\n   Compiling widget-web v0.3.1\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.21s"
+        );
+    }
+
+    #[test]
+    fn rab_a_run_of_5_progress_lines_stays() {
+        let log = "   Compiling widget-core v0.3.1\n   Compiling widget-db v0.3.1\n   Compiling widget-api v0.3.1\n   Compiling widget-cli v0.3.1\n   Compiling widget-web v0.3.1";
+        assert_eq!(scrubbed(log), log);
+    }
+
+    #[test]
+    fn rab_4_identical_lines_become_one_and_a_count() {
+        let log =
+            "Waiting for widget-db to accept connections...\n".repeat(4) + "widget-db is ready";
+        assert_eq!(
+            scrubbed(&log),
+            "Waiting for widget-db to accept connections...\n... [puritanical: line repeated 4\u{00D7}] ...\nwidget-db is ready"
+        );
+    }
+}

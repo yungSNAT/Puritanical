@@ -461,6 +461,23 @@ mod tests {
     }
 
     #[test]
+    fn r_behind_by_several_commits_with_a_fast_forward_note() {
+        let out = run(&[
+            "On branch main",
+            "Your branch is behind 'upstream/main' by 12 commits, and can be fast-forwarded.",
+            "",
+            "nothing to commit, working tree clean",
+        ]);
+        assert_eq!(
+            out,
+            [
+                "* main...upstream/main [behind 12]",
+                "nothing to commit, working tree clean",
+            ]
+        );
+    }
+
+    #[test]
     fn unrecognised_entries_stay_verbatim_beside_known_ones() {
         let out = run(&[
             "On branch topic",
