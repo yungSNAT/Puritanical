@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0 AND MIT
 
-//! Aggregates `benchmarks/results/raw/*.json` (written by `run-live.sh`) into
+//! Aggregates `benchmarks/results/raw/*.json` (written by `live`) into
 //! a measured comparison table across the four arms.
 //!
 //! Metrics per cell: `out_tokens`, the model's `usage.output_tokens` (the real
@@ -41,7 +41,7 @@ pub const KIND: [(&str, &str); 22] = [
     ("palindrome", "coding"),
     ("deadlock", "noncoding"),
     ("letconst", "noncoding"),
-    // SUITE=large (run-live.sh), first run 2026-10-01
+    // SUITE=large (live), first run 2026-10-01
     ("migration", "coding"),
     ("statemachine", "coding"),
     ("csvpipeline", "coding"),
@@ -169,7 +169,7 @@ impl Sum {
 pub fn run(ctx: &Ctx, json: bool) -> Out {
     let cells = load(ctx);
     if cells.is_empty() {
-        return Out::fail("no raw results yet — run: bash benchmarks/run-live.sh");
+        return Out::fail("no raw results yet — run: puritanical-tools live");
     }
     let mut sum: HashMap<&str, HashMap<&str, Sum>> = ARMS
         .iter()

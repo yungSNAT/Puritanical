@@ -6,7 +6,7 @@ mod support;
 
 use std::fs;
 use std::process::Command;
-use support::repo;
+use support::{cmd, repo};
 
 fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_puritanical-tools"))
@@ -31,6 +31,32 @@ fn usage_help_and_version() {
 
     let out = bin().arg("frobnicate").output().expect("run");
     assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn benchmark_runners_print_as_they_go() {
+    let dir = tempfile::tempdir().unwrap();
+    let taken = dir.path().join("taken");
+    fs::write(&taken, "").unwrap();
+    let raw = taken.to_string_lossy();
+    for runner in ["agentic-run", "quality-run"] {
+        let out = bin()
+            .arg(runner)
+            .env("PURITANICAL_ROOT", dir.path())
+            .env("RAW_DIR", &*raw)
+            .env_remove("ARMS")
+            .output()
+            .expect("run");
+        assert_eq!(out.status.code(), Some(1), "{runner}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.starts_with(&format!("{raw}: ")), "{runner}: {err}");
+    }
+    let out = bin().arg("live").env("HARNESS", "x").output().expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(out.stdout, b"HARNESS must be claude or pi\n");
+    let out = cmd(dir.path(), &[], &["ablation"]);
+    assert_eq!((out.code, out.stdout.as_str()), (2, ""));
+    assert!(out.stderr.starts_with("usage: puritanical-tools ablation "));
 }
 
 #[test]
