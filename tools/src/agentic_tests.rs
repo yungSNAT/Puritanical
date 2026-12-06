@@ -51,7 +51,12 @@ fn setup_failures_stop_the_run() {
     );
     let cache = d.join(".claude/plugins/cache/ponytail/ponytail");
     std::fs::create_dir_all(cache.join("0.9")).unwrap();
-    let skill = cache.join("1.0/skills/ponytail/SKILL.md");
+    // Joined part by part, as the runner joins it.
+    let skill = cache
+        .join("1.0")
+        .join("skills")
+        .join("ponytail")
+        .join("SKILL.md");
     crate::write(&skill, "---\nname: p\n---\nPony\n").unwrap();
     let env = [
         ("HOME", home.as_str()),
