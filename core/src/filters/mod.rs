@@ -19,8 +19,8 @@ pub use classify::{
 pub use shell::env_assign_end;
 
 use crate::compress::strip_ansi;
-use crate::utf16::{join_u16, split_lf, trim};
-use classify::{Classified, classify, cmd_has_flag};
+use crate::utf16::{join_u16, split_lf};
+use classify::{classified_segments, cmd_has_flag};
 use git_branch::compact_branches;
 use git_diff::{compact_diff, compact_stat};
 use git_log::compact_git_log;
@@ -30,7 +30,6 @@ use ls_wc_grep::{
     collapse_blank_and_trim_newlines, compact_ls, compact_wc, group_grep, trim_newlines,
 };
 use progress::should_drop_line;
-use shell::{split_segments, strip_quotes};
 use tests_filter::{compact_cargo, drop_tap_passes, go_verbose};
 
 pub(crate) fn is_ascii_digit(u: u16) -> bool {
@@ -105,18 +104,11 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
     if text.is_empty() {
         return None;
     }
-    let kinds = kinds_for(command);
+    let segs = classified_segments(command)?;
+    let kinds = segs.iter().fold(0, |k, c| k | c.kinds);
     if kinds == 0 {
         return None;
     }
-    let stripped = strip_quotes(command);
-    let segs: Vec<Classified> = split_segments(&stripped)
-        .into_iter()
-        .filter_map(|s| {
-            let t = trim(s);
-            (!t.is_empty()).then(|| classify(t)).flatten()
-        })
-        .collect();
     let lines = normalise_cr_lines(&strip_ansi(text));
     let filtered = apply_filters(
         kinds,
@@ -190,6 +182,7 @@ mod tests {
     fn r_empty_output_and_unknown_commands_are_not_filtered() {
         assert_eq!(r_filter("git status", ""), None);
         assert_eq!(r_filter("echo done", "done\n"), None);
+        assert_eq!(r_filter("cd app\n\n\n", "done\n\n\n"), None);
     }
 
     #[test]

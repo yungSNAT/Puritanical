@@ -93,7 +93,10 @@ fn ls_by_the_current_user_drops_the_owner_line_and_keeps_errors() {
 /// the bad one fails at that field's check and no earlier one.
 fn assert_rejected_at(pairs: &[(&str, &str)]) {
     for &(bad, good) in pairs {
-        assert!(parse_ls_row(&u16_from_str(good)).is_some(), "line: {good:?}");
+        assert!(
+            parse_ls_row(&u16_from_str(good)).is_some(),
+            "line: {good:?}"
+        );
         assert!(parse_ls_row(&u16_from_str(bad)).is_none(), "line: {bad:?}");
     }
 }

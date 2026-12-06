@@ -2,7 +2,7 @@
 
 //! Shell command classification, ordered `KIND_RULES` matching and `wrappable`.
 
-use super::shell::{split_segments, split_ws, strip_quotes, strip_runners};
+use super::shell::{env_assign_end, split_segments, split_ws, strip_quotes, strip_runners};
 use super::{is_ascii_alpha, is_ascii_digit};
 use crate::utf16::{
     contains_ascii_word, eq_ascii, eq_ascii_ci, is_js_whitespace, is_js_word, push_ascii,
@@ -310,40 +310,74 @@ fn compute_kinds(c: &mut Classified) {
     }
 }
 
-#[must_use]
-pub fn kinds_for(command: &[u16]) -> u16 {
-    if trim(command).is_empty() {
-        return 0;
-    }
-    let stripped = strip_quotes(command);
-    let mut kinds = 0u16;
-    for seg in split_segments(&stripped) {
-        let t = trim(seg);
-        if !t.is_empty()
-            && let Some(c) = classify(t)
-        {
-            kinds |= c.kinds;
+/// A segment that prints nothing when it succeeds: `true`, `:`, `cd` other
+/// than `cd -`, `export NAME`, or assignments alone.
+fn is_silent(seg: &[u16]) -> bool {
+    let words = split_ws(seg);
+    match words.as_slice() {
+        [w] if eq_ascii(w, b"true") || eq_ascii(w, b":") => true,
+        [cd, rest @ ..] if eq_ascii(cd, b"cd") => !rest.iter().any(|w| eq_ascii(w, b"-")),
+        [export, names @ ..] if eq_ascii(export, b"export") => {
+            !names.is_empty()
+                && names
+                    .iter()
+                    .all(|w| is_ascii_alpha(w[0]) || w[0] == u16::from(b'_'))
+        }
+        _ => {
+            let mut s = seg.to_vec();
+            s.push(u16::from(b' '));
+            env_assign_end(&s, 0) == s.len()
         }
     }
-    kinds
+}
+
+/// Blanks each backslash-newline, which continues a line, so it does not
+/// split a segment. An even run of backslashes escapes itself instead.
+fn join_continued_lines(s: &mut [u16]) {
+    let mut from = 0;
+    while let Some(p) = s[from..].iter().position(|&u| u == 0x000A) {
+        let lf = from + p;
+        let end = lf - usize::from(lf > 0 && s[lf - 1] == 0x000D);
+        let slashes = s[..end].iter().rev().take_while(|&&u| u == 0x005C).count();
+        if !slashes.is_multiple_of(2) {
+            s[end - 1..=lf].fill(u16::from(b' '));
+        }
+        from = lf + 1;
+    }
+}
+
+/// The classified segments of `command`, or `None` when a segment that
+/// prints is not recognised: the filters run over the whole call's output
+/// and would rewrite that segment's lines too. A command substitution can
+/// print from any segment, so with one no segment counts as silent.
+pub(crate) fn classified_segments(command: &[u16]) -> Option<Vec<Classified>> {
+    let substitutes =
+        command.contains(&0x0060) || command.windows(2).any(|w| w == [0x0024, 0x0028]);
+    let mut stripped = strip_quotes(command);
+    join_continued_lines(&mut stripped);
+    let mut segs = Vec::new();
+    for seg in split_segments(&stripped) {
+        let t = trim(seg);
+        if t.is_empty() || (!substitutes && is_silent(t)) {
+            continue;
+        }
+        segs.push(classify(t)?);
+    }
+    Some(segs)
+}
+
+#[must_use]
+pub fn kinds_for(command: &[u16]) -> u16 {
+    classified_segments(command).map_or(0, |segs| segs.iter().fold(0, |k, c| k | c.kinds))
 }
 
 #[must_use]
 pub fn kinds_for_csv(command: &[u16]) -> Option<Vec<u16>> {
-    if trim(command).is_empty() {
-        return None;
-    }
-    let stripped = strip_quotes(command);
     let mut names: Vec<&'static str> = Vec::new();
-    for seg in split_segments(&stripped) {
-        let t = trim(seg);
-        if !t.is_empty()
-            && let Some(c) = classify(t)
-        {
-            for name in c.ordered_kinds {
-                if !names.contains(&name) {
-                    names.push(name);
-                }
+    for c in classified_segments(command)? {
+        for name in c.ordered_kinds {
+            if !names.contains(&name) {
+                names.push(name);
             }
         }
     }
@@ -510,7 +544,10 @@ mod tests {
             ("git status \\\\\ncat m.py", 0),
             ("git status \\\n  && cat m.py", 0),
             // Quoted separators, silent segments and continued lines.
-            ("git log --grep \"a; cat b\" -3", KIND_GIT_LOG | KIND_GIT_DIFF),
+            (
+                "git log --grep \"a; cat b\" -3",
+                KIND_GIT_LOG | KIND_GIT_DIFF,
+            ),
             ("cd app && git status", KIND_GIT_STATUS),
             ("cd \"my app\"; git status;", KIND_GIT_STATUS),
             ("cd && git status", KIND_GIT_STATUS),

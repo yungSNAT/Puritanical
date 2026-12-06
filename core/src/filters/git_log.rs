@@ -2,7 +2,7 @@
 
 //! Git log compaction: collapsed headers, ISO dates and capped commit bodies.
 
-use super::{is_ascii_digit, is_ascii_hex_lower};
+use super::{is_ascii_alpha, is_ascii_digit, is_ascii_hex_lower};
 use crate::utf16::{
     eq_ascii, is_js_whitespace, is_js_word, push_ascii, push_usize, starts_with_ascii, trim,
 };
@@ -205,23 +205,33 @@ fn emit_commit_block(
     hdr.push(u16::from(b')'));
     out.push(hdr);
 
+    // Trailers say who signed, wrote or reviewed the commit: kept past the cap.
+    let trailers = body_rest.iter().rev().take_while(|b| is_trailer(b)).count();
+    let (prose, trailers) = body_rest.split_at(body_rest.len() - trailers);
     let keep_n = if many {
-        body_rest.len().min(BODY_CAP)
+        prose.len().min(BODY_CAP)
     } else {
-        body_rest.len()
+        prose.len()
     };
-    for b in &body_rest[..keep_n] {
-        let mut indented = vec![u16::from(b' '), u16::from(b' ')];
-        indented.extend_from_slice(b);
-        out.push(indented);
-    }
-    if keep_n < body_rest.len() {
+    let indent = |b: &[u16]| [&[u16::from(b' '), u16::from(b' ')][..], b].concat();
+    out.extend(prose[..keep_n].iter().map(|&b| indent(b)));
+    if keep_n < prose.len() {
         let mut more = Vec::new();
         push_ascii(&mut more, "  [+");
-        push_usize(&mut more, body_rest.len() - keep_n);
+        push_usize(&mut more, prose.len() - keep_n);
         push_ascii(&mut more, " lines]");
         out.push(more);
     }
+    out.extend(trailers.iter().map(|&b| indent(b)));
+}
+
+/// `Token: value`, as git reads a trailer such as `Signed-off-by: A <a@b>`.
+fn is_trailer(l: &[u16]) -> bool {
+    let token = l
+        .iter()
+        .take_while(|&&u| is_ascii_alpha(u) || is_ascii_digit(u) || u == u16::from(b'-'))
+        .count();
+    token > 0 && l[0] != u16::from(b'-') && starts_with_ascii(&l[token..], b": ")
 }
 
 pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
@@ -253,7 +263,8 @@ pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         let (body, mut p) = collect_commit_body(&lines, meta_end);
         emit_commit_block(hash, rest_hdr, &meta, &merge, &body, many, &mut out);
         while p < lines.len() && is_commit_header(&lines[p]).is_none() {
-            if !(many && trim(&lines[p]).is_empty()) {
+            // Only empty lines: a patch's blank context line is one space.
+            if !(many && lines[p].is_empty()) {
                 out.push(lines[p].clone());
             }
             p += 1;

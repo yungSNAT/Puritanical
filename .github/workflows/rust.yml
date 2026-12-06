@@ -33,7 +33,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Linux runs the tests with line coverage for Codecov, as the tools job does.
+      # Linux runs the tests with line coverage for Codecov, as the tools job does;
+      # the report leaves out files named tests.rs, *_tests.rs or *-tests.rs and
+      # tests, examples or benches folders, so keep code that ships out of them.
       - name: Install the pinned cargo-llvm-cov
         if: runner.os == 'Linux'
         uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2

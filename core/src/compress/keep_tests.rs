@@ -288,10 +288,15 @@ fn a_numbered_first_path_reads_as_a_path_unless_it_fits_as_a_row() {
     let out = cut(RG_UNSURE);
     assert!(!out.contains("5-gamma") && !out.contains("... +"), "{out}");
     // `1-alpha` above `1:` is a path: a number equal to the next row's.
-    let rows: Vec<String> = (1..=30).map(|i| format!("{i}:TODO alpha task {i}")).collect();
+    let rows: Vec<String> = (1..=30)
+        .map(|i| format!("{i}:TODO alpha task {i}"))
+        .collect();
     let rest = RG_UNSURE.split_once("\n\n").unwrap().1;
     let out = cut(&format!("1-alpha\n{}\n\n{rest}", rows.join("\n")));
-    assert!(out.contains("1-alpha\n1:TODO alpha task 1\n... +29 more\n"), "{out}");
+    assert!(
+        out.contains("1-alpha\n1:TODO alpha task 1\n... +29 more\n"),
+        "{out}"
+    );
 }
 
 #[test]
