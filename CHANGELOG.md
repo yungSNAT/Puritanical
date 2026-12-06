@@ -14,7 +14,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - A reported defect now needs evidence before an edit: check the promised behaviour for the reported case and one neighbour, change nothing when both already hold, say what stays unverified when a check cannot run, and otherwise fix the earliest shared point that breaks the contract. The rule is in `SKILL.md`, `AGENTS.md`, `GEMINI.md` and the 6 generated rule files.
-- CI now measures the Wasm core crate's line coverage on Linux, sends it to Codecov beside the tools crate's, and fails the core job if any core line goes unrun by its tests.
+- CI now measures the Wasm core crate's line coverage on Linux, sends it to Codecov beside the tools crate's, and fails the core job if any measured core line goes unrun by its tests. `core/src/abi.rs`, the Wasm entry points, compiles only for `wasm32` and is not measured.
 
 ## [4.1.0] - 2026-12-06
 
