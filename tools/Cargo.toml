@@ -1,6 +1,6 @@
 [package]
 name = "puritanical-tools"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.100"
 description = "Maintainer tooling for Puritanical: generated rule copies, charts, README art and benchmark analysis."
