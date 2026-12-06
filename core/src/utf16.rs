@@ -273,24 +273,6 @@ pub fn split_lf(s: &[u16]) -> Vec<&[u16]> {
     s.split(|&u| u == 0x000A).collect()
 }
 
-/// Parses an ASCII unsigned base-10 integer slice if all code units are digits.
-#[must_use]
-pub fn parse_ascii_digits(s: &[u16]) -> Option<usize> {
-    if s.is_empty() {
-        return None;
-    }
-    let mut val = 0usize;
-    for &u in s {
-        if !(b'0' as u16..=b'9' as u16).contains(&u) {
-            return None;
-        }
-        val = val
-            .checked_mul(10)?
-            .checked_add(usize::from(u - u16::from(b'0')))?;
-    }
-    Some(val)
-}
-
 #[cfg(test)]
 #[must_use]
 pub fn u16_from_str(s: &str) -> Vec<u16> {

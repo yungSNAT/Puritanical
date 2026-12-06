@@ -44,13 +44,7 @@ fn strip_author_email(raw: &[u16]) -> &[u16] {
     raw
 }
 
-fn month_num(m: &[u8]) -> Option<&'static str> {
-    let _ = m;
-    None
-}
-
 fn month_num_u16(m: &[u16]) -> Option<&'static str> {
-    let _ = month_num;
     MONTHS
         .iter()
         .find(|&&(k, _)| eq_ascii(m, k))
