@@ -115,7 +115,7 @@ test('Antigravity hook: install, reinstall, uninstall leave the user\'s other ho
   makeDir(under(home, '.gemini', 'antigravity-cli'), { recursive: true });
   writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
   const answer = JSON.parse(execFileSync(process.execPath, [runner, '--antigravity'], {
-    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, transcriptPath: cliTranscript(home) }), encoding: 'utf8',
+    input: JSON.stringify({ toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, conversationId: 'c1', transcriptPath: cliTranscript(home) }), encoding: 'utf8',
     env: { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on' },
   }));
   assert.equal(answer.overwrite.CommandLine, `${process.execPath} ${runner} --state-dir ${root} -- npm test`);
@@ -205,7 +205,7 @@ test('Antigravity hook: the hook command runs from a home with a space or a $ in
     writeText(under(home, '.gemini', 'antigravity-cli', 'settings.json'), '{"toolPermission":"always-proceed"}');
     const command = readJson(under(home, '.gemini', 'config', 'hooks.json')).puritanical.PreToolUse[0].hooks[0].command;
     const env = { ...process.env, HOME: home, PURITANICAL_DEFAULT_MODE: 'on', PATH: `${process.cwd()}${path.delimiter}${process.env.PATH}` };
-    const payload = { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, transcriptPath: cliTranscript(home) };
+    const payload = { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, conversationId: 'c1', transcriptPath: cliTranscript(home) };
     // The hook command and the command it rewrote, run by a shell as Antigravity would.
     const answer = JSON.parse(execFileSync('/bin/sh', ['-c', command], { input: JSON.stringify(payload), encoding: 'utf8', env })); // nosemgrep: javascript.lang.security.audit.dangerous-spawn-shell.dangerous-spawn-shell
     const run = spawnSync('/bin/sh', ['-c', answer.overwrite.CommandLine], { encoding: 'utf8', env }); // nosemgrep: javascript.lang.security.audit.dangerous-spawn-shell.dangerous-spawn-shell

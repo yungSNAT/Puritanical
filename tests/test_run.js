@@ -88,7 +88,7 @@ function agy(input, env = {}) {
 // A run_command payload from an Antigravity CLI session: its transcript lives in the CLI's app data folder.
 const transcript = (host) => path.join(process.cwd(), '.gemini', host, 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 const agyCall = (CommandLine, name = 'run_command', host = 'antigravity-cli') => ({
-  toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse', transcriptPath: transcript(host),
+  toolCall: { id: 't', name, args: { CommandLine, WaitMsBeforeAsync: 5000 } }, hookEventName: 'PreToolUse', conversationId: 'c1', transcriptPath: transcript(host),
 });
 const agySettings = (s) => {
   fs.mkdirSync('.gemini/antigravity-cli', { recursive: true });
@@ -122,7 +122,7 @@ test('antigravity: programs named by deny or ask rules are never wrapped', { ski
   agySettings({ toolPermission: 'always-proceed', permissions: { deny: ['command(npm install)', 'read_file(.env)'], ask: ['unsandboxed(cargo)'] } });
   const line = agy(agyCall('npm install x && cargo test && go test ./...')).overwrite.CommandLine;
   assert.ok(line.startsWith('npm install x && cargo test && ') && line.endsWith(' -- go test ./...'), line);
-  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)', 'command(FOO=1 go test)']) {
+  for (const rule of ['command(*)', 'command(regex:npm .*)', 'command()', 'unsandboxed(npm run *)', 'command(FOO=1 go test)', 'command(FOO=1)']) {
     agySettings({ toolPermission: 'always-proceed', permissions: { ask: [rule] } });
     assert.deepEqual(agy(agyCall('FOO=1 go test ./...')), { decision: 'allow' }, rule);
   }
@@ -150,9 +150,14 @@ test('antigravity: only an Antigravity CLI session is rewritten', { skip: proces
   const ide = agyCall('go test ./...', 'run_command', 'antigravity-ide');
   const unknown = { ...app };
   delete unknown.transcriptPath;
-  const escaped = { ...app, transcriptPath: path.join(process.cwd(), '.gemini', 'antigravity-cli') + '/../antigravity/brain/c1/t.jsonl' };
+  const cli = path.join(process.cwd(), '.gemini', 'antigravity-cli');
+  const escaped = { ...app, transcriptPath: cli + '/../antigravity/brain/c1/.system_generated/logs/transcript.jsonl' };
+  // Under the CLI folder but not where the documentation puts a transcript, or another conversation's.
+  const elsewhere = { ...app, transcriptPath: cli + '/settings.json' };
+  const nested = { ...app, transcriptPath: cli + '/brain/c1/x/.system_generated/logs/transcript.jsonl' };
+  const otherId = { ...agyCall('go test ./...'), conversationId: 'c2' };
   for (const env of [{}, { PURITANICAL_COMPRESS_WRAP: '1' }]) {
-    for (const [what, payload] of Object.entries({ app, ide, unknown, escaped, number: { ...app, transcriptPath: 7 } })) {
+    for (const [what, payload] of Object.entries({ app, ide, unknown, escaped, elsewhere, nested, otherId, number: { ...app, transcriptPath: 7 } })) {
       assert.deepEqual(agy(payload, env), { decision: 'allow' }, what + JSON.stringify(env));
     }
   }
