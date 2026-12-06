@@ -321,7 +321,7 @@ command that names a package to add or upgrade (`npm`, `pnpm`, `yarn` or `bun` a
 new package from one already installed, an upgrade or a removal (`go get pkg@none`), so all are
 refused. A bare `npm install`, a global install and a `--dry-run` pass. Allow a package with
 `PURITANICAL_GUARD_DEPS_ALLOW=left-pad,serde`; turn the guard off with `PURITANICAL_GUARD_DEPS=0`.
-It keeps refusing after 'stop puritanical'.
+It keeps refusing after 'stop puritanical'. It reads only Bash tool commands: Claude Code's PowerShell tool is not inspected.
 
 It is a heuristic that reads the command text, so it fails open: if the hook errors, the command runs.
 A command line that contains any of these is not inspected at all, for every command on it: a heredoc

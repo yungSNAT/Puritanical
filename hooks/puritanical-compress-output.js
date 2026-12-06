@@ -68,7 +68,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { getClaudeDir, getCopilotDir, getOpencodeStateDir, readFlag, readRegularFile, getDefaultMode,
   secureDirectory, safeAtomicWrite } = require('./puritanical-config');
-const { filterCommand } = require('./puritanical-command-filters');
+const { filterCommand, kindsFor } = require('./puritanical-command-filters');
 const coreWasm = require('./puritanical-core-wasm.cjs');
 
 // One threshold. Env overrides all.
@@ -79,7 +79,7 @@ const THRESHOLDS = { maxChars: 8000, headLines: 60, tailLines: 40 };
 // Tools whose output is safe to elide. Read/Edit/Write are absent on purpose:
 // their output feeds exact-match edits. mcp__* tools are allowed unless
 // unsafeToolName() marks them as file or source readers.
-const SAFE_TOOLS = ['Bash', 'Agent', 'WebFetch', 'WebSearch', 'Grep', 'Glob'];
+const SAFE_TOOLS = ['Bash', 'PowerShell', 'Agent', 'WebFetch', 'WebSearch', 'Grep', 'Glob'];
 
 // The correctness invariant, enforced rather than merely defaulted: these tools'
 // output feeds later exact-match edits, so eliding it makes the model edit text
@@ -463,9 +463,32 @@ function commandOf(args) {
   return args && typeof args.command === 'string' ? args.command : null;
 }
 
+// A PowerShell command goes to the Bash command classifier only when it is one
+// line of printable ASCII that both shells split into the same words and
+// statements; a wrong filter loses lines, so anything else keeps its command
+// filter off (the generic tiers still apply). Each part, in order:
+// - a newline, control or non-ASCII character (multi-line input, curly quotes);
+// - a character with a PowerShell-only meaning: ` (escape), # and <# (comments),
+//   @ (splat, array, hashtable, here-string), () and {} (subexpressions,
+//   script blocks), < (reserved) and , (array arguments);
+// - \" (literal in PowerShell, an escape in Bash) and --% (stop parsing);
+// - & or | outside &&, || and >& (call operator, background job, pipeline);
+// - a statement opening with a Bash-only prefix: NAME=value or a runner word
+//   the classifier skips;
+// - `ls`, an alias of Get-ChildItem, which never prints `ls -l` output.
+function powershellCommand(command) {
+  if (typeof command !== 'string') return null;
+  if (/[^\t\x20-\x7e]|[`#@(){}<,]|\\"|--%/.test(command)
+    || /[&|]/.test(command.replace(/&&|\|\||>&/g, ''))
+    || /(?:^|[;&|])\s*(?:[A-Za-z_]\w*=|(?:env|sudo|time|command|exec|nice)\s)/.test(command)) return null;
+  const kinds = kindsFor(command);
+  return kinds && kinds.has('ls') ? null : command;
+}
+
 function transform(text, limits, toolName, stateDir, command) {
   if (!text) return null;
-  let t = commandFilter(command, text) || text;
+  const shell = String(toolName).toLowerCase() === 'powershell' ? powershellCommand(command) : command;
+  let t = commandFilter(shell, text) || text;
   if (t === text && text.length <= SCRUB_MIN) return null;
   // A command filter's win counts at any size; MIN_WIN gates the generic tiers.
   const filtered = t.length < text.length;
