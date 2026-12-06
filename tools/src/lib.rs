@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0 AND MIT
 
 //! Maintainer tooling for Puritanical: the generated files CI checks and the
-//! benchmark analysis. Hooks, host plugins and the agent-launching harnesses
-//! stay in their hosts' languages.
+//! benchmark runners and analysis. Hooks and host plugins stay in their
+//! hosts' languages.
 
+pub mod ablation;
+pub mod agentic;
 pub mod aggregate;
 pub mod answers;
+pub mod bench;
+pub mod grade;
 pub mod js;
+pub mod live;
 pub mod mcp;
 pub mod normalize_pi;
 pub mod pooled;
 pub mod prune;
+pub mod quality;
 pub mod readme_art;
 pub mod replay;
 pub mod report;
@@ -19,6 +25,7 @@ pub mod score;
 pub mod stats;
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const USAGE: &str = "usage: puritanical-tools <command>
@@ -29,6 +36,11 @@ pub const USAGE: &str = "usage: puritanical-tools <command>
   answers <run-dir> [arm ...]  write <run-dir>/ANSWERS.md
   normalize-pi <events.jsonl>  Pi's event stream as one benchmark cell
   agentic-score [--json]   agentic suite table (RAW_DIR, ARMS)
+  agentic-run [model] [seeds] [parallel]  run the agentic suite (RAW_DIR, ARMS, FIXTURES)
+  quality-run [model] [seeds] [parallel]  run the quality suite (RAW_DIR)
+  quality-grade [--json]   grade the quality suite (RAW_DIR)
+  live [model] [raw-dir]   run the live suite (HARNESS, SUITE, ARMS)
+  ablation <out-dir> <seeds> <parallel> <arm>...  named rulesets side by side
   replay [claude|pi] [dir]    savings from replaying your own session transcripts through the compressor
   report [options] [file...]  measured before-and-after report (Markdown; --svg card)
   mcp                      stdio MCP server with read-only tools, rooted at the current directory
@@ -120,7 +132,34 @@ pub fn run(ctx: &Ctx, args: &[String]) -> Out {
     generate(&ctx.root, cmd, rest)
         .or_else(|| analyse(ctx, cmd, rest))
         .or_else(|| (cmd == "prune").then(|| prune::run(ctx, rest)))
+        .or_else(|| {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let code = stream(ctx, args, &mut out, &mut err)?;
+            Some(Out {
+                stdout: String::from_utf8_lossy(&out).into_owned(),
+                stderr: String::from_utf8_lossy(&err).into_owned(),
+                code,
+            })
+        })
         .unwrap_or_else(|| about(cmd))
+}
+
+/// The benchmark runners, which print as they go. `None` for any other command.
+pub fn stream(
+    ctx: &Ctx,
+    args: &[String],
+    out: &mut (dyn Write + Send),
+    err: &mut (dyn Write + Send),
+) -> Option<u8> {
+    let (cmd, rest) = args.split_first()?;
+    let run: fn(&Ctx, &[String], &bench::Console) -> u8 = match cmd.as_str() {
+        "agentic-run" => agentic::run,
+        "quality-run" => quality::run,
+        "live" => live::run,
+        "ablation" => ablation::run,
+        _ => return None,
+    };
+    Some(run(ctx, rest, &bench::Console::new(out, err)))
 }
 
 fn has(rest: &[String], flag: &str) -> bool {
@@ -159,9 +198,10 @@ fn analyse(ctx: &Ctx, cmd: &str, rest: &[String]) -> Option<Out> {
     Some(match cmd {
         "aggregate" => aggregate::run(ctx, has(rest, "--json")),
         "pooled" => pooled::run(ctx, rest),
-        "answers" => answers::run(&ctx.root, rest),
+        "answers" => answers::run(rest),
         "normalize-pi" => normalize_pi::run(rest),
         "agentic-score" => score::run(ctx, has(rest, "--json")),
+        "quality-grade" => grade::run(ctx, has(rest, "--json")),
         "replay" => replay::run(ctx, rest),
         "report" => report::run(rest),
         _ => return None,

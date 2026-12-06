@@ -116,6 +116,7 @@ version = "4.0.0"
 name = "puritanical-tools"
 version = "1.0.0"
 dependencies = [
+ "libc",
  "proc-macro2",
  "puritanical-core",
  "serde_json",

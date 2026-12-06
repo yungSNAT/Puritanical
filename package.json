@@ -67,7 +67,7 @@
     "test": "node --test tests/*.js",
     "build:rules": "cargo run --quiet --locked --manifest-path tools/Cargo.toml -- rules",
     "check:rules": "cargo run --quiet --locked --manifest-path tools/Cargo.toml -- rules --check",
-    "bench": "bash benchmarks/run-live.sh",
+    "bench": "cargo run --quiet --locked --manifest-path tools/Cargo.toml -- live",
     "build:readme-art": "cargo run --quiet --locked --manifest-path tools/Cargo.toml -- readme-art",
     "check:readme-art": "cargo run --quiet --locked --manifest-path tools/Cargo.toml -- readme-art --check"
   },

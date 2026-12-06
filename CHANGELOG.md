@@ -14,6 +14,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
 ### Changed
 
+- The benchmark runners are now `puritanical-tools` commands: `quality-grade` (was `benchmarks/quality/grade.js`), `quality-run` (`benchmarks/quality/run.js`), `agentic-run` (`benchmarks/agentic/run.js`), `ablation` (`benchmarks/run-ablation.js`) and `live` (`benchmarks/run-live.sh`; `npm run bench` calls it). Arguments and environment variables are unchanged, and re-grading the committed quality transcripts gives identical output. `benchmarks/quality/grade-cell.js` still runs each code answer inside bubblewrap. `benchmarks/stats.js` is gone; the Rust statistics were already its replacement.
 - The input-axis replay is now `puritanical-tools replay [claude|pi] [dir]`, a Rust port of `benchmarks/replay-compress.js` that needs Rust 1.100 or later, not Node. It prints the same report for the same transcripts, apart from the differences listed in the module doc of `tools/src/replay.rs`. `benchmarks/replay-compress.js` and `benchmarks/replay-commands.js` (which nothing called) are removed, and `tests/test_replay.js` goes with them.
 
 ### Fixed

@@ -29,8 +29,8 @@ jobs:
       - name: Run tests
         if: matrix.node != 22
         run: node --test tests/*.js
-      # tests/test_grade_sandbox.js runs benchmarks/quality/grade.js under
-      # bubblewrap; on Node 22 it must run, not skip.
+      # tools/tests/grade_sandbox.rs runs quality-grade under bubblewrap; on
+      # Node 22 it must run, not skip.
       - name: Install bubblewrap and allow unprivileged user namespaces
         if: matrix.node == 22
         run: |
@@ -42,8 +42,6 @@ jobs:
       # Node 22 runs the suite once, with the 100% line-coverage floor.
       - name: Run tests with line coverage
         if: matrix.node == 22
-        env:
-          GRADE_SANDBOX_REQUIRED: '1'
         run: >-
           node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-lines=100
           --test-reporter=spec --test-reporter-destination=stdout
@@ -73,6 +71,8 @@ jobs:
       - name: Test the tools crate and check the generated files
         if: matrix.node == 22
         working-directory: tools
+        env:
+          GRADE_SANDBOX_REQUIRED: '1'
         run: |
           cargo test --locked
           for c in rules readme-art; do target/debug/puritanical-tools "$c" --check; done

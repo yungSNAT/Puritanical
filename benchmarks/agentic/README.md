@@ -10,7 +10,7 @@ with real tools. The agent never sees the test — `test.js` is copied in **afte
 the run finishes and decides pass/fail.
 
 ```bash
-node benchmarks/agentic/run.js [model] [seeds] [parallel]   # default: haiku, 3 seeds, 5-way
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run [model] [seeds] [parallel]   # default: haiku, 3 seeds, 5-way
 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score          # tables to stdout
 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score --json   # per-cell rows
 ```
@@ -24,7 +24,7 @@ directory whenever the ruleset changes: the runner skips any cell that already
 has a result, so old cells would otherwise be scored as new.
 
 ```bash
-ARMS=vanilla,chisle,chisle-hook RAW_DIR=benchmarks/agentic/raw-2 node benchmarks/agentic/run.js claude-haiku-4-5-20251001 12
+ARMS=vanilla,chisle,chisle-hook RAW_DIR=benchmarks/agentic/raw-2 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 12
 ARMS=vanilla,chisle,chisle-hook RAW_DIR=benchmarks/agentic/raw-2 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
 ```
 

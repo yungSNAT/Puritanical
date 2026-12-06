@@ -11,19 +11,19 @@ and `CLAUDE.md` are neutralised via an isolated `HOME` + config dir holding only
 credentials.
 
 ```bash
-node benchmarks/quality/run.js [model] [seeds] [parallel]   # default: haiku, 3 seeds, 8-way
-node benchmarks/quality/grade.js                            # tables to stdout
-node benchmarks/quality/grade.js --json                     # per-cell rows
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-run [model] [seeds] [parallel]   # default: haiku, 3 seeds, 8-way
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-grade                            # tables to stdout
+cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-grade --json                     # per-cell rows
 ```
 
-`grade.js` runs each code answer under bubblewrap (`bwrap`; Linux, or WSL on Windows): no network, read-only system directories, an empty `/tmp` and no inherited environment. It stops rather than run model-written code when bubblewrap is missing or cannot build the sandbox, and a cell killed at its deadline fails.
+`quality-grade` runs each code answer under bubblewrap (`bwrap`; Linux, or WSL on Windows): no network, read-only system directories, an empty `/tmp` and no inherited environment. It stops rather than run model-written code when bubblewrap is missing or cannot build the sandbox, and a cell killed at its deadline fails.
 
 Runs are resumable — a cell whose raw JSON exists is skipped, so a re-run only
 fills gaps. Raw model output is committed under `raw-nov/` for audit; point `RAW_DIR` at a fresh directory when the ruleset changes.
 
 ## Results (Chisle 3.9, 2026-11-06)
 
-Regenerated from the committed `raw-nov/` by `RAW_DIR=benchmarks/quality/raw-nov node benchmarks/quality/grade.js`, Haiku 4.5, 3 seeds.
+Regenerated from the committed `raw-nov/` by `RAW_DIR=benchmarks/quality/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-grade`, Haiku 4.5, 3 seeds.
 
 | suite | arm | n | correct | accuracy | format-clean | mean out tokens | mean answer chars |
 |-------|-----|--:|--------:|---------:|-------------:|----------------:|------------------:|
@@ -66,6 +66,6 @@ a hasty answer misses.
 
 ## Reading the failure table
 
-`grade.js` prints **every** failed cell with the assertion that killed it, in
+`quality-grade` prints **every** failed cell with the assertion that killed it, in
 both arms. That is deliberate: an accuracy number without its losses is a
 marketing claim, not a measurement.

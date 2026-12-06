@@ -4,30 +4,17 @@
 //! arm's full answer with its token counts, straight from the raw cells.
 
 use crate::js::{self, num};
-use crate::{Out, write};
+use crate::{Out, live, write};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 const USAGE: &str = "usage: puritanical-tools answers <run-dir> [arm ...]";
 
-/// The prompts, from `run-live.sh`'s `TASKS` and `TASKS_LARGE` heredocs, as `run-ablation.js` reads them.
-fn prompts(root: &Path) -> Result<HashMap<String, String>, String> {
-    let path = root.join("benchmarks/run-live.sh");
-    let live = js::read(&path)
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .replace("\r\n", "\n");
-    let heredoc = |v: &str| {
-        let open = format!("\n{v}=$(cat <<'EOF'\n");
-        let start = live.find(&open).map(|i| i + open.len())?;
-        let body = &live[start..];
-        body.find("\nEOF").map(|end| body[..end].to_string())
-    };
-    let tasks = heredoc("TASKS")
-        .zip(heredoc("TASKS_LARGE"))
-        .ok_or("run-live.sh has no TASKS heredocs")?;
+/// The prompts of the `live` suites `TASKS` and `TASKS_LARGE`, as `ablation` reads them.
+fn prompts() -> HashMap<String, String> {
     let mut out = HashMap::new();
-    for line in format!("{}\n{}", tasks.0, tasks.1).split('\n') {
+    for line in format!("{}\n{}", live::TASKS, live::TASKS_LARGE).split('\n') {
         let mut cols = line.split('\t');
         let task = cols.next().unwrap_or_default().to_string();
         out.insert(
@@ -36,7 +23,7 @@ fn prompts(root: &Path) -> Result<HashMap<String, String>, String> {
                 .map_or_else(|| "undefined".into(), str::to_string),
         );
     }
-    Ok(out)
+    out
 }
 
 /// A fence longer than any tilde run inside the answer.
@@ -63,11 +50,11 @@ fn dirs(dir: &Path) -> Result<Vec<String>, String> {
 
 /// Writes `<run-dir>/ANSWERS.md`.
 #[must_use]
-pub fn run(root: &Path, args: &[String]) -> Out {
+pub fn run(args: &[String]) -> Out {
     let Some(dir_arg) = args.first() else {
         return Out::fail(USAGE);
     };
-    match build(root, Path::new(dir_arg), &args[1..]) {
+    match build(Path::new(dir_arg), &args[1..]) {
         Ok(message) => {
             let mut out = Out::default();
             out.say(message);
@@ -77,8 +64,8 @@ pub fn run(root: &Path, args: &[String]) -> Out {
     }
 }
 
-fn build(root: &Path, dir: &Path, chosen: &[String]) -> Result<String, String> {
-    let prompts = prompts(root)?;
+fn build(dir: &Path, chosen: &[String]) -> Result<String, String> {
+    let prompts = prompts();
     let runs = dirs(dir)?;
     let arms = if chosen.is_empty() {
         found_arms(dir, &runs)?
