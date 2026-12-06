@@ -134,8 +134,8 @@ mod tests {
         assert_eq!(env_assign_end(&u16_from_str("FOO=1 BAR=\"a\" cmd"), 0), 14);
         assert_eq!(kinds_for(&u16_from_str("git status")), KIND_GIT_STATUS);
         assert_eq!(
-            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cargo test && git status")).unwrap()),
-            "test,progress,git-status"
+            str_from_u16_lossy(&kinds_for_csv(&u16_from_str("cargo test && cargo test --doc")).unwrap()),
+            "test,progress"
         );
         assert!(wrappable(&u16_from_str("cargo test")));
         assert!(!wrappable(&u16_from_str("git push")));
@@ -261,29 +261,55 @@ mod tests {
         );
     }
 
+    fn log_commit(c: &str, subject: &str, rest: &str) -> String {
+        format!(
+            "commit {}\nAuthor: Ada <ada@example.com>\n\
+             Date:   Tue Nov 17 09:15:02 2026 +1100\n\n    {subject}\n\n{rest}",
+            c.repeat(40)
+        )
+    }
+
     #[test]
-    fn r_git_log_patches_keep_their_blank_context_lines() {
-        let patch = "diff --git a/x.js b/x.js\n\
-                     index 1111111..2222222 100644\n\
-                     --- a/x.js\n\
-                     +++ b/x.js\n\
-                     @@ -1,3 +1,3 @@\n a\n \n-old\n+new\n";
-        let commit = |c: &str, subject: &str| {
-            format!(
-                "commit {}\nAuthor: Ada <ada@example.com>\n\
-                 Date:   Tue Nov 17 09:15:02 2026 +1100\n\n    {subject}\n\n{patch}",
-                c.repeat(40)
-            )
-        };
-        let text = format!("{}\n{}", commit("a", "Subject a"), commit("b", "Subject b"));
-        let hunk = "x.js\n@@ -1,3 +1,3 @@\n a\n \n-old\n+new";
+    fn r_commands_with_other_filters_leave_the_output_unfiltered() {
+        let log = log_commit("a", "Subject a", "") + &log_commit("b", "Subject b", "");
+        let file = "import os\n\n\ndef f():\n    return 1\n";
         assert_eq!(
-            r_filter("git log -p -2", &text),
-            Some(format!(
-                "(all by Ada)\naaaaaaaaaa Subject a (2026-11-17)\n{hunk}\n\
-                 bbbbbbbbbb Subject b (2026-11-17)\n{hunk}"
-            ))
+            r_filter("git log -2 && git show HEAD:m.py", &format!("{log}{file}")),
+            None
         );
+        let status = "On branch main\nChanges not staged for commit:\n\tmodified:   x.js\n";
+        let diff = "diff --git a/notes.txt b/notes.txt\n--- a/notes.txt\n+++ b/notes.txt\n\
+                    @@ -1,2 +1,2 @@\n   (use \"git add <file>...\" to update)\n-old\n+new\n";
+        assert_eq!(
+            r_filter("git status && git diff", &format!("{status}{diff}")),
+            None
+        );
+    }
+
+    #[test]
+    fn r_patches_keep_their_blank_context_lines() {
+        // One space, or an empty line under `diff.suppressBlankEmpty`.
+        for blank in [" ", ""] {
+            let hunk = format!("@@ -1,4 +1,4 @@\n a\n{blank}\n{blank}\n-old\n+new");
+            let patch = format!(
+                "diff --git a/x.js b/x.js\nindex 1111111..2222222 100644\n\
+                 --- a/x.js\n+++ b/x.js\n{hunk}\n"
+            );
+            let text = log_commit("a", "Subject a", &patch) + "\n" + &log_commit("b", "Subject b", &patch);
+            assert_eq!(
+                r_filter("git log -p -2", &text),
+                Some(format!(
+                    "(all by Ada)\naaaaaaaaaa Subject a (2026-11-17)\nx.js\n{hunk}\n\
+                     bbbbbbbbbb Subject b (2026-11-17)\nx.js\n{hunk}"
+                )),
+                "blank: {blank:?}"
+            );
+            assert_eq!(
+                r_filter("git diff", &patch),
+                Some(format!("x.js\n{hunk}")),
+                "blank: {blank:?}"
+            );
+        }
     }
 
     #[test]

@@ -377,7 +377,7 @@ test('hook: each PowerShell form the Bash classifier could misread keeps its out
     ['cd {; git status }', GIT_STATUS],                          // script block
     ['git status < nul', GIT_STATUS],                            // < is reserved
     ['git status -s,-b', GIT_STATUS],                            // array argument: -s -b
-    ['cd "C:\\dir\\"; git status', GIT_STATUS],                  // \" ends the string in PowerShell
+    ['cd "C:\\dir\\\\"; git status', GIT_STATUS],                // \" is literal in PowerShell, an escape in Bash
     ['cd --% /c dir ; git status', GIT_STATUS],                  // stop-parsing token
     ['git status &', GIT_STATUS],                                // background job
     ['git status | head -20', GIT_STATUS],                       // no head on Windows
