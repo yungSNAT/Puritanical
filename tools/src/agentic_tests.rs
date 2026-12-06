@@ -49,6 +49,26 @@ fn setup_failures_stop_the_run() {
         go(&[("ARMS", "ponytail")]),
         "ponytail SKILL.md not found; set PONYTAIL_SKILL\n"
     );
+    assert_eq!(
+        go(&[("FIXTURES", "fx,nope")]),
+        "unknown fixture in FIXTURES=fx,nope\n"
+    );
+    assert!(go(&[("CHISLE_SKILL", "/none")]).starts_with("/none: "));
+    assert!(go(&[("ARMS", "rtk"), ("PATH", "/none")]).starts_with("rtk arms need rtk on PATH"));
+    assert!(go(&[("RAW_DIR", &d.join("pony.md/x").to_string_lossy())]).contains("pony.md"));
+    std::fs::remove_file(d.join(".claude-plugin/plugin.json")).unwrap();
+    assert!(go(&[]).ends_with("plugin.json: not readable JSON\n"));
+    std::fs::remove_dir_all(d.join("benchmarks")).unwrap();
+    crate::write(&d.join(".claude-plugin/plugin.json"), "{}").unwrap();
+    assert!(go(&[]).contains("fixtures"));
+    assert!(go(&[("HOME", "/none")]).starts_with("cannot copy"));
+}
+
+#[test]
+fn the_ponytail_skill_is_found_in_the_plugin_cache() {
+    let dir = repo();
+    let d = dir.path();
+    let home = d.to_string_lossy().into_owned();
     let cache = d.join(".claude/plugins/cache/ponytail/ponytail");
     std::fs::create_dir_all(cache.join("0.9")).unwrap();
     // Joined part by part, as the runner joins it.
@@ -71,19 +91,6 @@ fn setup_failures_stop_the_run() {
             "unknown fixture in FIXTURES=nope\n".into()
         )
     );
-    assert_eq!(
-        go(&[("FIXTURES", "fx,nope")]),
-        "unknown fixture in FIXTURES=fx,nope\n"
-    );
-    assert!(go(&[("CHISLE_SKILL", "/none")]).starts_with("/none: "));
-    assert!(go(&[("ARMS", "rtk"), ("PATH", "/none")]).starts_with("rtk arms need rtk on PATH"));
-    assert!(go(&[("RAW_DIR", &d.join("pony.md/x").to_string_lossy())]).contains("pony.md"));
-    std::fs::remove_file(d.join(".claude-plugin/plugin.json")).unwrap();
-    assert!(go(&[]).ends_with("plugin.json: not readable JSON\n"));
-    std::fs::remove_dir_all(d.join("benchmarks")).unwrap();
-    crate::write(&d.join(".claude-plugin/plugin.json"), "{}").unwrap();
-    assert!(go(&[]).contains("fixtures"));
-    assert!(go(&[("HOME", "/none")]).starts_with("cannot copy"));
 }
 
 #[cfg(unix)]
