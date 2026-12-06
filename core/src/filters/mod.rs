@@ -180,4 +180,140 @@ mod tests {
         .unwrap();
         assert!(!str_from_u16_lossy(&ls_out).contains(".."));
     }
+
+    fn r_filter(command: &str, text: &str) -> Option<String> {
+        filter_command(&u16_from_str(command), &u16_from_str(text), None)
+            .map(|v| str_from_u16_lossy(&v))
+    }
+
+    #[test]
+    fn r_empty_output_and_unknown_commands_are_not_filtered() {
+        assert_eq!(r_filter("git status", ""), None);
+        assert_eq!(r_filter("echo done", "done\n"), None);
+    }
+
+    #[test]
+    fn r_carriage_return_redraws_keep_only_the_last_frame() {
+        let out = r_filter(
+            "git clone https://example.com/acme/widget.git",
+            "Cloning into 'widget'...\n\
+             remote: Enumerating objects: 1000, done.\n\
+             Receiving objects:  45% (450/1000)\r\
+             error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly\r\n\
+             fatal: early EOF\n",
+        );
+        assert_eq!(
+            out.as_deref(),
+            Some(
+                "Cloning into 'widget'...\n\
+                 error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly\n\
+                 fatal: early EOF"
+            )
+        );
+    }
+
+    #[test]
+    fn r_git_diff_output_goes_through_the_diff_compactor() {
+        let out = r_filter(
+            "git diff",
+            "diff --git a/src/app.rs b/src/app.rs\n\
+             index 3f2a1bc..9d8e7f0 100644\n\
+             --- a/src/app.rs\n\
+             +++ b/src/app.rs\n\
+             @@ -1,3 +1,3 @@\n \
+             fn main() {\n\
+             -    run(1);\n\
+             +    run(2);\n \
+             }",
+        );
+        assert_eq!(
+            out.as_deref(),
+            Some("src/app.rs\n@@ -1,3 +1,3 @@\n fn main() {\n-    run(1);\n+    run(2);\n }")
+        );
+    }
+
+    #[test]
+    fn r_git_log_output_goes_through_the_log_compactor() {
+        let (a, b) = ("a".repeat(40), "b".repeat(40));
+        let text = format!(
+            "commit {a}\n\
+             Author: Casey Demo <casey@example.net>\n\
+             Date:   Wed Jan 7 08:30:00 2026 +1000\n\
+             \n    Bump version\n\
+             \n\
+             commit {b}\n\
+             Author: Casey Demo <casey@example.net>\n\
+             Date:   Thu Dec 31 23:59:59 2025 +1000\n\
+             \n    Initial commit"
+        );
+        let expected = format!(
+            "(all by Casey Demo)\n{} Bump version (2026-01-07)\n{} Initial commit (2025-12-31)",
+            &a[..10],
+            &b[..10]
+        );
+        assert_eq!(r_filter("git log", &text), Some(expected));
+    }
+
+    #[test]
+    fn r_git_branch_all_folds_remote_branches() {
+        let out = r_filter(
+            "git branch -a",
+            "* (HEAD detached at 1a2b3c4)\n  \
+             main\n  \
+             feature/login\n  \
+             remotes/origin/HEAD -> origin/main\n  \
+             remotes/origin/main\n  \
+             remotes/origin/feature/login\n  \
+             remotes/upstream/main\n  \
+             remotes/upstream/release/2.0",
+        );
+        assert_eq!(
+            out.as_deref(),
+            Some(
+                "* (HEAD detached at 1a2b3c4)\n  main\n  feature/login\n\
+                 origin/: HEAD -> main, main, feature/login\n\
+                 upstream/: main, release/2.0"
+            )
+        );
+    }
+
+    #[test]
+    fn r_wc_and_grep_output_go_through_their_compactors() {
+        let wc = r_filter(
+            "wc -l src/main.rs src/lib.rs",
+            "  120 src/main.rs\n   45 src/lib.rs\n  165 total",
+        );
+        assert_eq!(
+            wc.as_deref(),
+            Some("src/\n120 main.rs\n45 lib.rs\n165 total")
+        );
+        let grep = r_filter(
+            "grep -rn parse src",
+            "src/lib.rs-11-// helpers\n\
+             src/lib.rs:12:fn parse(input: &str) -> Ast {\n\
+             src/lib.rs-13-    let tokens = lex(input);\n\
+             src/lib.rs:14:    parse_tokens(&tokens)\n\
+             --\n\
+             src/main.rs:3:use widget::parse;\n\
+             src/main.rs-4-\n\
+             src/main.rs-notes\n\
+             grep: build: Is a directory",
+        );
+        assert_eq!(
+            grep.as_deref(),
+            Some(
+                "src/lib.rs-11-// helpers\n\
+                 src/lib.rs\n\
+                 12:fn parse(input: &str) -> Ast {\n\
+                 13-    let tokens = lex(input);\n\
+                 14:    parse_tokens(&tokens)\n\
+                 --\n\
+                 src/main.rs\n\
+                 3:use widget::parse;\n\
+                 4-\n\
+                 src/main.rs-notes\n\
+                 grep: build: Is a directory"
+            )
+        );
+    }
 }

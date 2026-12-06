@@ -9,3 +9,6 @@ assets/readme/**/*.svg text eol=lf
 hooks/*.wasm binary
 # Captured command output: byte-exact on every platform.
 tests/fixtures/*.txt text eol=lf
+# Fixture repos are LF on every platform, so the live and stale pair differ only by the operator.
+benchmarks/agentic/fixtures/shipping-report-live/repo/** text eol=lf
+benchmarks/agentic/fixtures/shipping-report-stale/repo/** text eol=lf

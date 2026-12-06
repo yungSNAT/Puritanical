@@ -1,6 +1,6 @@
 # Puritanical
 
-> Puritanical guides AI coding agents towards the smallest correct change: read the code and its callers, check that a reported bug still exists, reuse what is there and keep the behaviour callers rely on. It also sets plain, answer-first Australian English prose rules. Install with Node.js 18 or later: `npx github:yungSNAT/Puritanical --only codex` (swap `codex` for another agent id, drop `--only` to install for every detected agent, add `--dry-run` to preview). It supports 13 agents: Claude Code, Pi, Gemini CLI, Codex, Copilot CLI, OpenCode, Hermes Agent, and Cursor, Windsurf, Cline, Kiro, GitHub Copilot and Antigravity as project-scoped rule files. Licence: Apache-2.0 and MIT.
+> Puritanical guides AI coding agents towards the smallest correct change: read the code and its callers, check that a reported bug still exists, reuse what is there and keep the behaviour callers rely on. It also sets plain, answer-first Australian English prose rules. Install with Node.js 18 or later: `npx --allow-git=root github:yungSNAT/Puritanical --only codex` (swap `codex` for another agent id, drop `--only` to install for every detected agent, add `--dry-run` to preview). It supports 13 agents: Claude Code, Pi, Gemini CLI, Codex, Copilot CLI, OpenCode, Hermes Agent, and Cursor, Windsurf, Cline, Kiro, GitHub Copilot and Antigravity as project-scoped rule files. Licence: Apache-2.0 and MIT.
 
 ## Start here
 

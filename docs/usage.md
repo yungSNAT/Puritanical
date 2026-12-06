@@ -5,34 +5,34 @@ The details the [README](../README.md) leaves out.
 ## Upgrading
 
 ```bash
-npx github:yungSNAT/Puritanical --update
+npx --allow-git=root github:yungSNAT/Puritanical --update
 ```
 
-That refreshes every agent that already has Puritanical and installs it into none that don't. Plain `npx github:yungSNAT/Puritanical` does not upgrade: every install path skips what is already present, so an upgrade run reports success and changes nothing. `--update` pairs the refresh with that check.
+That refreshes every agent that already has Puritanical and installs it into none that don't. Plain `npx --allow-git=root github:yungSNAT/Puritanical` does not upgrade: every install path skips what is already present, so an upgrade run reports success and changes nothing. `--update` pairs the refresh with that check.
 
 Puritanical was formerly Chisle. From a Chisle install, `--update` moves the old state and settings to the new names and replaces the old plugin, extension, hooks, skills and rule blocks; [INSTALL.md](../INSTALL.md#upgrading-from-3x) lists what it covers.
 
 Update one agent at a time with `--only`:
 
 ```bash
-npx github:yungSNAT/Puritanical --update --only claude     # or: claude plugin update puritanical@puritanical
-npx github:yungSNAT/Puritanical --update --only pi         # or: pi install git:github.com/yungSNAT/Puritanical
-npx github:yungSNAT/Puritanical --update --only gemini     # or: gemini extensions install https://github.com/yungSNAT/Puritanical
-npx github:yungSNAT/Puritanical --update --only codex
-npx github:yungSNAT/Puritanical --update --only opencode   # ruleset + skills + the compression plugin
-npx github:yungSNAT/Puritanical --update --only hermes
+npx --allow-git=root github:yungSNAT/Puritanical --update --only claude     # or: claude plugin update puritanical@puritanical
+npx --allow-git=root github:yungSNAT/Puritanical --update --only pi         # or: pi install git:github.com/yungSNAT/Puritanical
+npx --allow-git=root github:yungSNAT/Puritanical --update --only gemini     # or: gemini extensions install https://github.com/yungSNAT/Puritanical
+npx --allow-git=root github:yungSNAT/Puritanical --update --only codex
+npx --allow-git=root github:yungSNAT/Puritanical --update --only opencode   # ruleset + skills + the compression plugin
+npx --allow-git=root github:yungSNAT/Puritanical --update --only hermes
 ```
 
 Cursor, Windsurf, Cline, Kiro, Copilot and Antigravity keep their rule file **inside the repo**, because that is how those agents load rules:
 
 ```bash
 cd ~/code/my-project
-npx github:yungSNAT/Puritanical --update --only cursor
+npx --allow-git=root github:yungSNAT/Puritanical --update --only cursor
 ```
 
 `--update` looks for that file in the current directory, so running it from `~` reports "Nothing to update" even when the project is set up correctly. Run it once per repo that has one. Full table, including what each agent's update actually refreshes: [INSTALL.md](../INSTALL.md#per-agent).
 
-Not sure what you are running? `npx github:yungSNAT/Puritanical --list` prints the agents it detects, and `claude plugin list` shows the installed plugin and its version.
+Not sure what you are running? `npx --allow-git=root github:yungSNAT/Puritanical --list` prints the agents it detects, and `claude plugin list` shows the installed plugin and its version.
 
 Puritanical checks this fork's GitHub releases on session start and mentions it once when a **major** version is out
  (cached 3 days, `PURITANICAL_UPDATE_CHECK=0` to silence). Minor and patch releases stay quiet on purpose.
@@ -59,7 +59,7 @@ The package loads the zero-dependency extension and `puritanical` skill globally
 Two places, both measured rather than estimated:
 
 ```bash
-npx github:yungSNAT/Puritanical --stats      # what the compressor has saved, cumulative
+npx --allow-git=root github:yungSNAT/Puritanical --stats      # what the compressor has saved, cumulative
 ```
 
 ```text
@@ -106,16 +106,16 @@ Paths are relative to the directory the server starts in: an absolute path or on
 
 ## Trim unused tool schemas and skill descriptions (Claude Code)
 
-Every request carries the schema of every loaded tool and a description of every skill, whether or not the model ever uses them. `npx github:yungSNAT/Puritanical tools` reads your own transcripts and shows each heavy tool's schema size next to how often you called it in the last 30 days:
+Every request carries the schema of every loaded tool and a description of every skill, whether or not the model ever uses them. `npx --allow-git=root github:yungSNAT/Puritanical tools` reads your own transcripts and shows each heavy tool's schema size next to how often you called it in the last 30 days:
 
 ```bash
-npx github:yungSNAT/Puritanical tools                        # report only, changes nothing
-npx github:yungSNAT/Puritanical tools trim                   # deny the heavy tools you have not used
-npx github:yungSNAT/Puritanical tools trim --also Artifact   # also deny a rarely used one you pick
-npx github:yungSNAT/Puritanical tools restore                # remove exactly what trim added
+npx --allow-git=root github:yungSNAT/Puritanical tools                        # report only, changes nothing
+npx --allow-git=root github:yungSNAT/Puritanical tools trim                   # deny the heavy tools you have not used
+npx --allow-git=root github:yungSNAT/Puritanical tools trim --also Artifact   # also deny a rarely used one you pick
+npx --allow-git=root github:yungSNAT/Puritanical tools restore                # remove exactly what trim added
 ```
 
-`trim` writes whole-tool entries to `permissions.deny` in `settings.json`, which drops those schemas from every request, and lists skills the model never invoked as `skillOverrides: { name: "name-only" }`, which keeps them listed and callable by name without their descriptions; it never denies core tools (Bash, Read, Edit, Write, Grep, Agent and the like) or MCP tools, and leaves your own deny rules and skill overrides alone. `--days N` changes the window, `--dry-run` previews. `npx github:yungSNAT/Puritanical --uninstall` also removes what `trim` added. On the agentic suite it cut cost per request by 10% with no trimmed tool ever needed.
+`trim` writes whole-tool entries to `permissions.deny` in `settings.json`, which drops those schemas from every request, and lists skills the model never invoked as `skillOverrides: { name: "name-only" }`, which keeps them listed and callable by name without their descriptions; it never denies core tools (Bash, Read, Edit, Write, Grep, Agent and the like) or MCP tools, and leaves your own deny rules and skill overrides alone. `--days N` changes the window, `--dry-run` previews. `npx --allow-git=root github:yungSNAT/Puritanical --uninstall` also removes what `trim` added. On the agentic suite it cut cost per request by 10% with no trimmed tool ever needed.
 
 ## Resume nudge (Claude Code)
 
@@ -124,8 +124,8 @@ The prompt cache lives about an hour. When you send the first prompt after a gap
 ## See what it would do, before it does it
 
 ```bash
-npx github:yungSNAT/Puritanical --dry-run    # prints every file it would touch, changes nothing
-npx github:yungSNAT/Puritanical --stats      # prints what it has saved, changes nothing
+npx --allow-git=root github:yungSNAT/Puritanical --dry-run    # prints every file it would touch, changes nothing
+npx --allow-git=root github:yungSNAT/Puritanical --stats      # prints what it has saved, changes nothing
 ```
 
 Want the savings measured on your own work rather than ours? Clone the repo and replay the compressor over local transcripts. It reads them locally, writes nothing, and reports the input the hook would have stripped:
@@ -199,7 +199,7 @@ read, so they can't honor this key.
 
 ## Multi-agent
 
-Ships to thirteen agents: Claude Code and Pi get both axes, live `/puritanical` toggling, and a status badge; OpenCode gets both axes too — the global fenced ruleset, on-demand skills, and a native compression plugin — but no live toggle; Copilot CLI gets both axes through its global instructions file and a `postToolUse` hook, also without a live toggle; Cursor, Windsurf, Cline, Kiro, Antigravity, Codex, Gemini, and Copilot get the always-on ruleset; Hermes gets the skills as `/puritanical` commands. `npx github:yungSNAT/Puritanical mcp wrap` adds MCP tool-output compression to Cursor, Windsurf, Cline, Kiro, Gemini, Qwen Code, Copilot CLI, Antigravity, Codex and GitHub Copilot in VS Code ([details](../INSTALL.md#mcp-output-compression-any-agent)). Per-agent static copies come from `tools/src/rules.rs`; Pi uses its package extension plus the Agent Skills standard. See [agent portability](agent-portability.md).
+Ships to thirteen agents: Claude Code and Pi get both axes, live `/puritanical` toggling, and a status badge; OpenCode gets both axes too — the global fenced ruleset, on-demand skills, and a native compression plugin — but no live toggle; Copilot CLI gets both axes through its global instructions file and a `postToolUse` hook, also without a live toggle; Cursor, Windsurf, Cline, Kiro, Antigravity, Codex, Gemini, and Copilot get the always-on ruleset; Hermes gets the skills as `/puritanical` commands. `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap` adds MCP tool-output compression to Cursor, Windsurf, Cline, Kiro, Gemini, Qwen Code, Copilot CLI, Antigravity, Codex and GitHub Copilot in VS Code ([details](../INSTALL.md#mcp-output-compression-any-agent)). Per-agent static copies come from `tools/src/rules.rs`; Pi uses its package extension plus the Agent Skills standard. See [agent portability](agent-portability.md).
 
 ## Prior art & what stacks with it
 
@@ -233,6 +233,6 @@ Never. Input validation, data-loss handling, security, and accessibility are off
 Designed not to: allowlist keeps `Read`/`Edit` exact, error-looking lines are salvaged from any elided region with the location line under them, an elided diff keeps its file and hunk headers unless they are more than half the cut, elided grep output keeps the first line of each file and counts the rest (a grouped file name that starts with a number, such as `123-file`, counts as a file after the blank line `rg --heading` prints, or first in the output when its number is no lower than the next row's), each up to 3,612 characters (past that, the cut keeps error-like lines alone), a JSON cut keeps every key outside the cut items and the first and last items of each long array, dedup only fires on byte-identical same-session repeats, and every tier has a kill switch. If it still bites you, file an issue. That's a bug, not the design.
 
 **Should the star count worry me?**
-Everyone starts at zero. Run `npx github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep MIT tool will ever ask for.
+Everyone starts at zero. Run `npx --allow-git=root github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep MIT tool will ever ask for.
 
 → [More FAQ](comparison.md)

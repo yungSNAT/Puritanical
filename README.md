@@ -9,9 +9,8 @@
 
 <div align="center">
 
-[![Tests](https://github.com/yungSNAT/Puritanical/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/test.yml) [![Codecov](https://codecov.io/gh/yungSNAT/Puritanical/branch/main/graph/badge.svg)](https://app.codecov.io/gh/yungSNAT/Puritanical/tree/main) [![CodeQL](https://github.com/yungSNAT/Puritanical/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/Puritanical/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/osv-scanner.yml) [![SonarQube Cloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_Puritanical&metric=alert_status)](https://sonarcloud.io/dashboard?id=yungSNAT_Puritanical) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/49fcc8a64d6b49c3a39656016bef7901)](https://app.codacy.com/gh/yungSNAT/Puritanical/dashboard)<br> [![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yungSNAT/Puritanical/badge)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/Puritanical)<br>
-[![Code licence](https://img.shields.io/github/license/yungSNAT/Puritanical?label=licence&color=66023C&labelColor=000000)](LICENSE) [![GitHub release](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fgithub.com%2FyungSNAT%2FPuritanical%2Freleases.atom&query=concat%28substring%28%27none%20published%27%2C1%2C14%20%2A%20not%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%29%29%2Csubstring-after%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%5B1%5D%2F%2A%5Blocal-name%28%29%3D%27link%27%5D%2F%40href%2C%27%2Freleases%2Ftag%2F%27%29%29&label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/Puritanical/releases) [![Fork parent](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2FyungSNAT%2FPuritanical&query=%24.parent.full_name&label=fork%20of&color=66023C&labelColor=000000)](https://github.com/JayPokale/Chisle)
+[![Tests](https://github.com/yungSNAT/Puritanical/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/test.yml) [![Codecov](https://codecov.io/gh/yungSNAT/Puritanical/branch/main/graph/badge.svg)](https://app.codecov.io/gh/yungSNAT/Puritanical/tree/main) [![SonarQube Cloud quality gate](https://sonarcloud.io/api/project_badges/measure?project=yungSNAT_Puritanical&metric=alert_status)](https://sonarcloud.io/dashboard?id=yungSNAT_Puritanical) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/49fcc8a64d6b49c3a39656016bef7901)](https://app.codacy.com/gh/yungSNAT/Puritanical/dashboard) [![CodeQL](https://github.com/yungSNAT/Puritanical/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/codeql.yml) [![OSV-Scanner](https://github.com/yungSNAT/Puritanical/actions/workflows/osv-scanner.yml/badge.svg?branch=main)](https://github.com/yungSNAT/Puritanical/actions/workflows/osv-scanner.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/yungSNAT/Puritanical/badge)](https://scorecard.dev/viewer/?uri=github.com/yungSNAT/Puritanical)<br>
+[![VirusTotal lookup](.github/assets/badges/virustotal.svg)](https://www.virustotal.com/gui/home/search) [![GitHub release](https://img.shields.io/badge/dynamic/xml?url=https%3A%2F%2Fgithub.com%2FyungSNAT%2FPuritanical%2Freleases.atom&query=concat%28substring%28%27none%20published%27%2C1%2C14%20%2A%20not%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%29%29%2Csubstring-after%28%2F%2F%2A%5Blocal-name%28%29%3D%27entry%27%5D%5B1%5D%2F%2A%5Blocal-name%28%29%3D%27link%27%5D%2F%40href%2C%27%2Freleases%2Ftag%2F%27%29%29&label=release&color=66023C&labelColor=000000)](https://github.com/yungSNAT/Puritanical/releases) [![Code licence](https://img.shields.io/github/license/yungSNAT/Puritanical?label=licence&color=66023C&labelColor=000000)](LICENSE)
 
 [Install](#install) · [Use](#use) · [The rules](#the-rules) · [Proof](#proof) · [FAQ](#faq) · [Development](#development) · [Credits](#credits) · [Licence](#licence)
 
@@ -20,7 +19,7 @@
 Puritanical guides coding agents towards the smallest correct change. It is for anyone who uses an AI coding agent (13 are supported, including Claude Code, Codex and Gemini CLI) and wants fewer needless edits. Install it with Node.js 18 or later:
 
 ```bash
-npx github:yungSNAT/Puritanical --only codex
+npx --allow-git=root github:yungSNAT/Puritanical --only codex
 ```
 
 Swap `codex` for another agent id, or drop `--only` to install for every agent it detects; add `--dry-run` to preview. [All install routes](INSTALL.md)
@@ -70,7 +69,7 @@ For dead code already in a Rust repository, `puritanical-tools prune` cuts what 
 
 Every check below is public and you can run it yourself.
 
-- **Tests and coverage.** `npm test` runs the Node suite. CI holds it to 100% line coverage on Node 22 and fails a pull request whose patch coverage on Codecov is under 100% ([`codecov.yml`](codecov.yml), [test workflow](.github/workflows/test.yml)). The Rust tools crate has its own tests: `cd tools && cargo test`.
+- **Tests and coverage.** `npm test` runs the Node suite. CI holds it to 100% line coverage on Node 22 and fails a pull request whose patch coverage on Codecov is under 100% ([`codecov.yml`](codecov.yml), [test workflow](.github/workflows/test.yml)). The Rust core and tools crates have their own tests: `cd core && cargo test`, `cd tools && cargo test`.
 - **The dependency guard.** `node --test tests/test_run.js` runs the opt-in guard ([what it refuses](INSTALL.md)) over a table of commands. Each command that adds or upgrades a package must be refused. A bare `npm install`, a global install, a `--dry-run` and commands such as `npm ci` and `cargo build` must pass, because a wrong refusal costs more than a miss. It also checks that the guard is off by default and that the command still runs if the hook fails.
 - **Generated files match their source.** `npm run check:rules` and `npm run check:readme-art` fail if a generated copy has drifted, and `check:readme-art` also fails if this section names an npm script or file that does not exist.
 - **Releases.** Each prebuilt `puritanical-tools` binary on the [releases page](https://github.com/yungSNAT/Puritanical/releases) has a `SHA256SUMS` entry and a signed provenance attestation: `gh attestation verify <binary> --repo yungSNAT/Puritanical`. [Steps](INSTALL.md)
@@ -80,7 +79,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 ## FAQ
 
-**How do I remove it?** Run `npx github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
+**How do I remove it?** Run `npx --allow-git=root github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
 
 **Will it make the agent write clever one-liners?** No. It prefers the plainest code that meets the request, and deleting code over adding it.
 
@@ -90,7 +89,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 **Which agents does it support, and what does it need?** 13 agents, listed in [INSTALL.md](INSTALL.md). The installer needs Node.js 18 or later.
 
-**Is it on npm?** Not yet. Install with `npx github:yungSNAT/Puritanical`.
+**Is it on npm?** Not yet. Install with `npx --allow-git=root github:yungSNAT/Puritanical`.
 
 ## Development
 
@@ -106,7 +105,7 @@ The generators and benchmark analysis are a Rust crate in [tools/](tools/); `cd 
 
 ### Project checks
 
-The test suite runs on Node.js 18, 20 and 22, and the [Rust workflow](.github/workflows/rust.yml) checks the tools crate on Linux, Windows and macOS. The [test workflow](.github/workflows/test.yml) holds the Node 22 run to 100% line coverage and sends its report to Codecov, beside the Rust crate's, and runs the quality grader's code answers inside its bubblewrap sandbox. CodeQL scans JavaScript, TypeScript, Python and GitHub Actions. OSV-Scanner checks dependency lockfiles for published advisories. The Codacy badge shows the hosted project grade. The [Codacy CLI workflow](https://github.com/yungSNAT/Puritanical/actions/workflows/codacy.yml) also publishes a downloadable report for each run. OpenSSF Scorecard assesses repository practices. The release badge reads the GitHub release feed.
+The test suite runs on Node.js 18, 20 and 22, and the [Rust workflow](.github/workflows/rust.yml) checks the tools crate on Linux, Windows and macOS and the Wasm core on Linux and Windows. The [test workflow](.github/workflows/test.yml) holds the Node 22 run to 100% line coverage and sends its report to Codecov, beside the reports for both Rust crates, and runs the quality grader's code answers inside its bubblewrap sandbox. CodeQL scans JavaScript, TypeScript, Python and GitHub Actions. OSV-Scanner checks dependency lockfiles for published advisories. The Codacy badge shows the hosted project grade. The [Codacy CLI workflow](https://github.com/yungSNAT/Puritanical/actions/workflows/codacy.yml) also publishes a downloadable report for each run. OpenSSF Scorecard assesses repository practices. The release badge reads the GitHub release feed.
 
 ## Credits
 

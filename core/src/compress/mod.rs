@@ -379,3 +379,138 @@ mod tests {
         assert!(bnd.len() <= 120);
     }
 }
+
+#[cfg(test)]
+mod g3_tests {
+    use super::{DEFAULT_MAX_CHARS, bound_for_opencode, duplicate_marker, is_ascii_hex};
+    use crate::utf16::{str_from_u16_lossy, u16_from_str};
+
+    fn bound(text: &str, max_chars: usize) -> Option<String> {
+        bound_for_opencode(&u16_from_str(text), None, max_chars).map(|v| str_from_u16_lossy(&v))
+    }
+
+    /// Cargo build output: `before` progress lines, the `errors` lines, then
+    /// `after` more progress lines.
+    fn build_log(before: usize, errors: &[String], after: usize) -> String {
+        let progress = |i: usize| format!("   Compiling widget_{i:02} v0.1.0");
+        let mut lines: Vec<String> = (0..before).map(progress).collect();
+        lines.extend(errors.iter().cloned());
+        lines.extend((before..before + after).map(progress));
+        lines.join("\n")
+    }
+
+    fn compile_error(i: usize) -> String {
+        format!("error: cannot compile module_{i:02}")
+    }
+
+    #[test]
+    fn g3_hex_digits_are_0_to_9_and_a_to_f_in_either_case() {
+        for (c, hex) in [
+            (b'0', true),
+            (b'9', true),
+            (b'A', true),
+            (b'F', true),
+            (b'a', true),
+            (b'f', true),
+            (b'/', false),
+            (b':', false),
+            (b'@', false),
+            (b'G', false),
+            (b'`', false),
+            (b'g', false),
+        ] {
+            assert_eq!(is_ascii_hex(u16::from(c)), hex, "{}", char::from(c));
+        }
+    }
+
+    #[test]
+    fn g3_an_earlier_duplicate_is_named_as_earlier() {
+        let out = duplicate_marker(
+            &u16_from_str("Bash"),
+            &u16_from_str("On branch main\nnothing to commit, working tree clean"),
+            true,
+        );
+        assert_eq!(
+            str_from_u16_lossy(&out),
+            "[puritanical: output byte-identical to an earlier Bash result \u{2014} 52 chars / 2 lines, unchanged. First lines:]\nOn branch main\nnothing to commit, working tree clean"
+        );
+    }
+
+    #[test]
+    fn g3_text_within_the_limit_is_left_alone() {
+        // A zero limit means the default of 8,000 chars.
+        assert_eq!(bound(&"x".repeat(DEFAULT_MAX_CHARS), 0), None);
+        assert_eq!(bound("short output", 12), None);
+    }
+
+    #[test]
+    fn g3_a_zero_limit_bounds_to_the_default() {
+        let text = "x".repeat(DEFAULT_MAX_CHARS + 1);
+        let out = bound(&text, 0).unwrap();
+        assert_eq!(out.chars().count(), DEFAULT_MAX_CHARS);
+        assert!(
+            out.contains("\n... [puritanical: rebound compressed output to 8,000 chars.] ...\n")
+        );
+    }
+
+    #[test]
+    fn g3_a_limit_under_7_keeps_only_a_prefix() {
+        assert_eq!(bound("abcdefghij", 5).as_deref(), Some("abcde"));
+        assert_eq!(bound("abcdefghij", 6).as_deref(), Some("abcdef"));
+    }
+
+    #[test]
+    fn g3_a_marker_longer_than_the_limit_is_cut_and_closed() {
+        // The full marker is 61 chars; a limit of 10 leaves room for its
+        // first 3 chars and the closing "] ..." only, and none for the text.
+        assert_eq!(
+            bound("abcdefghijklmnop", 10).as_deref(),
+            Some("\n...] ...\n")
+        );
+        assert_eq!(bound("abcdefghijklmnop", 7).as_deref(), Some("\n] ...\n"));
+    }
+
+    #[test]
+    fn g3_salvage_keeps_12_distinct_error_lines_at_most() {
+        // e00 twice (the repeat is dropped), then e01 to e13: e00 to e11 fill
+        // the 12 places and e12 and e13 are left out.
+        let mut errors = vec![compile_error(0), compile_error(0)];
+        errors.extend((1..14).map(compile_error));
+        let text = build_log(40, &errors, 40);
+        let out = bound(&text, 2000).unwrap();
+
+        let mut centre =
+            vec!["... [puritanical: rebound compressed output to 2,000 chars.] ...".to_string()];
+        centre.extend((0..12).map(compile_error));
+        let centre = centre.join("\n");
+        assert_eq!(centre.len(), 64 + 12 * 32);
+        // 2,000 - (448 + 2) = 1,550 chars of text: 775 from each end.
+        let expected = format!("{}\n{centre}\n{}", &text[..775], &text[text.len() - 775..]);
+        assert_eq!(out, expected);
+        assert_eq!(out.len(), 2000);
+        assert_eq!(out.matches("module_00").count(), 1);
+        assert!(!out.contains("module_12"));
+        assert!(!out.contains("module_13"));
+    }
+
+    #[test]
+    fn g3_salvage_stops_before_the_reserve_for_head_and_tail() {
+        // Limit 200 reserves 50 chars: the 62-char marker plus 2 error lines
+        // of 32 make 126, and a third would pass 150.
+        let errors: Vec<String> = (0..6).map(compile_error).collect();
+        let text = build_log(40, &errors, 40);
+        let out = bound(&text, 200).unwrap();
+
+        let centre = [
+            "... [puritanical: rebound compressed output to 200 chars.] ...".to_string(),
+            compile_error(0),
+            compile_error(1),
+        ]
+        .join("\n");
+        assert_eq!(centre.len(), 126);
+        // 200 - (126 + 2) = 72 chars of text: 36 from each end.
+        let expected = format!("{}\n{centre}\n{}", &text[..36], &text[text.len() - 36..]);
+        assert_eq!(out, expected);
+        assert!(!out.contains("module_02"));
+    }
+}

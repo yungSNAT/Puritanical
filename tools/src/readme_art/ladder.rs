@@ -225,7 +225,7 @@ fn printed(x: f64, y: f64, segs: &[(&str, &str)], fs: f64, at: f64, d: f64) -> S
     )
 }
 
-// ── Install: what `npx github:yungSNAT/Puritanical` prints (format copied from bin/install.js) ────
+// ── Install: what `npx --allow-git=root github:yungSNAT/Puritanical` prints (format copied from bin/install.js) ────
 const AGENTS: [&str; 6] = [
     "Claude Code",
     "Gemini CLI",
@@ -265,7 +265,7 @@ pub(super) fn install(t: &Theme, _: &Lang) -> String {
             16.0,
             848.0,
             388.0,
-            "~/app — npx github:yungSNAT/Puritanical",
+            "~/app — npx --allow-git=root github:yungSNAT/Puritanical",
         ),
         format!(
             "<g>{}{}{}</g>",
@@ -273,13 +273,16 @@ pub(super) fn install(t: &Theme, _: &Lang) -> String {
             typed(
                 t,
                 &cmd,
-                &[("$ ", t.faint), ("npx github:yungSNAT/Puritanical", t.text)]
+                &[
+                    ("$ ", t.faint),
+                    ("npx --allow-git=root github:yungSNAT/Puritanical", t.text)
+                ]
             ),
             install_output(t)
         ),
     ];
     let label = format!(
-        "Animated terminal: npx github:yungSNAT/Puritanical detects {}, installs into each, and prints \"Done. Restart your agent.\"",
+        "Animated terminal: npx --allow-git=root github:yungSNAT/Puritanical detects {}, installs into each, and prints \"Done. Restart your agent.\"",
         AGENTS.join(", ")
     );
     svg(t, 880.0, 420.0, &label, &o, "")
@@ -323,17 +326,17 @@ fn install_output(t: &Theme) -> String {
 const COMMANDS: [(&str, &str, &str); 8] = [
     (
         "$",
-        "npx github:yungSNAT/Puritanical",
+        "npx --allow-git=root github:yungSNAT/Puritanical",
         "wire every agent on this machine",
     ),
     (
         "$",
-        "npx github:yungSNAT/Puritanical --dry-run",
+        "npx --allow-git=root github:yungSNAT/Puritanical --dry-run",
         "preview first",
     ),
     (
         "$",
-        "npx github:yungSNAT/Puritanical --uninstall",
+        "npx --allow-git=root github:yungSNAT/Puritanical --uninstall",
         "put everything back",
     ),
     (">", "/puritanical off", "pause it"),
@@ -349,12 +352,12 @@ const COMMANDS: [(&str, &str, &str); 8] = [
     ),
     (
         "$",
-        "npx github:yungSNAT/Puritanical tools",
+        "npx --allow-git=root github:yungSNAT/Puritanical tools",
         "tool schemas you pay for but never use",
     ),
     (
         "$",
-        "npx github:yungSNAT/Puritanical mcp wrap",
+        "npx --allow-git=root github:yungSNAT/Puritanical mcp wrap",
         "trim MCP output in any agent",
     ),
 ];
@@ -370,7 +373,7 @@ pub(super) fn commands(t: &Theme, l: &Lang) -> String {
         ),
     ];
     for (i, &(p, c, _)) in COMMANDS.iter().enumerate() {
-        o.extend(command_row(t, i, (p, c), l.notes[i]));
+        o.extend(command_row(t, i, (p, c), &l.notes));
     }
     o.push("</g>".into());
     let sheet: Vec<String> = COMMANDS
@@ -388,8 +391,8 @@ pub(super) fn commands(t: &Theme, l: &Lang) -> String {
 }
 
 /// Row `i`: the prompt and command typed out, then its note.
-fn command_row(t: &Theme, i: usize, (p, c): (&str, &str), note: &str) -> [String; 2] {
-    let (fs, x, y0, lh) = (14.0, 40.0, 84.0, 27.0);
+fn command_row(t: &Theme, i: usize, (p, c): (&str, &str), notes: &[&str]) -> [String; 2] {
+    let (x, y0, lh) = (40.0, 84.0, 27.0);
     // Notes line up two characters after the prompt and the longest command.
     let longest = COMMANDS
         .iter()
@@ -397,6 +400,10 @@ fn command_row(t: &Theme, i: usize, (p, c): (&str, &str), note: &str) -> [String
         .max()
         .unwrap_or(0);
     let pad = (longest + 4) as f64;
+    // Shrink below 14 only when the widest row (padding, '# ' and note) would overflow the window.
+    let widest = notes.iter().map(|s| s.chars().count()).max().unwrap_or(0) as f64 + pad + 2.0;
+    let fs = 14f64.min((808.0 / (widest * ADV) * 10.0).floor() / 10.0);
+    let note = notes[i];
     let y = y0 + i as f64 * lh;
     let t0 = 0.5 + i as f64 * 0.85;
     let t1 = t0 + 0.45;

@@ -187,7 +187,7 @@ test('the update check asks the fork for its latest release', async t => {
   assert.equal(calls[0][0], 'https://api.github.com/repos/yungSNAT/Puritanical/releases/latest');
   assert.equal(calls[0][1]['User-Agent'], 'puritanical-update-check');
   assert.match(majorUpdateNotice('4.0.0', '5.0.0'),
-    /claude plugin update puritanical@puritanical`, or rerun the installer with `npx github:yungSNAT\/Puritanical --update`/);
+    /claude plugin update puritanical@puritanical`, or rerun the installer with `npx --allow-git=root github:yungSNAT\/Puritanical --update`/);
 });
 
 // ── installer: Claude Code ──────────────────────────────────────────────────
