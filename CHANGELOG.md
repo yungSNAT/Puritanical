@@ -5,6 +5,12 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Changed
+
+- CI now measures the Wasm core crate's line coverage on Linux, sends it to Codecov beside the tools crate's, and fails the core job if any core line goes unrun by its tests.
+
 ## [4.1.0] - 2026-12-06
 
 ### Added
