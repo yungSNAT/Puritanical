@@ -172,8 +172,9 @@ function copySkills(dstRoot, opts) {
     const files = fs.readdirSync(src); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
     if (!opts.dryRun) mkdirp(dst);
     for (const f of files) {
-      if (!isFile(path.join(src, f))) continue;
-      if (!opts.dryRun) copyFile(path.join(src, f), path.join(dst, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      const srcFile = path.join(src, f); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      if (!isFile(srcFile)) continue;
+      if (!opts.dryRun) copyFile(srcFile, path.join(dst, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
       written++;
     }
   }
