@@ -85,7 +85,7 @@ test('Claude hook writes a shape-preserving replacement, spill file, stats, and 
   makeDir(claudeDir, { recursive: true });
   writeText(under(claudeDir, '.puritanical-active'), 'on\n');
 
-  const text = bigOutput();
+  const text = bigOutput(200);
   const payload = {
     session_id: 'coverage-session',
     tool_use_id: 'coverage-call',
