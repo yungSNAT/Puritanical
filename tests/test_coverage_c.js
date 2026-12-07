@@ -5,7 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('child_process');
 const {
-  fs, absolutePath, listDir, loadModule, makeDir, readJson, readText,
+  fs, absolutePath, bigOutput, listDir, loadModule, makeDir, readJson, readText,
   repoPath, tempRoot, under, writeText,
 } = require('./helpers/sandbox');
 
@@ -32,13 +32,6 @@ function isolatedEnv(t, prefix, extra = {}) {
       ...extra,
     },
   };
-}
-
-function bigOutput(lines = 200) {
-  return Array.from(
-    { length: lines },
-    (_, i) => `line ${i} ${'x'.repeat(100)}`,
-  ).join('\n');
 }
 
 test('extractText returns null when an object cannot be JSON-stringified', () => {
@@ -92,7 +85,7 @@ test('Claude hook writes a shape-preserving replacement, spill file, stats, and 
   makeDir(claudeDir, { recursive: true });
   writeText(under(claudeDir, '.puritanical-active'), 'on\n');
 
-  const text = bigOutput();
+  const text = bigOutput(200);
   const payload = {
     session_id: 'coverage-session',
     tool_use_id: 'coverage-call',

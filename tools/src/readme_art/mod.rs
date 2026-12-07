@@ -24,7 +24,6 @@ use banner::{banner, stats};
 use coffee::{strip, support};
 use ladder::{commands, install, ladder};
 use race::trim;
-use strings::EN;
 
 const SANS: &str =
     "-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif";
@@ -90,36 +89,6 @@ const THEMES: [(&str, Theme); 2] = [
         },
     ),
 ];
-
-/// Prose inside the art; terminal commands, CLI output and code are inline.
-struct Lang {
-    pill: &'static str,
-    tag1: &'static str,
-    tag2: &'static str,
-    words: fn(usize, usize) -> String,
-    same: &'static str,
-    stats_title: &'static str,
-    tiles: [[&'static str; 2]; 4],
-    reads: &'static str,
-    kept: &'static str,
-    foot1: &'static str,
-    foot2: &'static str,
-    ladder_title: &'static str,
-    rungs: [[&'static str; 2]; 7],
-    request: &'static str,
-    reqs: [&'static str; 3],
-    answers: [&'static str; 3],
-    hit: fn(usize, &str) -> String,
-    sheet: &'static str,
-    notes: [&'static str; 8],
-    strip_title: &'static str,
-    strip_sub: &'static str,
-    free: &'static str,
-    not_free: &'static str,
-    body1: &'static str,
-    body2: &'static str,
-    button: &'static str,
-}
 
 // Rough rendered width: about 0.5em in the sans stack and 0.6em in mono.
 // fit() shrinks a font size until the text fits.
@@ -325,7 +294,7 @@ const LINE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" heig
 </svg>
 "##;
 
-type Panel = fn(&Theme, &Lang) -> String;
+type Panel = fn(&Theme) -> String;
 
 const PANELS: [(&str, Panel); 7] = [
     ("banner", banner),
@@ -343,7 +312,7 @@ pub fn files() -> Vec<(String, String)> {
     let mut out = vec![("line.svg".to_string(), LINE.to_string())];
     for (name, build) in PANELS.iter().chain(&[("install", install as Panel)]) {
         for (theme, t) in &THEMES {
-            out.push((format!("{name}-{theme}.svg"), build(t, &EN)));
+            out.push((format!("{name}-{theme}.svg"), build(t)));
         }
     }
     out

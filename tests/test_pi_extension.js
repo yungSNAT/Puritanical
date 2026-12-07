@@ -3,7 +3,7 @@
 
 const { test, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeDir, makeTempDir, remove, under, writeText } = require('./helpers/sandbox');
+const { bigOutput, makeDir, makeTempDir, remove, under, writeText } = require('./helpers/sandbox');
 const puritanicalExtension = require('../pi-extension');
 
 // Keep the developer's real puritanical config (e.g. sections.code=false) out of these tests.
@@ -25,10 +25,6 @@ afterEach(() => {
     else process.env[key] = value; // eslint-disable-line security/detect-object-injection -- Same fixed key.
   }
 });
-
-function bigOutput(lines = 500) {
-  return Array.from({ length: lines }, (_, i) => `line ${i} ${'x'.repeat(80)}`).join('\n');
-}
 
 function makeEventBus() {
   const listeners = new Map();

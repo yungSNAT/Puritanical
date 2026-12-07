@@ -6,7 +6,7 @@
 
 ## Checklist
 
-- [ ] `skills/puritanical/SKILL.md` is the source of truth, with no rule logic duplicated into hooks
+- [ ] `skills/puritanical/SKILL.md` and `BODY` in `tools/src/rules.rs` are both updated if behaviour changed, with no rule logic duplicated into hooks
 - [ ] Regenerated rule copies if behavior changed (`npm run build:rules`; `build:readme-art` for README art)
 - [ ] Hook changes preserve the flag-file security model (`O_NOFOLLOW`, `0600`)
 - [ ] `npm test` passes

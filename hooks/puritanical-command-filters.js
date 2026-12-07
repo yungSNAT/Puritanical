@@ -5,6 +5,7 @@
 'use strict';
 
 const coreWasm = require('./puritanical-core-wasm.cjs');
+const { envAssignEnd, wrappable } = coreWasm;
 
 // CSI and OSC escapes; kept exported for compatibility.
 // eslint-disable-next-line no-control-regex -- ANSI escapes are delimited by the ESC and BEL control characters.
@@ -12,9 +13,6 @@ const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
 
 let me = null;
 try { me = require('os').userInfo().username; } catch {}
-
-const envAssignEnd = (s, start) => coreWasm.envAssignEnd(s, start);
-const wrappable = segment => coreWasm.wrappable(segment);
 
 function kindsFor(command) {
   if (typeof command !== 'string' || !command.trim()) return null;

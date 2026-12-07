@@ -1,27 +1,6 @@
 #!/usr/bin/env node
 /* global process, require -- Node.js runtime */
 // puritanical: cross-platform installer.
-//
-// Detects the AI coding agents on this machine and installs Puritanical for each:
-//   - Claude Code  → plugin (marketplace add + install), fallback to standalone
-//                    hooks + settings.json merge + statusline badge
-//   - Pi           → Pi package (extension + skill)
-//   - Gemini CLI   → gemini extensions install
-//   - Codex        → fenced ruleset appended to ~/.codex/AGENTS.md
-//   - Copilot CLI  → fenced ruleset + postToolUse compression hook in ~/.copilot
-//   - OpenCode     → fenced ruleset + skills + plugin in its global config root
-//   - Hermes       → skills copy in ~/.hermes/skills (Agent Skills standard)
-//   - Cursor/Windsurf/Cline/Kiro/Copilot/Antigravity → project rule file dropped into CWD
-//
-// Usage:
-//   npx --allow-git=root github:yungSNAT/Puritanical                 auto-detect + install
-//   npx --allow-git=root github:yungSNAT/Puritanical --list          show detected agents, install nothing
-//   npx --allow-git=root github:yungSNAT/Puritanical --only claude   install for one agent
-//   npx --allow-git=root github:yungSNAT/Puritanical --dry-run       print actions, change nothing
-//   npx --allow-git=root github:yungSNAT/Puritanical --uninstall     remove what we installed
-//   npx --allow-git=root github:yungSNAT/Puritanical mcp wrap        route stdio MCP servers through the compressor
-//   npx --allow-git=root github:yungSNAT/Puritanical --help
-//
 // Pure stdlib, zero runtime deps.
 
 'use strict';

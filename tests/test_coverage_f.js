@@ -4,10 +4,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
 const {
   fs, exists, listDir, makeDir, readJson, readText, repoPath, restoreEnvironment,
-  saveEnvironment, tempRoot, under, writeJson, writeText,
+  runCLI: execCLI, saveEnvironment, tempRoot, under, writeJson, writeText,
 } = require('./helpers/sandbox');
 
 const { INSTALLERS } = require('../bin/lib/agents');
@@ -15,13 +14,12 @@ const { piSources } = require('../bin/lib/uninstall');
 const { writeAtomically } = require('../bin/lib/settings');
 const { exitWhenHostGone } = require('../hooks/puritanical-mcp-proxy');
 
-const CLI = repoPath('bin', 'install.js');
 const RECORD = '.puritanical-trimmed-tools.json';
 
 function runCLI(args, home) {
   const emptyPath = under(home, 'empty-path');
   makeDir(emptyPath, { recursive: true });
-  const result = spawnSync(process.execPath, [CLI, ...args, '--no-color'], {
+  return execCLI(args, {
     cwd: home,
     env: {
       ...process.env,
@@ -33,11 +31,7 @@ function runCLI(args, home) {
       NO_COLOR: '1',
       CI: '1',
     },
-    input: '',
-    encoding: 'utf8',
-    timeout: 15000,
   });
-  return { status: result.status, out: String(result.stdout || '') + String(result.stderr || '') };
 }
 
 function uninstallClaude(cfg, home) {

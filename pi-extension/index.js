@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getDefaultMode, getSections, filterSections, OLD_NAME, migrateOldConfig } = require('../hooks/puritanical-config');
-const { commandOf, duplicateMarker, limitsFor, transform, unsafeToolName } = require('../hooks/puritanical-compress-output');
+const { commandOf, duplicateMarker, envToolList, limitsFor, transform, unsafeToolName } = require('../hooks/puritanical-compress-output');
 const { requestedMode } = require('../hooks/puritanical-mode');
 
 const RULES_TYPE = 'puritanical-rules';
@@ -104,9 +104,8 @@ function appendSystemPrompt(systemPrompt, text) {
 
 function piToolAllowed(name) {
   if (!name || NEVER_COMPRESS.has(name.toLowerCase()) || unsafeToolName(name)) return false;
-  if (process.env.PURITANICAL_COMPRESS_TOOLS) {
-    return process.env.PURITANICAL_COMPRESS_TOOLS.split(',').map(s => s.trim()).filter(Boolean).includes(name);
-  }
+  const override = envToolList();
+  if (override) return override.includes(name);
   return SAFE_TOOLS.has(name.toLowerCase()) || name.startsWith('mcp__');
 }
 

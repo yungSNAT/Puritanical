@@ -1,11 +1,13 @@
 /* global __dirname, module, process, require -- Node.js runtime */
 'use strict';
 
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const REPO_ROOT = under(__dirname, '..', '..');
+const CLI = repoPath('bin', 'install.js');
 
 function under(base, ...parts) {
   // nosemgrep -- test-only helper; paths come from os.tmpdir() fixtures or the repository checkout, never from user input
@@ -130,6 +132,25 @@ function isolatedCompressionEnv(home) {
   return env;
 }
 
+function runCLI(args, { cwd, env, timeout = 15000 } = {}) {
+  const result = spawnSync(process.execPath, [CLI, ...args, '--no-color'], {
+    cwd,
+    env,
+    input: '',
+    encoding: 'utf8',
+    timeout,
+  });
+  return {
+    status: result.status === null ? 1 : result.status,
+    out: String(result.stdout || '') + String(result.stderr || ''),
+    error: result.error,
+  };
+}
+
+function bigOutput(lines = 500, prefix = 'line') {
+  return Array.from({ length: lines }, (_, i) => `${prefix} ${i} ${'x'.repeat(80)}`).join('\n');
+}
+
 module.exports = {
   fs,
   under,
@@ -155,4 +176,6 @@ module.exports = {
   saveEnvironment,
   restoreEnvironment,
   isolatedCompressionEnv,
+  runCLI,
+  bigOutput,
 };

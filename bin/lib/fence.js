@@ -9,7 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { REPO_ROOT } = require('./env');
+const { REPO_ROOT, isDir, isFile } = require('./env');
 const { NAME, OLD_NAME } = require('../../hooks/puritanical-config');
 
 const FENCE_BEGIN = '<!-- puritanical-begin -->';
@@ -157,18 +157,8 @@ function ownedSkillNames() {
   const srcRoot = path.join(REPO_ROOT, 'skills');
   try {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- This package's own skills/ directory.
-    return fs.readdirSync(srcRoot).filter(n => exists(path.join(srcRoot, n, 'SKILL.md')) && isDirEntry(path.join(srcRoot, n))); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename, javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    return fs.readdirSync(srcRoot).filter(n => exists(path.join(srcRoot, n, 'SKILL.md')) && isDir(path.join(srcRoot, n))); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename, javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   } catch { return []; }
-}
-
-function isDirEntry(p) {
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Entries of this package's skills/ directory or a package skill directory.
-  try { return fs.statSync(p).isDirectory(); } catch { return false; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-}
-
-function statFile(p) {
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Files inside one of this package's skill directories.
-  try { return fs.statSync(p).isFile(); } catch { return false; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
 }
 
 // Overwrites stale files, keeps foreign siblings, never touches files
@@ -182,8 +172,9 @@ function copySkills(dstRoot, opts) {
     const files = fs.readdirSync(src); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
     if (!opts.dryRun) mkdirp(dst);
     for (const f of files) {
-      if (!statFile(path.join(src, f))) continue;
-      if (!opts.dryRun) copyFile(path.join(src, f), path.join(dst, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      const srcFile = path.join(src, f); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      if (!isFile(srcFile)) continue;
+      if (!opts.dryRun) copyFile(srcFile, path.join(dst, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
       written++;
     }
   }

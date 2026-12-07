@@ -2,9 +2,9 @@
 
 //! The ladder, install and commands panels.
 
+use super::strings as s;
 use super::{
-    ADV, EASE, Lang, PLAIN, Theme, anim_n, esc, fit, fit_as, js, mono, n, r1, shown, svg, tspans,
-    win,
+    ADV, EASE, PLAIN, Theme, anim_n, esc, fit, fit_as, js, mono, n, r1, shown, svg, tspans, win,
 };
 
 // ── Ladder: the efficiency ladder, walked for three requests ──────────────────
@@ -22,18 +22,18 @@ type Scen = [(&'static str, usize, &'static str); 3];
 const L_D: f64 = L_SL * 3.0;
 const L_W: f64 = 880.0;
 
-pub(super) fn ladder(t: &Theme, l: &Lang) -> String {
+pub(super) fn ladder(t: &Theme) -> String {
     let scen: Scen = [
-        (l.reqs[0], 2, l.answers[0]),
-        (l.reqs[1], 3, l.answers[1]),
-        (l.reqs[2], 1, l.answers[2]),
+        (s::REQS[0], 2, s::ANSWERS[0]),
+        (s::REQS[1], 3, s::ANSWERS[1]),
+        (s::REQS[2], 1, s::ANSWERS[2]),
     ];
     let mut o = vec![
         format!(
             "<text x=\"28\" y=\"40\" font-size=\"{}\" font-weight=\"700\" fill=\"{}\">{}</text>",
-            fit(l.ladder_title, 16.0, 820.0),
+            fit(s::LADDER_TITLE, 16.0, 820.0),
             t.text,
-            esc(l.ladder_title)
+            esc(s::LADDER_TITLE)
         ),
         format!(
             "<path d=\"M46 {}V{}\" stroke=\"{}\" stroke-width=\"2\"/>",
@@ -43,10 +43,10 @@ pub(super) fn ladder(t: &Theme, l: &Lang) -> String {
         ),
     ];
     o.extend(ladder_marker(t, &scen));
-    for (r, rung) in l.rungs.iter().enumerate() {
+    for (r, rung) in s::RUNGS.iter().enumerate() {
         o.extend(ladder_rung(t, r, rung));
     }
-    o.extend(ladder_requests(t, l, &scen));
+    o.extend(ladder_requests(t, &scen));
     svg(
         t,
         L_W,
@@ -120,7 +120,7 @@ fn ladder_rung(t: &Theme, r: usize, [q, a]: &[&str; 2]) -> [String; 3] {
 }
 
 /// The footer: each request and the rung that answered it, in turn.
-fn ladder_requests(t: &Theme, l: &Lang, scen: &Scen) -> Vec<String> {
+fn ladder_requests(t: &Theme, scen: &Scen) -> Vec<String> {
     let yb = L_Y0 + 7.0 * L_RH + 8.0;
     let mut o = vec![format!(
         "<path d=\"M20 {}H{}\" stroke=\"{}\"/>",
@@ -129,19 +129,19 @@ fn ladder_requests(t: &Theme, l: &Lang, scen: &Scen) -> Vec<String> {
         t.border
     )];
     for (i, &(req, tgt, ans)) in scen.iter().enumerate() {
-        let s = i as f64 * L_SL;
-        let hit = s + 0.45 + tgt as f64 * 0.45 + 0.25;
+        let start = i as f64 * L_SL;
+        let hit = start + 0.45 + tgt as f64 * 0.45 + 0.25;
         let opacity = u8::from(i == scen.len() - 1);
-        let said = (l.hit)(tgt + 1, ans);
+        let said = s::hit(tgt + 1, ans);
         o.push(format!(
             "<text x=\"28\" y=\"{}\" font-size=\"{}\" fill=\"{}\" opacity=\"{opacity}\">{} <tspan fill=\"{}\" font-weight=\"600\">{}</tspan>{}</text>",
             n(yb + 12.0),
-            fit(&format!("{} {req}", l.request), 14.0, 470.0),
+            fit(&format!("{} {req}", s::REQUEST), 14.0, 470.0),
             t.muted,
-            esc(l.request),
+            esc(s::REQUEST),
             t.text,
             esc(req),
-            shown(s + 0.01, s + L_SL, L_D, 0.2)
+            shown(start + 0.01, start + L_SL, L_D, 0.2)
         ));
         o.push(format!(
             "<text x=\"{}\" y=\"{}\"{} text-anchor=\"end\" fill=\"{}\" opacity=\"{opacity}\">{}{}</text>",
@@ -150,7 +150,7 @@ fn ladder_requests(t: &Theme, l: &Lang, scen: &Scen) -> Vec<String> {
             mono(fit_as(&said, 14.0, 360.0, true)),
             t.green,
             esc(&said),
-            shown(hit, s + L_SL, L_D, 0.2)
+            shown(hit, start + L_SL, L_D, 0.2)
         ));
     }
     o
@@ -247,7 +247,7 @@ const I_X: f64 = 40.0;
 const I_Y0: f64 = 82.0;
 const I_D: f64 = 10.0;
 
-pub(super) fn install(t: &Theme, _: &Lang) -> String {
+pub(super) fn install(t: &Theme) -> String {
     let out = I_D - 0.6;
     let cmd = Typing {
         id: "cmd",
@@ -363,17 +363,17 @@ const COMMANDS: [(&str, &str, &str); 8] = [
 ];
 const C_D: f64 = 11.0;
 
-pub(super) fn commands(t: &Theme, l: &Lang) -> String {
+pub(super) fn commands(t: &Theme) -> String {
     let out = C_D - 0.6;
     let mut o = vec![
-        win(t, 16.0, 16.0, 848.0, 280.0, l.sheet),
+        win(t, 16.0, 16.0, 848.0, 280.0, s::SHEET),
         format!(
             "<g>{}",
             anim_n("opacity", &[(out, 1.0), (out + 0.3, 0.0)], C_D, PLAIN)
         ),
     ];
     for (i, &(p, c, _)) in COMMANDS.iter().enumerate() {
-        o.extend(command_row(t, i, (p, c), &l.notes));
+        o.extend(command_row(t, i, (p, c), &s::NOTES));
     }
     o.push("</g>".into());
     let sheet: Vec<String> = COMMANDS

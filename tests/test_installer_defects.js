@@ -13,7 +13,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
 const {
-  exists, makeDir, readText, repoPath, under, writeText,
+  exists, makeDir, readText, repoPath, runCLI: execCLI, under, writeText,
 } = require('./helpers/sandbox');
 
 const FENCE = require('../bin/lib/fence');
@@ -21,16 +21,9 @@ const ENV = require('../bin/lib/env');
 const S = require('../bin/lib/settings');
 const CONFIG = require('../hooks/puritanical-config');
 
-const CLI = repoPath('bin', 'install.js');
-
 isolateWorkingDirectory();
 
-function runCLI(args, env) {
-  const r = spawnSync(process.execPath, [CLI, ...args, '--no-color'], {
-    encoding: 'utf8', timeout: 15000, input: '', env: { ...process.env, CI: '1', ...env },
-  });
-  return { status: r.status === null ? 1 : r.status, out: String(r.stdout || '') + String(r.stderr || '') };
-}
+const runCLI = (args, env) => execCLI(args, { env: { ...process.env, CI: '1', ...env } });
 
 // ── 1. fenced-block removal leaves the rest of the file alone ────────────────
 

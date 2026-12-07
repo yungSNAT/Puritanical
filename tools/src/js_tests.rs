@@ -199,18 +199,13 @@ fn locale_compare_follows_the_root_collation() {
 
 #[test]
 fn split_cell_matches_the_greedy_pattern() {
-    let arm = |c: char| is_word(c) || c == '.' || c == '-';
-    assert_eq!(
-        split_cell("cache__chisle-3.13.json", arm),
-        Some(("cache", "chisle-3.13"))
-    );
-    assert_eq!(split_cell("a___b.json", is_word), Some(("a_", "b")));
-    assert_eq!(split_cell("a__b__.json", is_word), Some(("a", "b__")));
-    assert_eq!(split_cell("a__b-c.json", is_word), None);
-    assert_eq!(split_cell("__b.json", is_word), None);
-    assert_eq!(split_cell("a__b.txt", is_word), None);
-    assert_eq!(split_cell("a\n__b.json", is_word), None);
-    assert_eq!(split_cell("é__b.json", is_word), Some(("é", "b")));
+    assert_eq!(split_cell("a___b.json"), Some(("a_", "b")));
+    assert_eq!(split_cell("a__b__.json"), Some(("a", "b__")));
+    assert_eq!(split_cell("a__b-c.json"), None);
+    assert_eq!(split_cell("__b.json"), None);
+    assert_eq!(split_cell("a__b.txt"), None);
+    assert_eq!(split_cell("a\n__b.json"), None);
+    assert_eq!(split_cell("é__b.json"), Some(("é", "b")));
 }
 
 #[test]

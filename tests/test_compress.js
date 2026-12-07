@@ -6,7 +6,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  exists, listDir, makeTempDir, readText, remove, repoPath, under, writeText,
+  bigOutput, exists, listDir, makeTempDir, readText, remove, repoPath, under, writeText,
 } = require('./helpers/sandbox');
 
 const {
@@ -15,10 +15,6 @@ const {
 } = require('../hooks/puritanical-compress-output');
 
 const FULL = THRESHOLDS;
-
-function bigOutput(lines, prefix) {
-  return Array.from({ length: lines }, (_, i) => `${prefix || 'line'} ${i} ${'x'.repeat(80)}`).join('\n');
-}
 
 // ── extractText ──────────────────────────────────────────────────────────────
 

@@ -15,10 +15,6 @@ const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanica
 const OLD_RULES = require('./old-rules');
 const SHIPPED_RULES = require('./shipped-rules');
 
-const COMPRESSOR = ['puritanical-compress-output.js', 'puritanical-command-filters.js', 'puritanical-config.js',
-  'puritanical-core-wasm.cjs', 'puritanical-core.wasm'];
-const COMMONJS_PACKAGE = '{ "type": "commonjs" }\n';
-
 function blankLine() { process.stdout.write('\n'); }
 function failure(e, fallback) { return (e && e.message) || fallback; }
 
@@ -95,12 +91,11 @@ function installCodex(ctx) {
 // V1 gets plugins/puritanical.js; V2 gets the directory plugin plugins/puritanical/.
 // The source entrypoints stay separate and both load the same CommonJS core.
 // puritanical-hooks/package.json pins that core as CommonJS under type:module roots.
-function opencodePluginFiles(entryDir, hooksDir, v2) {
-  const entry = v2
+function opencodePluginFiles(entryDir, v2) {
+  return v2
     ? [['.opencode/plugins-v2/puritanical/index.mjs', path.join(entryDir, 'index.js')], // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
       ['.opencode/plugins-v2/puritanical/setup.cjs', path.join(entryDir, 'setup.cjs')]] // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
     : [['.opencode/plugins/puritanical.mjs', path.join(entryDir, 'puritanical.js')]]; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  return entry.concat(COMPRESSOR.map(f => ['hooks/' + f, path.join(hooksDir, f)])); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 }
 
 function copyOpencodePlugin(root, major) {
@@ -108,11 +103,10 @@ function copyOpencodePlugin(root, major) {
   const v2 = major >= 2;
   const entryDir = v2 ? path.join(pluginDir, 'puritanical') : pluginDir; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   const hooksDir = path.join(entryDir, 'puritanical-hooks'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  const files = opencodePluginFiles(entryDir, hooksDir, v2);
-  FENCE.mkdirp(hooksDir);
+  const files = opencodePluginFiles(entryDir, v2);
+  copyCompressor(hooksDir);
   for (const [src, dst] of files) FENCE.copyFile(path.join(ENV.REPO_ROOT, src), dst);
-  FENCE.writeText(path.join(hooksDir, 'package.json'), COMMONJS_PACKAGE); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  return files.length + 1;
+  return files.length + ENV.COMPRESSOR.length + 1;
 }
 
 function installOpencode(ctx) {
@@ -175,8 +169,8 @@ function copilotHookConfig(hookPath) {
 
 function copyCompressor(hooksDir) {
   FENCE.mkdirp(hooksDir);
-  for (const f of COMPRESSOR) FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', f), path.join(hooksDir, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  FENCE.writeText(path.join(hooksDir, 'package.json'), COMMONJS_PACKAGE); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  for (const f of ENV.COMPRESSOR) FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', f), path.join(hooksDir, f)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  FENCE.writeText(path.join(hooksDir, 'package.json'), ENV.COMMONJS_PACKAGE); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 }
 
 function installCopilotCli(ctx) {

@@ -2,7 +2,8 @@
 
 //! The trim panel.
 
-use super::{Lang, PLAIN, Theme, anim_n, esc, fit, mono, n, r1, svg, tspans, win};
+use super::strings as s;
+use super::{PLAIN, Theme, anim_n, esc, fit, mono, n, r1, svg, tspans, win};
 
 // ── Trim: what the tool-output compressor does to one oversized output ───────
 const T_Y0: f64 = 76.0;
@@ -50,11 +51,11 @@ fn trim_left(t: &Theme) -> Vec<Vec<Seg<'static>>> {
     left
 }
 
-pub(super) fn trim(t: &Theme, l: &Lang) -> String {
+pub(super) fn trim(t: &Theme) -> String {
     let (w, h, d) = (880.0, 396.0, T_D);
     let mut o = vec![
         win(t, 16.0, 16.0, 416.0, 330.0, "bash · npm test"),
-        win(t, 448.0, 16.0, 416.0, 330.0, l.reads),
+        win(t, 448.0, 16.0, 416.0, 330.0, s::READS),
         trim_scan(t),
         format!("<g{}>", mono(12.5)),
     ];
@@ -64,7 +65,7 @@ pub(super) fn trim(t: &Theme, l: &Lang) -> String {
             .enumerate()
             .map(|(i, segs)| trim_raw(i, segs)),
     );
-    for (row, (li, segs)) in trim_right(t, l).iter().enumerate() {
+    for (row, (li, segs)) in trim_right(t).iter().enumerate() {
         let at = t_at(*li) + 0.15;
         o.push(format!(
             "<text x=\"462\" y=\"{}\">{}{}</text>",
@@ -79,7 +80,7 @@ pub(super) fn trim(t: &Theme, l: &Lang) -> String {
         ));
     }
     o.push("</g>".into());
-    o.extend(trim_foot(t, l, w));
+    o.extend(trim_foot(t, w));
     svg(
         t,
         w,
@@ -113,7 +114,7 @@ fn trim_scan(t: &Theme) -> String {
 }
 
 /// What Claude reads: each line with the raw line it came from.
-fn trim_right(t: &Theme, l: &Lang) -> [(usize, Vec<(&'static str, &'static str)>); 10] {
+fn trim_right(t: &Theme) -> [(usize, Vec<(&'static str, &'static str)>); 10] {
     [
         (0, vec![("> chisle@3.12.1 test", t.soft)]),
         (1, vec![("✓", t.green), (" retry backs off", t.soft)]),
@@ -127,7 +128,7 @@ fn trim_right(t: &Theme, l: &Lang) -> [(usize, Vec<(&'static str, &'static str)>
         (9, vec![("     full output saved to a file] ...", t.accent)]),
         (
             10,
-            vec![("✗ spill file is owner-only", t.red), (l.kept, t.green)],
+            vec![("✗ spill file is owner-only", t.red), (s::KEPT, t.green)],
         ),
         (11, vec![("  AssertionError: 0o644 !== 0o600", t.red)]),
         (12, vec![("ℹ tests 246  pass 245  fail 1", t.soft)]),
@@ -165,15 +166,15 @@ fn trim_raw(i: usize, segs: &[Seg]) -> String {
 }
 
 /// The 2 footers that swap as the scan finishes.
-fn trim_foot(t: &Theme, l: &Lang, w: f64) -> [String; 2] {
+fn trim_foot(t: &Theme, w: f64) -> [String; 2] {
     let d = T_D;
     [
         format!(
             "<text x=\"{}\" y=\"376\" font-size=\"{}\" fill=\"{}\" text-anchor=\"middle\" opacity=\"0\">{}{}</text>",
             n(w / 2.0),
-            fit(l.foot1, 15.5, 820.0),
+            fit(s::FOOT1, 15.5, 820.0),
             t.muted,
-            esc(l.foot1),
+            esc(s::FOOT1),
             anim_n(
                 "opacity",
                 &[
@@ -190,9 +191,9 @@ fn trim_foot(t: &Theme, l: &Lang, w: f64) -> [String; 2] {
         format!(
             "<text x=\"{}\" y=\"376\" font-size=\"{}\" font-weight=\"700\" fill=\"{}\" text-anchor=\"middle\">{}{}</text>",
             n(w / 2.0),
-            fit(l.foot2, 15.5, 760.0),
+            fit(s::FOOT2, 15.5, 760.0),
             t.accent,
-            esc(l.foot2),
+            esc(s::FOOT2),
             anim_n(
                 "opacity",
                 &[(6.1, 0.0), (6.4, 1.0), (d - 0.5, 1.0), (d - 0.2, 0.0)],

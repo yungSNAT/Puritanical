@@ -249,10 +249,6 @@ function filterSections(content, sections, proseHeadings, codeHeadings) {
 // (schemastore: claude-code-settings.json), and `/output-style` persists the
 // selection to .claude/settings.local.json at the local project level, so the
 // active style IS readable — it just isn't in the SessionStart payload.
-//
-// Kept dependency-free on purpose: this file is copied standalone into
-// the OpenCode plugin's puritanical-hooks/ directory, so it must not require anything
-// outside itself.
 
 // Claude Code parses settings.json with strict JSON, but users do leave
 // comments in it. Tolerate that rather than silently reading no style.

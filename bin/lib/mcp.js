@@ -1,4 +1,4 @@
-/* global __dirname, module, process, require -- Node.js runtime */
+/* global module, process, require -- Node.js runtime */
 // puritanical — `npx --allow-git=root github:yungSNAT/Puritanical mcp <wrap|unwrap|status>`: route stdio MCP servers
 // through hooks/puritanical-mcp-proxy.js so their oversized tool results get the
 // same compression Claude Code and Pi get from PostToolUse.
@@ -13,32 +13,29 @@
 //
 // Claude Code is never a target: its PostToolUse hook already compresses
 // mcp__* output, and wrapping would only add a process per server.
-// Codex (TOML config) is not wrapped automatically.
 
 'use strict';
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { getConfigDir, getOldConfigDir, OLD_NAME, readSettingsText, secureDirectory } = require('../../hooks/puritanical-config');
+const { REPO_ROOT, COMPRESSOR, COMMONJS_PACKAGE, homeDir, copilotDir } = require('./env');
+const { readStats } = require('./star');
 const { writeAtomically } = require('./settings');
 
-const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PROXY_FILE = 'puritanical-mcp-proxy.js';
 // The proxy as `mcp wrap` installed it before 4.0.0: still recognised as wrapped.
 const OLD_PROXY_FILE = OLD_NAME + '-mcp-proxy.js';
-const PROXY_SOURCES = ['puritanical-mcp-proxy.js', 'puritanical-compress-output.js', 'puritanical-config.js',
-  'puritanical-command-filters.js', 'puritanical-core-wasm.cjs', 'puritanical-core.wasm'];
+const PROXY_SOURCES = [PROXY_FILE, ...COMPRESSOR];
 
-function home() { return process.env.PURITANICAL_HOME || os.homedir(); }
 function proxyDir() { return path.join(getConfigDir(), 'mcp-proxy'); }
 function oldProxyDir() { return path.join(getOldConfigDir(), 'mcp-proxy'); }
 
 // VS Code-family user dirs, for Cline's global MCP settings.
 function vscodeUserDirs() {
-  const base = process.platform === 'darwin' ? path.join(home(), 'Library', 'Application Support')
-    : process.platform === 'win32' ? (process.env.APPDATA || path.join(home(), 'AppData', 'Roaming'))
-    : (process.env.XDG_CONFIG_HOME || path.join(home(), '.config'));
+  const base = process.platform === 'darwin' ? path.join(homeDir(), 'Library', 'Application Support')
+    : process.platform === 'win32' ? (process.env.APPDATA || path.join(homeDir(), 'AppData', 'Roaming'))
+    : (process.env.XDG_CONFIG_HOME || path.join(homeDir(), '.config'));
   return ['Code', 'Code - Insiders', 'VSCodium', 'Cursor', 'Windsurf'].map(n => path.join(base, n, 'User')); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 }
 
@@ -46,8 +43,8 @@ function vscodeUserDirs() {
 // unless the target names another key (VS Code: "servers"); Codex keeps
 // `[mcp_servers.<name>]` tables in TOML.
 function targets() {
-  const h = home();
-  const copilot = process.env.COPILOT_HOME || path.join(h, '.copilot');
+  const h = homeDir();
+  const copilot = copilotDir();
   const codex = process.env.CODEX_HOME || path.join(h, '.codex');
   const list = [
     ['cursor', 'Cursor', path.join(h, '.cursor', 'mcp.json')],
@@ -259,7 +256,7 @@ function installProxy() {
   const pkg = path.join(dir, 'package.json');
   clearProxyEntry(pkg);
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Exclusive create of package.json in the checked mcp-proxy folder.
-  fs.writeFileSync(pkg, '{ "type": "commonjs" }\n', { flag: 'wx' }); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  fs.writeFileSync(pkg, COMMONJS_PACKAGE, { flag: 'wx' }); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   return path.join(dir, PROXY_FILE);
 }
 
@@ -346,10 +343,8 @@ function runTarget(t, o, proxy, out) {
 
 function printSavings(out) {
   const dir = process.env.PURITANICAL_STATE_DIR || getConfigDir();
-  let stats = null;
-  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Fixed ledger name in PURITANICAL_STATE_DIR or the Puritanical config directory.
-  try { stats = JSON.parse(fs.readFileSync(path.join(dir, '.puritanical-compress-stats.json'), 'utf8')); } catch {} // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-  out('\n  saved so far: ' + (stats && Number.isFinite(stats.savedChars)
+  const stats = readStats(dir);
+  out('\n  saved so far: ' + (stats
     ? stats.savedChars.toLocaleString('en-US') + ' chars over ' + stats.events + ' tool result(s)'
     : 'nothing yet') + '  (' + dir + ')');
 }

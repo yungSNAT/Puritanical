@@ -19,10 +19,7 @@ const { spawnSync } = require('child_process');
 const {
   isCopilotPayload, copilotToolAllowed, processPayload, SAFE_TOOLS_COPILOT,
 } = require('../hooks/puritanical-compress-output');
-
-function bigOutput(lines, prefix) {
-  return Array.from({ length: lines }, (_, i) => `${prefix || 'line'} ${i} ${'x'.repeat(80)}`).join('\n');
-}
+const { bigOutput } = require('./helpers/sandbox');
 
 function copilotPayload(overrides) {
   return Object.assign({

@@ -35,3 +35,7 @@ pub fn ok(out: &Out) -> &str {
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
     &out.stdout
 }
+
+pub fn utf8(p: &Path) -> &str {
+    p.to_str().expect("UTF-8 path")
+}
