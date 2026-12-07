@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  fs, exists, listDir, makeDir, readJson, readText, restoreEnvironment,
+  fs, exists, listDir, makeDir, readJson, readText, repoPath, restoreEnvironment,
   runCLI: execCLI, saveEnvironment, tempRoot, under, writeJson, writeText,
 } = require('./helpers/sandbox');
 
