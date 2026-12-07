@@ -117,14 +117,7 @@ pub(super) fn allowed(ctx: &Ctx, name: &str, pi: bool) -> bool {
 
 /// Thousands separators, as `toLocaleString('en-US')` writes a whole number.
 pub(super) fn group(x: f64) -> String {
-    let digits = js::num(x.abs());
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
+    let out = js::group_digits(&js::num(x.abs()));
     if x < 0.0 { format!("-{out}") } else { out }
 }
 

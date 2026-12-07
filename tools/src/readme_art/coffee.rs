@@ -2,7 +2,8 @@
 
 //! The support strip and card.
 
-use super::{EASE, Lang, PLAIN, TRANSLATE, Theme, anim, anim_n, esc, fit, mono, n, r1, strs, svg};
+use super::strings as s;
+use super::{EASE, PLAIN, TRANSLATE, Theme, anim, anim_n, esc, fit, mono, n, r1, strs, svg};
 
 // ── Support: the coffee ask, as a slim strip (top) and a full card (bottom) ──
 const BMC: &str = "#FFDD00";
@@ -36,7 +37,7 @@ fn cup(t: &Theme, x: f64, y: f64, s: f64) -> String {
 }
 
 /// The yellow button, with a light sweep across it every few seconds.
-fn coffee_button(l: &Lang, rect: [f64; 4], fs: f64) -> String {
+fn coffee_button(rect: [f64; 4], fs: f64) -> String {
     let [x, y, w, h] = rect;
     format!(
         "<clipPath id=\"btn\"><rect x=\"{x0}\" y=\"{y0}\" width=\"{w0}\" height=\"{h0}\" rx=\"{rx}\"/></clipPath>\
@@ -48,8 +49,8 @@ fn coffee_button(l: &Lang, rect: [f64; 4], fs: f64) -> String {
         anim_n("x", &[(0.0, x - 60.0), (0.9, x + w + 40.0)], 3.2, EASE),
         n(x + w / 2.0),
         n(r1(y + h / 2.0 + fs * 0.36)),
-        fit(l.button, fs, w - 24.0),
-        esc(l.button),
+        fit(s::BUTTON, fs, w - 24.0),
+        esc(s::BUTTON),
         x0 = n(x),
         y0 = n(y),
         w0 = n(w),
@@ -58,22 +59,22 @@ fn coffee_button(l: &Lang, rect: [f64; 4], fs: f64) -> String {
     )
 }
 
-pub(super) fn strip(t: &Theme, l: &Lang) -> String {
+pub(super) fn strip(t: &Theme) -> String {
     let o = [
         cup(t, 26.0, 8.0, 0.6),
         format!(
             "<text x=\"96\" y=\"36\" font-size=\"{}\" font-weight=\"700\" fill=\"{}\">{}</text>",
-            fit(l.strip_title, 16.0, 580.0),
+            fit(s::STRIP_TITLE, 16.0, 580.0),
             t.text,
-            esc(l.strip_title)
+            esc(s::STRIP_TITLE)
         ),
         format!(
             "<text x=\"96\" y=\"58\" font-size=\"{}\" fill=\"{}\">{}</text>",
-            fit(l.strip_sub, 13.5, 580.0),
+            fit(s::STRIP_SUB, 13.5, 580.0),
             t.muted,
-            esc(l.strip_sub)
+            esc(s::STRIP_SUB)
         ),
-        coffee_button(l, [690.0, 20.0, 166.0, 40.0], 15.0),
+        coffee_button([690.0, 20.0, 166.0, 40.0], 15.0),
     ];
     svg(
         t,
@@ -85,7 +86,7 @@ pub(super) fn strip(t: &Theme, l: &Lang) -> String {
     )
 }
 
-pub(super) fn support(t: &Theme, l: &Lang) -> String {
+pub(super) fn support(t: &Theme) -> String {
     let defs = format!(
         "<radialGradient id=\"warm\" cx=\"0.08\" cy=\"0.5\" r=\"0.5\"><stop offset=\"0\" stop-color=\"{BMC}\" stop-opacity=\"{}\"/><stop offset=\"1\" stop-color=\"{BMC}\" stop-opacity=\"0\"/></radialGradient>",
         n(t.glow)
@@ -101,11 +102,11 @@ pub(super) fn support(t: &Theme, l: &Lang) -> String {
         "<rect x=\"1\" y=\"1\" width=\"878\" height=\"208\" rx=\"14\" fill=\"url(#warm)\"/>"
             .to_string(),
         cup(t, 50.0, 46.0, 1.15),
-        line(84, l.free, 26.0, " font-weight=\"800\"", t.text),
-        line(118, l.not_free, 26.0, " font-weight=\"800\"", t.accent),
-        line(152, l.body1, 14.5, "", t.muted),
-        line(174, l.body2, 14.5, "", t.muted),
-        coffee_button(l, [640.0, 76.0, 210.0, 54.0], 17.0),
+        line(84, s::FREE, 26.0, " font-weight=\"800\"", t.text),
+        line(118, s::NOT_FREE, 26.0, " font-weight=\"800\"", t.accent),
+        line(152, s::BODY1, 14.5, "", t.muted),
+        line(174, s::BODY2, 14.5, "", t.muted),
+        coffee_button([640.0, 76.0, 210.0, 54.0], 17.0),
         format!(
             "<text x=\"745\" y=\"158\"{} fill=\"{}\" text-anchor=\"middle\">buymeacoffee.com/jaypokale3b</text>",
             mono(12.0),

@@ -4,11 +4,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { spawnSync } = require('child_process');
 const Module = require('module');
 const {
   clearModule, exists, loadFresh, listDir, makeDir, readJson, readText,
-  repoPath, tempRoot, under, writeJson, writeText,
+  repoPath, runCLI, tempRoot, under, writeJson, writeText,
 } = require('./helpers/sandbox');
 
 const CLI = repoPath('bin', 'install.js');
@@ -33,21 +32,6 @@ function isolatedEnv(home, extra = {}) {
     NO_COLOR: '1',
     CI: '1',
     ...extra,
-  };
-}
-
-function runCLI(args, { cwd, env } = {}) {
-  const result = spawnSync(process.execPath, [CLI, ...args, '--no-color'], {
-    cwd,
-    env,
-    input: '',
-    encoding: 'utf8',
-    timeout: 15000,
-  });
-  return {
-    status: result.status === null ? 1 : result.status,
-    out: String(result.stdout || '') + String(result.stderr || ''),
-    error: result.error,
   };
 }
 

@@ -107,7 +107,7 @@ fn load(ctx: &Ctx) -> Vec<Cell> {
     let raw = ctx.raw_dir("benchmarks/results/raw");
     let mut cells = Vec::new();
     for f in js::read_dir(&raw).unwrap_or_default() {
-        let Some((task, arm)) = js::split_cell(&f, js::is_word) else {
+        let Some((task, arm)) = js::split_cell(&f) else {
             continue;
         };
         let Some(d) = js::read_json(&raw.join(&f)) else {

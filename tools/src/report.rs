@@ -183,15 +183,7 @@ fn ledger(path: &str, bytes: &[u8]) -> Result<(String, u64, u64), String> {
 
 /// `1234567` as `1,234,567`.
 fn commas(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    crate::js::group_digits(&n.to_string())
 }
 
 /// The share saved, rounded down so it never claims more than was saved; a

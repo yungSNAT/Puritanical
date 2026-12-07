@@ -16,6 +16,9 @@ const REPO = 'yungSNAT/Puritanical';
 const IS_WIN = process.platform === 'win32';
 // Repo root = parent of bin/. Installed package or local clone both work.
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const COMPRESSOR = ['puritanical-compress-output.js', 'puritanical-command-filters.js', 'puritanical-config.js',
+  'puritanical-core-wasm.cjs', 'puritanical-core.wasm'];
+const COMMONJS_PACKAGE = '{ "type": "commonjs" }\n';
 
 function die(msg) { process.stderr.write(msg + '\n'); process.exit(2); }
 
@@ -120,7 +123,7 @@ function opencodeMajor() {
 }
 
 module.exports = {
-  REPO, IS_WIN, REPO_ROOT, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile,
+  REPO, IS_WIN, REPO_ROOT, COMPRESSOR, COMMONJS_PACKAGE, OLD_PLUGIN, OLD_LISTED, GEMINI_LISTED, GEMINI_OLD_LISTED, CAPTURE_TIMEOUT_MS, die, expandHome, hasCmd, isDir, isFile,
   run, ranOk, capture, listsPuritanical, claudeDir, homeDir, opencodeDir, copilotDir,
   opencodeStateDir, opencodeMajor, antigravityDir,
 };

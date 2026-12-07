@@ -56,8 +56,6 @@ Restart Claude Code. Puritanical activates automatically.
 
 ```bash
 pi install git:github.com/yungSNAT/Puritanical
-# or directly from Git:
-pi install git:github.com/yungSNAT/Puritanical
 ```
 
 Pi loads `pi-extension/index.js` and `skills/puritanical/SKILL.md` from the package. The extension supplies always-on rules, `/puritanical`, the status badge, and safe `tool_result` compression. Pi already reads a project's `AGENTS.md`; when that file contains Puritanical, the extension does not inject a duplicate rules message. The skill follows progressive disclosure and is also available as `/skill:puritanical`.
@@ -199,18 +197,8 @@ Add `--only <id>` to update one agent. The native command is listed where the ag
 | Claude Code | `npx --allow-git=root github:yungSNAT/Puritanical --update --only claude`<br>or `claude plugin update puritanical@puritanical` | Restart the session afterwards. |
 | Pi | `npx --allow-git=root github:yungSNAT/Puritanical --update --only pi`<br>or `pi install git:github.com/yungSNAT/Puritanical` | Needs `pi` on `PATH`, or Puritanical reports it as not installed. |
 | Gemini CLI | `npx --allow-git=root github:yungSNAT/Puritanical --update --only gemini`<br>or `gemini extensions install https://github.com/yungSNAT/Puritanical` | Needs `gemini` on `PATH`. |
-| Codex | `npx --allow-git=root github:yungSNAT/Puritanical --update --only codex` | Refreshes the fenced block in `~/.codex/AGENTS.md`, leaving your own instructions alone. |
-| Copilot CLI | `npx --allow-git=root github:yungSNAT/Puritanical --update --only copilot-cli` | Refreshes the ruleset, compressor and hook under `~/.copilot`. Wrapped MCP servers pick up a new proxy after `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap`. |
-| OpenCode | `npx --allow-git=root github:yungSNAT/Puritanical --update --only opencode` | Refreshes the ruleset, skills, and compression plugin under the configured OpenCode root. |
-| Hermes Agent | `npx --allow-git=root github:yungSNAT/Puritanical --update --only hermes` | Refreshes the skills in `~/.hermes/skills/`. |
-| Cursor | `npx --allow-git=root github:yungSNAT/Puritanical --update --only cursor` | **Run inside the project.** |
-| Windsurf | `npx --allow-git=root github:yungSNAT/Puritanical --update --only windsurf` | **Run inside the project.** |
-| Cline | `npx --allow-git=root github:yungSNAT/Puritanical --update --only cline` | **Run inside the project.** |
-| Kiro | `npx --allow-git=root github:yungSNAT/Puritanical --update --only kiro` | **Run inside the project.** |
-| GitHub Copilot | `npx --allow-git=root github:yungSNAT/Puritanical --update --only copilot` | **Run inside the project.** |
-| Antigravity | `npx --allow-git=root github:yungSNAT/Puritanical --update --only antigravity` | **Run inside the project.** Writes `.agents/rules/puritanical.md` and refreshes the command hook under `~/.gemini/config`. |
 
-The last six keep their rule file inside the repo, because that is how those agents load rules. `--update` looks for that file in the current directory, so running it from `~` reports *"Nothing to update"* even when the project is set up correctly. Run it once per repo that has one.
+All other agents use `npx --allow-git=root github:yungSNAT/Puritanical --update --only <id>` (`codex`, `copilot-cli`, `opencode`, `hermes`, `cursor`, `windsurf`, `cline`, `kiro`, `copilot` and `antigravity`). Run `--update` inside the project for the 6 project-scoped ids (`cursor`, `windsurf`, `cline`, `kiro`, `copilot` and `antigravity`): they keep their rule file inside the repo, because that is how those agents load rules. `--update` looks for that file in the current directory, so running it from `~` reports *"Nothing to update"* even when the project is set up correctly. Run it once per repo that has one.
 
 Preview any update without touching disk by adding `--dry-run`.
 
@@ -250,7 +238,6 @@ Pi's extension configures its footer badge automatically. Claude Code's standalo
 npx --allow-git=root github:yungSNAT/Puritanical --uninstall
 # or Pi only:
 pi remove git:github.com/yungSNAT/Puritanical
-pi remove git:github.com/yungSNAT/Puritanical
 ```
 
 Pi owns its package entry and cache; `pi remove` removes both without rewriting unrelated `settings.json` values. Project-scoped static rule files remain versioned project files and must be removed per repository.
@@ -271,7 +258,7 @@ export PURITANICAL_DEFAULT_MODE=off
 ```
 
 At the end of a first install or update in an interactive terminal, the installer asks
-whether to star the repo and follow @JayPokale on GitHub (`[y]es / [n]o / [L]ater`),
+whether to star the repo and follow @yungSNAT on GitHub (`[y]es / [n]o / [L]ater`),
 leading with the tokens Puritanical has saved you when its ledger has any. Only a `y` does
 anything, and then your own `gh` login stars and follows (without `gh` it prints the
 links). Enter means later: nothing is saved and it asks at the next install or update.

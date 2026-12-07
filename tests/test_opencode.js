@@ -7,7 +7,7 @@
 const { beforeEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  exists, listDir, makeDir, makeTempDir, readJson, readText, remove, under, writeText,
+  bigOutput, exists, listDir, makeDir, makeTempDir, readJson, readText, remove, under, writeText,
 } = require('./helpers/sandbox');
 const os = require('os');
 const path = require('path');
@@ -34,10 +34,6 @@ const {
   SAFE_TOOLS_OPENCODE, THRESHOLDS,
 } = opencodeCore;
 const { getOpencodeDir, getOpencodeStateDir } = require('../hooks/puritanical-config');
-
-function bigOutput(lines, prefix) {
-  return Array.from({ length: lines }, (_, i) => `${prefix || 'line'} ${i} ${'x'.repeat(80)}`).join('\n');
-}
 
 function recoveryPath(output) {
   const match = output.match(/Full output: (.+?) \(grep it, do not re-run\)/);

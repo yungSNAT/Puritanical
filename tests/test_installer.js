@@ -7,7 +7,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  absolutePath, exists, listDir, makeDir, readJson, readText, under, writeText,
+  absolutePath, exists, listDir, makeDir, readJson, readText, runCLI: execCLI, under, writeText,
 } = require('./helpers/sandbox');
 const fs = require('fs');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
@@ -17,23 +17,15 @@ const { readSettings } = require('../bin/lib/settings');
 const { readFlag } = require('../hooks/puritanical-config');
 const { recordSavings } = require('../hooks/puritanical-compress-output');
 
-const CLI = under(__dirname, '..', 'bin', 'install.js');
 // Where an Antigravity CLI session's transcript lives: the hook rewrites commands only for those sessions.
 const cliTranscript = (home) => under(home, '.gemini', 'antigravity-cli', 'brain', 'c1', '.system_generated', 'logs', 'transcript.jsonl');
 
 isolateWorkingDirectory();
 
-function runCLI(args, { cwd, env } = {}) {
-  try {
-    const out = execFileSync(process.execPath, [CLI, ...args, '--no-color'], {
-      cwd: cwd || process.cwd(), encoding: 'utf8', timeout: 10000,
-      env: env ? { ...process.env, ...env } : process.env,
-    });
-    return { status: 0, out };
-  } catch (e) {
-    return { status: e.status ?? 1, out: (e.stdout || '') + (e.stderr || '') };
-  }
-}
+const runCLI = (args, { cwd, env } = {}) => execCLI(args, {
+  cwd: cwd || process.cwd(),
+  env: env ? { ...process.env, ...env } : process.env,
+});
 
 test('--help lists all agents', () => {
   const { out } = runCLI(['--help']);

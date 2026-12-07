@@ -71,6 +71,7 @@ const { getClaudeDir, getCopilotDir, getOpencodeStateDir, readFlag, readRegularF
   secureDirectory, safeAtomicWrite } = require('./puritanical-config');
 const { filterCommand, kindsFor } = require('./puritanical-command-filters');
 const coreWasm = require('./puritanical-core-wasm.cjs');
+const { unsafeToolName, boundForOpencode, scrub, containsCredential, compress } = coreWasm;
 
 // One threshold. Env overrides all.
 // These are the values the old 'full' level used — the default,
@@ -92,37 +93,29 @@ const NEVER_COMPRESS = ['read', 'edit', 'write', 'multiedit', 'notebookedit', 'n
 
 // Copilot CLI's own runtime tool names (lowercase, no mcp__ prefix scheme).
 // Same allowlist rule as SAFE_TOOLS: Copilot's Read/Edit/Write equivalents
-// are `view`/`create`/`edit` and are deliberately absent here too. Verified
-// against Copilot CLI's real tool set, not guessed — see the accompanying PR
-// description for the live-verification evidence (Beyin puritanical-port project).
+// are `view`/`create`/`edit` and are deliberately absent here too.
 const SAFE_TOOLS_COPILOT = ['bash', 'powershell', 'grep', 'glob', 'web_fetch', 'web_search', 'task'];
 // Copilot's Read/Edit/Write family, hard-blocked for the same reason as
 // NEVER_COMPRESS above — not merely absent from the allowlist.
 const NEVER_COMPRESS_COPILOT = ['view', 'create', 'edit', 'str_replace', 'insert'];
 
-// MCP and other non-built-in tool names whose output is file or source content
-// the model may quote back or edit against: file readers, LSP tools and
-// code-host file and code-search tools. Matched anywhere in the name, server
-// part included, so it errs towards not compressing.
-const unsafeToolName = name => coreWasm.unsafeToolName(name);
+function envToolList() {
+  const raw = process.env.PURITANICAL_COMPRESS_TOOLS;
+  return raw ? raw.split(',').map(s => s.trim()).filter(Boolean) : null;
+}
 
 function toolAllowed(name) {
   if (!name || typeof name !== 'string') return false;
   if (NEVER_COMPRESS.includes(name.toLowerCase()) || unsafeToolName(name)) return false;
-  const list = process.env.PURITANICAL_COMPRESS_TOOLS
-    ? process.env.PURITANICAL_COMPRESS_TOOLS.split(',').map(s => s.trim()).filter(Boolean)
-    : SAFE_TOOLS;
-  return list.includes(name) || (!process.env.PURITANICAL_COMPRESS_TOOLS && name.startsWith('mcp__'));
+  const override = envToolList();
+  return (override || SAFE_TOOLS).includes(name) || (!override && name.startsWith('mcp__'));
 }
 
 // Same override semantics as toolAllowed, against Copilot's tool-name scheme.
 function copilotToolAllowed(name) {
   if (!name || typeof name !== 'string') return false;
   if (NEVER_COMPRESS_COPILOT.includes(name.toLowerCase()) || unsafeToolName(name)) return false;
-  const list = process.env.PURITANICAL_COMPRESS_TOOLS
-    ? process.env.PURITANICAL_COMPRESS_TOOLS.split(',').map(s => s.trim()).filter(Boolean)
-    : SAFE_TOOLS_COPILOT;
-  return list.includes(name);
+  return (envToolList() || SAFE_TOOLS_COPILOT).includes(name);
 }
 
 // OpenCode runtime tool names are lowercase (bash, grep, glob, webfetch, ...).
@@ -144,15 +137,8 @@ function opencodeToolAllowed(name) {
   // PURITANICAL_COMPRESS_TOOLS: their output feeds exact-match edits, an invariant
   // INSTALL.md promises rather than an overridable default.
   if (UNSAFE_TOOLS_OPENCODE.includes(lower) || unsafeToolName(name)) return false;
-  if (process.env.PURITANICAL_COMPRESS_TOOLS) {
-    return process.env.PURITANICAL_COMPRESS_TOOLS
-      .split(',').map(s => s.trim()).filter(Boolean).includes(name);
-  }
-  return SAFE_TOOLS_OPENCODE.includes(lower);
-}
-
-function boundForOpencode(text, spillPath, maxChars) {
-  return coreWasm.boundForOpencode(text, spillPath, maxChars);
+  const override = envToolList();
+  return override ? override.includes(name) : SAFE_TOOLS_OPENCODE.includes(lower);
 }
 
 // One OpenCode tool_result → replacement string, or null to keep the original.
@@ -248,8 +234,6 @@ function extractText(response) {
 // ── Tier 1: lossless scrub ───────────────────────────────────────────────────
 const SCRUB_MIN = 1024;      // below this, not worth a hook round-trip
 const MIN_WIN = 64;          // emit updated output only if it saves this much
-
-const scrub = text => coreWasm.scrub(text);
 
 // ── Dedup: identical to this tool's previous output ─────────────────────────
 // The identical content is already in context verbatim, so a marker loses
@@ -362,9 +346,6 @@ function dedupCheck(toolName, text, sessionId, toolUseId, stateDir, perSession) 
   } catch { return null; }
 }
 
-// ── Tier 2: elision ──────────────────────────────────────────────────────────
-// Keep head + tail; salvage error-looking lines from the elided middle so the
-// one line that mattered in a 3000-line build log survives the cut.
 // ── recoverable elision ─────────────────────────────────────────────────────
 // Elision used to destroy the middle. If the agent then needed a line from it,
 // its only recourse was re-running the command: more expensive than the elision
@@ -400,12 +381,6 @@ function pruneSpill(dir) {
   } catch {}
 }
 
-// A spill file keeps the output verbatim on disk long after the session, so
-// output that carries a credential is never spilled; elision still happens,
-// without the recovery path. Patterns: PEM private keys, JWTs, AWS, GCP and
-// Azure keys, GitHub tokens and Authorization headers.
-const containsCredential = text => coreWasm.containsCredential(text);
-
 function spill(text, toolName, stateDir) {
   if (process.env.PURITANICAL_COMPRESS_SPILL === '0' || containsCredential(text)) return null;
   try {
@@ -425,10 +400,6 @@ function spill(text, toolName, stateDir) {
     pruneSpill(dir);
     return file;
   } catch { return null; }
-}
-
-function compress(text, limits, spillPath) {
-  return coreWasm.compress(text, limits, spillPath);
 }
 
 // Best-effort savings ledger. Races between parallel tool calls can drop a
@@ -534,12 +505,7 @@ function rebuildResponse(response, updated) {
 
 // Full pipeline on one hook payload → updated output string, or null to keep
 // the original. Pure given (payload, mode, env) except dedup/spill/stats state.
-//
-// `mode` keeps meaning "off disables everything" for Claude/Pi, exactly as
-// before. For a Copilot-shaped payload the caller (main()) always passes
-// 'on' — Copilot has no /puritanical toggle to read a flag file for — so this
-// function's Copilot branch below never actually sees 'off' in practice, but
-// still honors it if a future caller passes it explicitly.
+// Copilot follows the default mode (getDefaultMode()) rather than a flag file.
 function processPayload(payload, mode) {
   if (!payload || typeof payload !== 'object') return null;
   if (!mode || mode === 'off') return null;
@@ -616,9 +582,8 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  extractText, rebuildResponse, scrub, compress, transform, limitsFor, toolAllowed, processPayload, commandOf,
+  extractText, rebuildResponse, scrub, compress, transform, limitsFor, envToolList, toolAllowed, processPayload, commandOf,
   duplicateMarker, THRESHOLDS, SAFE_TOOLS, NEVER_COMPRESS, unsafeToolName, containsCredential,
-  // Copilot-specific additions (see PR description for rationale):
   isCopilotPayload, copilotToolAllowed, SAFE_TOOLS_COPILOT, NEVER_COMPRESS_COPILOT,
   // OpenCode-specific additions (plugin uses tool.execute.after +
   // experimental.chat.messages.transform):

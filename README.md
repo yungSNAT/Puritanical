@@ -93,7 +93,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 ## Development
 
-Edit the [canonical skill](skills/puritanical/SKILL.md), then run `npm run build:rules` to regenerate its copies. Run the following checks from the clone.
+Edit the [canonical skill](skills/puritanical/SKILL.md) and `BODY` in [tools/src/rules.rs](tools/src/rules.rs), then run `npm run build:rules` to regenerate its copies. Run the following checks from the clone.
 
 ```powershell
 npm test

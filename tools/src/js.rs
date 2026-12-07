@@ -430,10 +430,10 @@ pub fn read_dir(p: &Path) -> std::io::Result<Vec<String>> {
         })
 }
 
-/// Splits `<task>__<arm>.json` as `/^(.+)__(<arm chars>+)\.json$/` does: the
+/// Splits `<task>__<arm>.json` as `/^(.+)__(\w+)\.json$/` does: the
 /// greedy task takes the rightmost `__` that leaves a valid arm.
 #[must_use]
-pub fn split_cell(name: &str, arm_char: fn(char) -> bool) -> Option<(&str, &str)> {
+pub fn split_cell(name: &str) -> Option<(&str, &str)> {
     let stem = name.strip_suffix(".json")?;
     // Overlapping matches: `a___b` may split after `a` or after `a_`.
     (1..stem.len())
@@ -442,7 +442,20 @@ pub fn split_cell(name: &str, arm_char: fn(char) -> bool) -> Option<(&str, &str)
             stem.is_char_boundary(i) && stem[i..].starts_with("__") && !stem[..i].contains('\n')
         })
         .map(|i| (&stem[..i], &stem[i + 2..]))
-        .find(|(_, arm)| !arm.is_empty() && arm.chars().all(arm_char))
+        .find(|(_, arm)| !arm.is_empty() && arm.chars().all(is_word))
+}
+
+/// Inserts `,` every 3 digits from the right (`"1234567"` → `"1,234,567"`).
+#[must_use]
+pub fn group_digits(digits: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `\w` without the `u` flag.

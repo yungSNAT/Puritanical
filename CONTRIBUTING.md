@@ -54,28 +54,13 @@ cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay [claude|pi
 
 ## PR checklist
 
-- [ ] SKILL.md and the `rules.rs` BODY both updated (if behavior changed) + `npm run build:rules`
-- [ ] Hook changes don't break the flag-file security model or the compressor invariants
-- [ ] New measurable behavior gets a benchmark task or replay receipt
-- [ ] `npm test` and `cd tools && cargo test` pass; `npm run check:rules` and `check:readme-art` clean
+See [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md).
 
 ## Releases
 
 Pushing a `v*` tag runs `.github/workflows/publish.yml`, which reruns the Node suite and the generated-file checks on the tagged commit, builds `puritanical-tools` for 4 targets, creates a GitHub release with generated notes, the binaries and `SHA256SUMS`, records a build provenance attestation for each binary, and publishes `@yungsnat/puritanical` to npm via OIDC trusted publishing; nothing is published to crates.io.
 
 Because npm requires an existing package before Trusted Publishing can be configured, the first publish of `@yungsnat/puritanical` must run interactively (`npm publish --access public` with 2FA), followed by configuring Trusted Publishing on npmjs.com (`yungSNAT` / `Puritanical` / `publish.yml`, blank environment, allow `npm publish`) and disallowing tokens (**Require two-factor authentication and disallow tokens**), then bumping to a fresh version before pushing the first automated OIDC `v*` tag (after confirming registry existence, publisher setup and free version).
-
-## Hacktoberfest
-
-Puritanical welcomes Hacktoberfest contributors. Start from an issue labelled `hacktoberfest`, `good first issue` or `help wanted`, and comment before you start so two people don't build the same thing. One issue per PR.
-
-No rewards: Hacktoberfest 2026 no longer counts pull requests, and this is an unfunded, one-person project with no swag or bounties. What you get is a merged change, credit in the changelog, and your name in the repo's history.
-
-What gets merged: a fix, a fixture, a test, a measurement with receipts, a docs correction backed by data. What doesn't: whitespace, typo sweeps across unrelated files, reworded README sections, or anything that adds a dependency; those get labelled `invalid` or `spam`.
-
-If Puritanical saved you tokens, or you enjoyed contributing, a ⭐ on the repo is the best thanks and helps others find it. It's optional and never a condition for review or merge.
-
-Benchmark PRs follow the same rule as everything else: raw cells committed, losses published.
 
 ## Reporting bugs
 

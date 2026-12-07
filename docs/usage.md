@@ -125,7 +125,6 @@ The prompt cache lives about an hour. When you send the first prompt after a gap
 
 ```bash
 npx --allow-git=root github:yungSNAT/Puritanical --dry-run    # prints every file it would touch, changes nothing
-npx --allow-git=root github:yungSNAT/Puritanical --stats      # prints what it has saved, changes nothing
 ```
 
 Want the savings measured on your own work rather than ours? Clone the repo and replay the compressor over local transcripts. It reads them locally, writes nothing, and reports the input the hook would have stripped:
@@ -223,16 +222,10 @@ Claude Code uses a ruleset at session start (~900 tokens) plus a ~50-token remin
 
 Worth reading the dissent before you take that on faith: [@enc0ded](https://github.com/enc0ded) measured 173 of their own sessions ([#2](https://github.com/JayPokale/Chisle/issues/2)) and found the injection overhead roughly cancelling the compressor's savings, because the ruleset was being re-sent on every resume and clear, not just at startup. That re-injection is fixed, which removes most of the overhead they measured. Their figures are for Chisle's earlier prose rules; nothing has measured the current ones, and on a one-line throwaway prompt the injected ruleset can still cost more than it saves.
 
-**Will it golf my code into clever one-liners?**
-No. Boring over clever. Deletion beats addition; obfuscation isn't deletion.
-
-**Does it cut corners on safety?**
-Never. Input validation, data-loss handling, security, and accessibility are off the table. Lazy about solutions, not about reading the problem.
-
 **Can the output compressor eat a line I needed?**
 Designed not to: allowlist keeps `Read`/`Edit` exact, error-looking lines are salvaged from any elided region with the location line under them, an elided diff keeps its file and hunk headers unless they are more than half the cut, elided grep output keeps the first line of each file and counts the rest (a grouped file name that starts with a number, such as `123-file`, counts as a file after the blank line `rg --heading` prints, or first in the output when its number is no lower than the next row's), each up to 3,612 characters (past that, the cut keeps error-like lines alone), a JSON cut keeps every key outside the cut items and the first and last items of each long array, dedup only fires on byte-identical same-session repeats, and every tier has a kill switch. If it still bites you, file an issue. That's a bug, not the design.
 
 **Should the star count worry me?**
-Everyone starts at zero. Run `npx --allow-git=root github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep MIT tool will ever ask for.
+Everyone starts at zero. Run `npx --allow-git=root github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep Apache-2.0 AND MIT tool will ever ask for.
 
 → [More FAQ](comparison.md)

@@ -2,9 +2,10 @@
 
 //! The banner and the stats panel.
 
+use super::strings as s;
 use super::{
-    ADV, DISCRETE, EASE, Lang, PLAIN, TRANSLATE, TRANSLATE_EASE, Theme, anim, anim_n, enter, esc,
-    fit, fit_as, js, mono, n, r1, shown, strs, svg, text_w, win,
+    ADV, DISCRETE, EASE, PLAIN, TRANSLATE, TRANSLATE_EASE, Theme, anim, anim_n, enter, esc, fit,
+    fit_as, js, mono, n, r1, shown, strs, svg, text_w, win,
 };
 
 // ── Banner: a wordy answer is chiselled down to the line that matters ─────────
@@ -59,7 +60,7 @@ fn place(words: &[&'static str]) -> Vec<Placed<'static>> {
     pos
 }
 
-pub(super) fn banner(t: &Theme, l: &Lang) -> String {
+pub(super) fn banner(t: &Theme) -> String {
     let (w, h) = (1200.0, 420.0);
     let defs = format!(
         "<pattern id=\"dots\" width=\"22\" height=\"22\" patternUnits=\"userSpaceOnUse\"><circle cx=\"2\" cy=\"2\" r=\"1.3\" fill=\"{}\"/></pattern>\
@@ -81,9 +82,9 @@ pub(super) fn banner(t: &Theme, l: &Lang) -> String {
             n(h - 2.0)
         ),
     ];
-    banner_pitch(&mut o, t, l);
+    banner_pitch(&mut o, t);
     let words: Vec<&str> = VERBOSE.split(' ').collect();
-    banner_terminal(&mut o, t, l, &words);
+    banner_terminal(&mut o, t, &words);
     let label = format!(
         "Puritanical: plain sentences, answer first. Animated: a {}-word AI answer loses its opener and closer and becomes one plain sentence, \"Use structuredClone(config): it needs no dependency.\"",
         words.len()
@@ -92,11 +93,11 @@ pub(super) fn banner(t: &Theme, l: &Lang) -> String {
 }
 
 /// Left: the pitch.
-fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
+fn banner_pitch(o: &mut Vec<String>, t: &Theme) {
     o.extend([
         format!(
             "<rect x=\"64\" y=\"58\" width=\"{}\" height=\"30\" rx=\"15\" fill=\"{}\" stroke=\"{}\"/>",
-            n(r1(text_w(l.pill, 13.0, true) + 44.0)),
+            n(r1(text_w(s::PILL, 13.0, true) + 44.0)),
             t.card,
             t.border
         ),
@@ -105,7 +106,12 @@ fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
             t.green,
             anim_n("opacity", &[(0.0, 1.0), (1.0, 0.3), (2.0, 1.0)], 2.0, PLAIN)
         ),
-        format!("<text x=\"93\" y=\"77.5\"{} fill=\"{}\">{}</text>", mono(13.0), t.muted, esc(l.pill)),
+        format!(
+            "<text x=\"93\" y=\"77.5\"{} fill=\"{}\">{}</text>",
+            mono(13.0),
+            t.muted,
+            esc(s::PILL)
+        ),
         format!(
             "<text x=\"58\" y=\"196\"{} font-weight=\"800\" letter-spacing=\"-2\" fill=\"{}\">puritanical</text>",
             mono(96.0),
@@ -118,15 +124,15 @@ fn banner_pitch(o: &mut Vec<String>, t: &Theme, l: &Lang) {
         ),
         format!(
             "<text x=\"64\" y=\"262\" font-size=\"{}\" font-weight=\"600\" fill=\"{}\">{}</text>",
-            fit(l.tag1, 26.0, 520.0),
+            fit(s::TAG1, 26.0, 520.0),
             t.text,
-            esc(l.tag1)
+            esc(s::TAG1)
         ),
         format!(
             "<text x=\"64\" y=\"300\" font-size=\"{}\" font-weight=\"700\" fill=\"{}\">{}</text>",
-            fit(l.tag2, 26.0, 520.0),
+            fit(s::TAG2, 26.0, 520.0),
             t.accent,
-            esc(l.tag2)
+            esc(s::TAG2)
         ),
     ]);
     o.extend(banner_install(t));
@@ -153,7 +159,7 @@ fn banner_install(t: &Theme) -> [String; 2] {
 }
 
 /// Right: the terminal, the falling filler, the chisel and the receipt.
-fn banner_terminal(o: &mut Vec<String>, t: &Theme, l: &Lang, words: &[&'static str]) {
+fn banner_terminal(o: &mut Vec<String>, t: &Theme, words: &[&'static str]) {
     o.extend(banner_frame(t));
     let pos = place(words);
     let n_lines = pos.last().map_or(0, |p| p.line) + 1;
@@ -168,7 +174,7 @@ fn banner_terminal(o: &mut Vec<String>, t: &Theme, l: &Lang, words: &[&'static s
     ));
     banner_words(o, t, words, &pos, n_lines);
     banner_chisel(o, t, &pos, n_lines);
-    o.push(banner_receipt(t, l, words.len(), n_lines));
+    o.push(banner_receipt(t, words.len(), n_lines));
 }
 
 /// The terminal window, the prompt and the blinking input box.
@@ -203,9 +209,9 @@ fn banner_frame(t: &Theme) -> [String; 5] {
 }
 
 /// The receipt: words before and after, and the cut.
-fn banner_receipt(t: &Theme, l: &Lang, total: usize, n_lines: usize) -> String {
+fn banner_receipt(t: &Theme, total: usize, n_lines: usize) -> String {
     let t_out = B_D - 1.15;
-    let stat = (l.words)(total, KEEP.len());
+    let stat = s::words(total, KEEP.len());
     let pct = format!(
         "−{}%",
         n(js::round(100.0 * (1.0 - KEEP.len() as f64 / total as f64)))
@@ -224,7 +230,7 @@ fn banner_receipt(t: &Theme, l: &Lang, total: usize, n_lines: usize) -> String {
         t.accent,
         n(r1(B_X0 + chip + 14.0)),
         t.green,
-        esc(l.same),
+        esc(s::SAME),
         x = n(B_X0),
         f = t.fill,
         m = mono(13.0),
@@ -345,19 +351,19 @@ fn banner_chisel(o: &mut Vec<String>, t: &Theme, pos: &[Placed], n_lines: usize)
 }
 
 // ── Stats: the four headline numbers ──────────────────────────────────────────
-pub(super) fn stats(t: &Theme, l: &Lang) -> String {
+pub(super) fn stats(t: &Theme) -> String {
     let (w, h) = (880.0, 248.0);
     let tiles = [
-        ("−47%", l.tiles[0], 0.53),
-        ("−51%", l.tiles[1], 0.49),
-        ("−48%", l.tiles[2], 0.52),
-        ("156/156", l.tiles[3], 1.0),
+        ("−47%", s::TILES[0], 0.53),
+        ("−51%", s::TILES[1], 0.49),
+        ("−48%", s::TILES[2], 0.52),
+        ("156/156", s::TILES[3], 1.0),
     ];
     let mut o = vec![format!(
         "<text x=\"{}\" y=\"34\" font-size=\"14\" fill=\"{}\" text-anchor=\"middle\">{}</text>",
         n(w / 2.0),
         t.muted,
-        esc(l.stats_title)
+        esc(s::STATS_TITLE)
     )];
     for (i, tile) in tiles.into_iter().enumerate() {
         o.push(stat_tile(t, i, tile));

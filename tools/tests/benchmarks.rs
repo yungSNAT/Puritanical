@@ -6,14 +6,10 @@ mod support;
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use support::{cmd, ok, write};
+use support::{cmd, ok, utf8, write};
 
 fn cell(dir: &Path, name: &str, v: &Value) {
     write(&dir.join(name), &v.to_string());
-}
-
-fn utf8(p: &Path) -> &str {
-    p.to_str().expect("UTF-8 path")
 }
 
 /// A raw directory with each kind of task, an unknown one and unreadable cells.

@@ -5,12 +5,7 @@
 mod support;
 
 use serde_json::{Value, json};
-use std::path::Path;
-use support::{cmd, ok, write};
-
-fn utf8(p: &Path) -> &str {
-    p.to_str().expect("UTF-8 path")
-}
+use support::{cmd, ok, utf8, write};
 
 #[test]
 fn normalize_pi_builds_one_cell() {
