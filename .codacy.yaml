@@ -12,6 +12,7 @@ engines:
     # Test files are long lists of cases; the CLI config excludes them too.
     exclude_paths:
       - "**/package-lock.json"
+      - "**/Cargo.lock"
       - "tests/**"
   agentlinter:
     # AGENTS.md is the shipped Puritanical rule text, tuned against the benchmarks.
