@@ -385,8 +385,8 @@ test('recordSavings, spill, and dedup accept a symlinked state root', (t) => {
     // The hook returns the path as given (the symlink); the file must exist
     // inside the REAL directory the root points at.
     assert.equal(path.dirname(recovery), under(root, 'puritanical-spill'));
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Resolves a directory this test created under os.tmpdir().
-    assert.equal(fs.realpathSync(path.dirname(recovery)), under(outside, 'puritanical-spill')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Resolves directories this test created under os.tmpdir().
+    assert.equal(fs.realpathSync(path.dirname(recovery)), under(fs.realpathSync(outside), 'puritanical-spill')); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Reads raw bytes of a file this test created under os.tmpdir().
     assert.deepEqual(fs.readFileSync(recovery), Buffer.from(text)); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
     assert.equal(exists(under(outside, 'puritanical-dedup')), true);
@@ -816,6 +816,9 @@ test('installed plugin still compresses when the config dir is type:module', asy
       env: Object.assign({}, process.env, {
         HOME: home, USERPROFILE: home, PURITANICAL_HOME: home,
         XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '',
+        // No opencode on PATH means the v1 plugin this test loads, even when the
+        // developer has OpenCode v2 installed.
+        PATH: '',
       }),
     });
     assert.equal(r.status, 0, r.stderr);

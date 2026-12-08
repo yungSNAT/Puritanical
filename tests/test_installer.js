@@ -554,8 +554,10 @@ test('--help advertises --update', () => {
 // Global agents. PURITANICAL_HOME redirects the home dir so tests never touch
 // the real ~/.config/opencode or ~/.hermes. Runs on win32 too (no shell).
 
+// Empty PATH: no opencode found means the v1 layout, even when the developer
+// has OpenCode v2 installed. Tests that need a version pass fakeOpencode().
 function isolatedOpencodeEnv(home, extra) {
-  return { PURITANICAL_HOME: home, XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '', ...extra };
+  return { PURITANICAL_HOME: home, XDG_CONFIG_HOME: '', OPENCODE_CONFIG_DIR: '', PATH: '', ...extra };
 }
 
 function readShippedSkills(directory) {

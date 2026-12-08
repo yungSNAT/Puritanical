@@ -271,22 +271,24 @@ test('mcp wrap covers Antigravity mcp_config.json and VS Code Copilot mcp.json (
   const { xdg, env } = isolated();
   const agOrig = { mcpServers: { fs: { command: 'npx', args: ['-y', 'server-fs'] } } };
   const vsOrig = { servers: { mem: { type: 'stdio', command: 'npx', args: ['-y', 'server-memory'] }, web: { type: 'http', url: 'https://x/mcp' } }, inputs: [] };
-  fs.mkdirSync('home/.gemini/config', { recursive: true });
-  fs.mkdirSync('config/Code/User', { recursive: true });
-  fs.writeFileSync('home/.gemini/config/mcp_config.json', JSON.stringify(agOrig, null, 2));
-  fs.writeFileSync('config/Code/User/mcp.json', JSON.stringify(vsOrig, null, 2));
+  const vsDir = process.platform === 'darwin' ? 'home/Library/Application Support/Code/User' : 'config/Code/User';
+  const vsFile = path.join(vsDir, 'mcp.json');
+  makeDir('home/.gemini/config', { recursive: true });
+  makeDir(vsDir, { recursive: true });
+  writeText('home/.gemini/config/mcp_config.json', JSON.stringify(agOrig, null, 2));
+  writeText(vsFile, JSON.stringify(vsOrig, null, 2));
 
   const out = cli(['mcp', 'wrap'], env).out;
   assert.match(out, /Antigravity: wrapped fs/);
   assert.match(out, /GitHub Copilot: wrapped mem/);
   const proxyPath = path.join(xdg, 'puritanical', 'mcp-proxy', 'puritanical-mcp-proxy.js');
-  const wrapped = JSON.parse(fs.readFileSync('config/Code/User/mcp.json', 'utf8'));
+  const wrapped = JSON.parse(readText(vsFile));
   assert.deepEqual(wrapped.servers.mem.args, [proxyPath, '--', 'npx', '-y', 'server-memory']);
   assert.deepEqual(wrapped.servers.web, vsOrig.servers.web, 'http server untouched');
 
   cli(['mcp', 'unwrap'], env);
-  assert.deepEqual(JSON.parse(fs.readFileSync('home/.gemini/config/mcp_config.json', 'utf8')), agOrig);
-  assert.deepEqual(JSON.parse(fs.readFileSync('config/Code/User/mcp.json', 'utf8')), vsOrig);
+  assert.deepEqual(JSON.parse(readText('home/.gemini/config/mcp_config.json')), agOrig);
+  assert.deepEqual(JSON.parse(readText(vsFile)), vsOrig);
 });
 
 test('mcp wrap replaces a planted proxy-file link without writing through it', () => {
