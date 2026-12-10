@@ -1,4 +1,4 @@
-/* global module, process, require -- Node.js runtime */
+/* global Buffer, module, process, require -- Node.js runtime */
 // puritanical installer: Claude Code. Plugin (marketplace add + install) first,
 // standalone hooks + settings.json merge + statusline badge as the fallback.
 // Every path is under the Claude config dir (--config-dir, CLAUDE_CONFIG_DIR
@@ -15,7 +15,7 @@ const { OLD_NAME, isOldStatusLine } = require('../../hooks/puritanical-config');
 
 const HOOK_FILES = ['package.json', 'puritanical-config.js', 'puritanical-activate.js',
   'puritanical-mode.js', 'puritanical-mode-tracker.js', 'puritanical-compress-output.js', 'puritanical-command-filters.js',
-  'puritanical-core-wasm.cjs', 'puritanical-core.wasm', 'puritanical-run.js', 'puritanical-statusline.sh', 'puritanical-statusline.ps1'];
+  'puritanical-core-wasm.cjs', 'puritanical-core.wasm', 'puritanical-run.js', 'puritanical-run.ps1', 'puritanical-statusline.sh', 'puritanical-statusline.ps1'];
 
 function settingsPathFor(opts) { return path.join(ENV.claudeDir(opts), 'settings.json'); } // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 
@@ -24,8 +24,8 @@ function hasPuritanicalHookCommand(settings) {
   const hooks = (settings && settings.hooks) || {};
   const list = v => (Array.isArray(v) ? v : []);
   return Object.values(hooks).some(entries => list(entries).some(entry =>
-    list(entry && entry.hooks).some(h => h && typeof h.command === 'string' &&
-      (h.command.includes('puritanical-') || h.command.includes(OLD_NAME + '-')))));
+    list(entry && entry.hooks).some(h => h &&
+      (SETTINGS.commandMatches(h.command, 'puritanical-') || SETTINGS.commandMatches(h.command, OLD_NAME + '-')))));
 }
 
 function claudeInstalled(opts) {
@@ -193,10 +193,12 @@ function wireHooks(settings, hooksDst) {
     { command: hook('puritanical-activate.js'), marker: 'puritanical-activate', timeout: 30, statusMessage: 'Loading puritanical mode...' });
   SETTINGS.addCommandHook(settings, 'UserPromptSubmit',
     { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
-  if (!ENV.IS_WIN) {
-    SETTINGS.addCommandHook(settings, 'PreToolUse',
-      { command: hook('puritanical-run.js'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash' });
-  }
+  const ps1Path = path.join(hooksDst, 'puritanical-run.ps1'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  const preCmd = ENV.IS_WIN
+    ? `${ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell'} -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(`& '${ps1Path.replace(/'/g, "''")}'`, 'utf16le').toString('base64')}`
+    : hook('puritanical-run.js');
+  SETTINGS.addCommandHook(settings, 'PreToolUse',
+    { command: preCmd, marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
   SETTINGS.addCommandHook(settings, 'PostToolUse',
     { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 30,
       matcher: 'Bash|PowerShell|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });

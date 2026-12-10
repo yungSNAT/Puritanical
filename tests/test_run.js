@@ -367,20 +367,22 @@ function guardHook(payload, env = {}, raw) {
   return { status: r.status, out: r.stdout ? JSON.parse(r.stdout).hookSpecificOutput : null };
 }
 
-test('guard hook: off by default, denies a new dependency when opted in, fails open', { skip: process.platform === 'win32' }, () => {
+test('guard hook: off by default, denies a new dependency on Bash and PowerShell when opted in, fails open', () => {
   const add = { tool_name: 'Bash', tool_input: { command: 'npm install left-pad' } };
   assert.equal(guardHook(add).out, null, 'off unless PURITANICAL_GUARD_DEPS=1');
-  const denied = guardHook(add, { PURITANICAL_GUARD_DEPS: '1' });
-  assert.equal(denied.status, 0);
-  assert.equal(denied.out.permissionDecision, 'deny');
-  assert.match(denied.out.permissionDecisionReason, /left-pad/);
-  assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS_ALLOW=left-pad/);
-  assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS=0/);
+  for (const tool_name of ['Bash', 'PowerShell']) {
+    const denied = guardHook({ ...add, tool_name }, { PURITANICAL_GUARD_DEPS: '1' });
+    assert.equal(denied.status, 0);
+    assert.equal(denied.out.permissionDecision, 'deny');
+    assert.match(denied.out.permissionDecisionReason, /left-pad/);
+    assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS_ALLOW=left-pad/);
+    assert.match(denied.out.permissionDecisionReason, /PURITANICAL_GUARD_DEPS=0/);
+  }
   const on = { PURITANICAL_GUARD_DEPS: '1' };
   assert.equal(guardHook(add, { ...on, PURITANICAL_GUARD_DEPS_ALLOW: 'Left-Pad, other' }).out, null, 'allow list');
   assert.equal(guardHook(add, { PURITANICAL_GUARD_DEPS: '0' }).out, null, 'off switch');
   assert.equal(guardHook({ ...add, tool_input: { command: 'npm install' } }, on).out, null, 'adds nothing');
-  assert.equal(guardHook({ ...add, tool_name: 'Read' }, on).out, null, 'not Bash');
+  assert.equal(guardHook({ ...add, tool_name: 'Read' }, on).out, null, 'not Bash or PowerShell');
   assert.equal(guardHook({ tool_name: 'Bash' }, on).out, null, 'no command');
   assert.deepEqual(guardHook(null, on, '{not json'), { status: 0, out: null }, 'a hook bug never blocks');
 });

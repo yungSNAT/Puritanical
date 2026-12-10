@@ -205,14 +205,15 @@ function hook(input) {
   // Loaded before the env checks: it maps old CHISLE_* settings onto PURITANICAL_* (formerly Chisle).
   const { getClaudeDir, readFlag } = require('./puritanical-config');
   const env = process.env;
-  if (process.platform === 'win32') return;
   const command = (payload.tool_input || {}).command;
-  const denial = env.PURITANICAL_GUARD_DEPS === '1' && payload.tool_name === 'Bash' && typeof command === 'string'
+  const isShellTool = payload.tool_name === 'Bash' || payload.tool_name === 'PowerShell';
+  const denial = env.PURITANICAL_GUARD_DEPS === '1' && isShellTool && typeof command === 'string'
     ? guardDenial(command, env) : null;
   if (denial) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: denial } }));
     return;
   }
+  if (process.platform === 'win32') return;
   if (env.PURITANICAL_COMPRESS === '0' || env.PURITANICAL_COMPRESS_FILTERS === '0' ||
       env.PURITANICAL_COMPRESS_WRAP === '0' || payload.tool_name !== 'Bash') return;
   if (payload.permission_mode !== 'bypassPermissions' && env.PURITANICAL_COMPRESS_WRAP !== '1') return;

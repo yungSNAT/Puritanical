@@ -1,4 +1,4 @@
-/* global module, process, require -- Node.js runtime */
+/* global Buffer, module, process, require -- Node.js runtime */
 // puritanical — JSONC-tolerant settings.json read/write + defensive hook validation.
 //
 // Claude Code applies strict Zod to settings.json: one malformed hook silently
@@ -173,12 +173,22 @@ function eventHooks(settings, event) {
   return hooks[event];
 }
 
+function decodeEncodedCommand(cmd) {
+  const m = typeof cmd === 'string' && cmd.match(/-EncodedCommand\s+([A-Za-z0-9+/=]+)/i);
+  if (!m) return '';
+  try { return Buffer.from(m[1], 'base64').toString('utf16le'); } catch { return ''; }
+}
+
+function commandMatches(cmd, marker) {
+  return typeof cmd === 'string' && (cmd.includes(marker) || decodeEncodedCommand(cmd).includes(marker));
+}
+
 // ── idempotency probe ──────────────────────────────────────────────────────
 function hasHook(settings, event, marker) {
   const arr = eventHooks(settings, event);
   if (!Array.isArray(arr)) return false;
   return arr.some(e => e && Array.isArray(e.hooks) &&
-    e.hooks.some(h => h && typeof h.command === 'string' && h.command.includes(marker)));
+    e.hooks.some(h => h && commandMatches(h.command, marker)));
 }
 
 // ── addCommandHook ─────────────────────────────────────────────────────────
@@ -202,7 +212,9 @@ function addCommandHook(settings, event, opts) {
 // such as ~/puritanical-notes/hook.js, is the user's.
 const HOOK_FILE = /[\\/]([\w-]+)\.(?:js|sh|ps1)(?=["'\s]|$)/g;
 function isOurs(h, marker) {
-  return !!h && typeof h.command === 'string' && [...h.command.matchAll(HOOK_FILE)].some(m => m[1].startsWith(marker));
+  if (!h || typeof h.command !== 'string') return false;
+  const targets = [h.command, decodeEncodedCommand(h.command)].filter(Boolean);
+  return targets.some(t => [...t.matchAll(HOOK_FILE)].some(m => m[1].startsWith(marker)));
 }
 
 // Takes out only the hook objects that run one of our hook files; an entry
@@ -232,5 +244,5 @@ function removeHooks(settings, marker) {
 
 module.exports = {
   stripJsonComments, readSettings, writeSettings, writeAtomically,
-  validateHookFields, hasHook, addCommandHook, removeHooks,
+  validateHookFields, commandMatches, hasHook, addCommandHook, removeHooks,
 };
