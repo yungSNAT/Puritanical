@@ -384,18 +384,21 @@ test('the plugin and installer Windows PreToolUse hooks enforce PURITANICAL_GUAR
   const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash|PowerShell');
   assert.ok(entry && entry.hooks[0].commandWindows, 'missing commandWindows on PreToolUse');
   const cmd = entry.hooks[0].commandWindows;
-  const payload = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'npm install left-pad' } });
+  const payload = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'echo "café — 日本語"; npm install left-pad' } });
+  const benignUtf8 = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'echo "café — 日本語"' } });
   const psExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const baseEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: root };
+  const cmdExe = process.env.ComSpec || path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe');
+  const baseEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: root, PUR_TRAP: 'EXPLODED' };
   delete baseEnv.PURITANICAL_GUARD_DEPS;
   delete baseEnv.CHISLE_GUARD_DEPS;
   delete baseEnv.PURITANICAL_GUARD_DEPS_ALLOW;
-  const runCmd = (args, extraEnv = {}) => spawnSync(psExe, args, {
-    input: payload,
+  const runExe = (exe, args, extraEnv = {}, input = payload) => spawnSync(exe, args, {
+    input,
     encoding: 'utf8',
     env: { ...baseEnv, ...extraEnv },
   });
-  // 1. Plugin commandWindows: off, on, legacy CHISLE_GUARD_DEPS=1, override=0, allow-list, missing node.
+  const runCmd = (args, extraEnv = {}, input = payload) => runExe(psExe, args, extraEnv, input);
+  // 1. Plugin commandWindows: off, on, legacy CHISLE_GUARD_DEPS=1, override=0, allow-list, missing node, non-ASCII UTF-8.
   assert.equal(runCmd(['-NoProfile', '-Command', cmd]).stdout.trim(), '', 'guard off should emit nothing');
   const denied = runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1' });
   assert.equal(denied.status, 0);
@@ -405,23 +408,51 @@ test('the plugin and installer Windows PreToolUse hooks enforce PURITANICAL_GUAR
   assert.equal(JSON.parse(legacyDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
   assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '0', CHISLE_GUARD_DEPS: '1' }).stdout.trim(), '', 'explicit 0 overrides legacy');
   assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' }).stdout.trim(), '');
+  assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1' }, benignUtf8).stdout.trim(), '');
   assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1', PATH: '' }).status, 0, 'missing node must fail open');
 
-  // 2. Installer puritanical-run.ps1 in a path containing both a space and an apostrophe.
-  const oddDir = under(tempRoot(t, 'puritanical-ps-'), "O'Brien dir");
-  makeDir(oddDir, { recursive: true });
-  for (const f of ['package.json', 'puritanical-run.ps1', 'puritanical-run.js', 'puritanical-config.js', 'puritanical-command-filters.js', 'puritanical-compress-output.js', 'puritanical-core-wasm.cjs', 'puritanical-core.wasm']) {
-    require('node:fs').copyFileSync(under(root, 'hooks', f), under(oddDir, f));
-  }
-  const ps1 = under(oddDir, 'puritanical-run.ps1');
-  const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1];
-  assert.equal(runCmd(psArgs).stdout.trim(), '', 'installer wrapper off');
-  const instDenied = runCmd(psArgs, { PURITANICAL_GUARD_DEPS: '1' });
-  assert.equal(instDenied.status, 0);
-  assert.equal(JSON.parse(instDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
-  const instLegacy = runCmd(psArgs, { CHISLE_GUARD_DEPS: '1' });
-  assert.equal(JSON.parse(instLegacy.stdout).hookSpecificOutput.permissionDecision, 'deny');
-  assert.equal(runCmd(psArgs, { PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' }).stdout.trim(), '');
+  // 2. Actual generated installer command in a path containing space, apostrophe, and $VAR.
+  const tmp = tempRoot(t, 'puritanical-ps-');
+  const oddCfg = under(tmp, "O'Brien $PUR_TRAP dir");
+  const fakeHome = under(tmp, 'home');
+  const emptyBin = under(tmp, 'empty-bin');
+  makeDir(oddCfg, { recursive: true });
+  makeDir(fakeHome, { recursive: true });
+  makeDir(emptyBin, { recursive: true });
+  const installEnv = { ...baseEnv, HOME: fakeHome, USERPROFILE: fakeHome, PATH: emptyBin };
+  const cli = under(root, 'bin', 'install.js');
+  const installedRun = spawnSync(process.execPath, [cli, '--only', 'claude', '--config-dir', oddCfg], {
+    encoding: 'utf8',
+    env: installEnv,
+  });
+  assert.equal(installedRun.status, 0, installedRun.stderr || installedRun.stdout);
+  const settings = readJson(under(oddCfg, 'settings.json'));
+  const preEntry = settings.hooks.PreToolUse.find(e => e.matcher === 'Bash|PowerShell');
+  assert.ok(preEntry && preEntry.hooks[0] && preEntry.hooks[0].command, 'installer must wire Windows PreToolUse');
+  const installedCmd = preEntry.hooks[0].command;
+  assert.match(installedCmd, /-EncodedCommand [A-Za-z0-9+/=]+$/);
+
+  // Execute the ACTUAL generated command through both PowerShell and cmd.exe with non-ASCII UTF-8 payload.
+  assert.equal(runCmd(['-NoProfile', '-Command', installedCmd]).stdout.trim(), '', 'installer hook off');
+  const psDenied = runCmd(['-NoProfile', '-Command', installedCmd], { PURITANICAL_GUARD_DEPS: '1' });
+  assert.equal(psDenied.status, 0, psDenied.stderr);
+  assert.equal(JSON.parse(psDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  const psLegacy = runCmd(['-NoProfile', '-Command', installedCmd], { CHISLE_GUARD_DEPS: '1' });
+  assert.equal(JSON.parse(psLegacy.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(runCmd(['-NoProfile', '-Command', installedCmd], { PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' }).stdout.trim(), '');
+  assert.equal(runCmd(['-NoProfile', '-Command', installedCmd], { PURITANICAL_GUARD_DEPS: '1' }, benignUtf8).stdout.trim(), '');
+  const cmdDenied = runExe(cmdExe, ['/d', '/s', '/c', installedCmd], { PURITANICAL_GUARD_DEPS: '1' });
+  assert.equal(cmdDenied.status, 0, cmdDenied.stderr);
+  assert.equal(JSON.parse(cmdDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+
+  // Verify --uninstall removes the encoded PreToolUse hook cleanly.
+  const uninstallRun = spawnSync(process.execPath, [cli, '--uninstall', '--only', 'claude', '--config-dir', oddCfg], {
+    encoding: 'utf8',
+    env: installEnv,
+  });
+  assert.equal(uninstallRun.status, 0, uninstallRun.stderr || uninstallRun.stdout);
+  const after = readJson(under(oddCfg, 'settings.json'));
+  assert.equal(after.hooks, undefined, 'uninstall must remove encoded PreToolUse hook');
 });
 
 test('the changelog documents the shipped version', () => {
