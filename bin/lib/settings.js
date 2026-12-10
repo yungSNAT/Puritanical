@@ -1,4 +1,4 @@
-/* global module, process, require -- Node.js runtime */
+/* global Buffer, module, process, require -- Node.js runtime */
 // puritanical — JSONC-tolerant settings.json read/write + defensive hook validation.
 //
 // Claude Code applies strict Zod to settings.json: one malformed hook silently

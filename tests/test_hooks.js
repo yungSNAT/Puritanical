@@ -373,9 +373,24 @@ test('the plugin shell pre-hook starts Node on Windows only when PURITANICAL_GUA
   assert.equal(exists(marker), false, 'Node ran on Windows without guard');
   assert.equal(run('Windows_NT', '1').status, 0);
   assert.equal(exists(marker), true, 'Node did not run on Windows with PURITANICAL_GUARD_DEPS=1');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Temp marker created by this test.
   require('node:fs').unlinkSync(marker);
   assert.equal(run('').status, 0);
   assert.equal(exists(marker), true, 'Node did not run off Windows');
+});
+
+test('settings commandMatches and removeHooks decode PowerShell EncodedCommand hooks on every platform', () => {
+  const SETTINGS = require('../bin/lib/settings');
+  const script = "& 'C:\\Users\\O''Brien $HOME\\puritanical-hooks\\puritanical-run.ps1'";
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`;
+  assert.equal(SETTINGS.commandMatches(cmd, 'puritanical-run'), true);
+  assert.equal(SETTINGS.commandMatches(cmd, 'other-hook'), false);
+  assert.equal(SETTINGS.commandMatches('echo plain', 'puritanical-run'), false);
+  const settings = { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: cmd }] }] } };
+  assert.equal(SETTINGS.hasHook(settings, 'PreToolUse', 'puritanical-run'), true);
+  assert.equal(SETTINGS.removeHooks(settings, 'puritanical-'), 1);
+  assert.equal(settings.hooks, undefined);
 });
 
 test('the plugin and installer Windows PreToolUse hooks enforce PURITANICAL_GUARD_DEPS and legacy CHISLE_GUARD_DEPS on native PowerShell', { skip: process.platform !== 'win32' && 'Windows PowerShell only' }, (t) => {

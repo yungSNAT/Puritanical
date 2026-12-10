@@ -1,4 +1,4 @@
-/* global module, process, require -- Node.js runtime */
+/* global Buffer, module, process, require -- Node.js runtime */
 // puritanical installer: Claude Code. Plugin (marketplace add + install) first,
 // standalone hooks + settings.json merge + statusline badge as the fallback.
 // Every path is under the Claude config dir (--config-dir, CLAUDE_CONFIG_DIR
