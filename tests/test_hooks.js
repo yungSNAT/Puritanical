@@ -378,6 +378,32 @@ test('the plugin shell pre-hook starts Node on Windows only when PURITANICAL_GUA
   assert.equal(exists(marker), true, 'Node did not run off Windows');
 });
 
+test('the plugin shell pre-hook commandWindows runs on native PowerShell only when PURITANICAL_GUARD_DEPS=1', { skip: process.platform !== 'win32' && 'Windows PowerShell only' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const root = under(__dirname, '..');
+  const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash|PowerShell');
+  assert.ok(entry && entry.hooks[0].commandWindows, 'missing commandWindows on PreToolUse');
+  const cmd = entry.hooks[0].commandWindows;
+  const payload = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'npm install left-pad' } });
+  const psExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const run = (extraEnv = {}) => spawnSync(psExe, ['-NoProfile', '-Command', cmd], {
+    input: payload,
+    encoding: 'utf8',
+    env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, PURITANICAL_GUARD_DEPS: '', PURITANICAL_GUARD_DEPS_ALLOW: '', ...extraEnv },
+  });
+  const off = run();
+  assert.equal(off.status, 0);
+  assert.equal(off.stdout.trim(), '', 'guard off should emit nothing');
+  const denied = run({ PURITANICAL_GUARD_DEPS: '1' });
+  assert.equal(denied.status, 0);
+  assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  const allowed = run({ PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' });
+  assert.equal(allowed.status, 0);
+  assert.equal(allowed.stdout.trim(), '', 'allow-listed package should pass');
+  const noNode = run({ PURITANICAL_GUARD_DEPS: '1', PATH: '' });
+  assert.equal(noNode.status, 0, 'missing node must fail open');
+});
+
 test('the changelog documents the shipped version', () => {
   const root = under(__dirname, '..');
   const v = readJson(under(root, 'package.json')).version;
