@@ -43,8 +43,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$OS\" = Windows_NT ] && [ \"$PURITANICAL_GUARD_DEPS\" != 1 ] || node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-run.js\"; exit 0",
-            "commandWindows": "if ($env:PURITANICAL_GUARD_DEPS -eq '1' -and (Get-Command node -ErrorAction SilentlyContinue)) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-run.js\" }",
+            "command": "[ \"$OS\" = Windows_NT ] && [ \"${PURITANICAL_GUARD_DEPS-${CHISLE_GUARD_DEPS-}}\" != 1 ] || node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-run.js\"; exit 0",
+            "commandWindows": "$g = if (Test-Path Env:PURITANICAL_GUARD_DEPS) { $env:PURITANICAL_GUARD_DEPS } else { $env:CHISLE_GUARD_DEPS }; if ($g -eq '1' -and (Get-Command node -ErrorAction SilentlyContinue)) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-run.js\" }",
             "timeout": 30
           }
         ]

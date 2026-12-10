@@ -378,7 +378,7 @@ test('the plugin shell pre-hook starts Node on Windows only when PURITANICAL_GUA
   assert.equal(exists(marker), true, 'Node did not run off Windows');
 });
 
-test('the plugin shell pre-hook commandWindows runs on native PowerShell only when PURITANICAL_GUARD_DEPS=1', { skip: process.platform !== 'win32' && 'Windows PowerShell only' }, () => {
+test('the plugin and installer Windows PreToolUse hooks enforce PURITANICAL_GUARD_DEPS and legacy CHISLE_GUARD_DEPS on native PowerShell', { skip: process.platform !== 'win32' && 'Windows PowerShell only' }, (t) => {
   const { spawnSync } = require('node:child_process');
   const root = under(__dirname, '..');
   const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash|PowerShell');
@@ -386,22 +386,42 @@ test('the plugin shell pre-hook commandWindows runs on native PowerShell only wh
   const cmd = entry.hooks[0].commandWindows;
   const payload = JSON.stringify({ tool_name: 'PowerShell', tool_input: { command: 'npm install left-pad' } });
   const psExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const run = (extraEnv = {}) => spawnSync(psExe, ['-NoProfile', '-Command', cmd], {
+  const baseEnv = { ...process.env, CLAUDE_PLUGIN_ROOT: root };
+  delete baseEnv.PURITANICAL_GUARD_DEPS;
+  delete baseEnv.CHISLE_GUARD_DEPS;
+  delete baseEnv.PURITANICAL_GUARD_DEPS_ALLOW;
+  const runCmd = (args, extraEnv = {}) => spawnSync(psExe, args, {
     input: payload,
     encoding: 'utf8',
-    env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, PURITANICAL_GUARD_DEPS: '', PURITANICAL_GUARD_DEPS_ALLOW: '', ...extraEnv },
+    env: { ...baseEnv, ...extraEnv },
   });
-  const off = run();
-  assert.equal(off.status, 0);
-  assert.equal(off.stdout.trim(), '', 'guard off should emit nothing');
-  const denied = run({ PURITANICAL_GUARD_DEPS: '1' });
+  // 1. Plugin commandWindows: off, on, legacy CHISLE_GUARD_DEPS=1, override=0, allow-list, missing node.
+  assert.equal(runCmd(['-NoProfile', '-Command', cmd]).stdout.trim(), '', 'guard off should emit nothing');
+  const denied = runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1' });
   assert.equal(denied.status, 0);
   assert.equal(JSON.parse(denied.stdout).hookSpecificOutput.permissionDecision, 'deny');
-  const allowed = run({ PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' });
-  assert.equal(allowed.status, 0);
-  assert.equal(allowed.stdout.trim(), '', 'allow-listed package should pass');
-  const noNode = run({ PURITANICAL_GUARD_DEPS: '1', PATH: '' });
-  assert.equal(noNode.status, 0, 'missing node must fail open');
+  const legacyDenied = runCmd(['-NoProfile', '-Command', cmd], { CHISLE_GUARD_DEPS: '1' });
+  assert.equal(legacyDenied.status, 0);
+  assert.equal(JSON.parse(legacyDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '0', CHISLE_GUARD_DEPS: '1' }).stdout.trim(), '', 'explicit 0 overrides legacy');
+  assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' }).stdout.trim(), '');
+  assert.equal(runCmd(['-NoProfile', '-Command', cmd], { PURITANICAL_GUARD_DEPS: '1', PATH: '' }).status, 0, 'missing node must fail open');
+
+  // 2. Installer puritanical-run.ps1 in a path containing both a space and an apostrophe.
+  const oddDir = under(tempRoot(t, 'puritanical-ps-'), "O'Brien dir");
+  makeDir(oddDir, { recursive: true });
+  for (const f of ['package.json', 'puritanical-run.ps1', 'puritanical-run.js', 'puritanical-config.js', 'puritanical-command-filters.js', 'puritanical-compress-output.js', 'puritanical-core-wasm.cjs', 'puritanical-core.wasm']) {
+    require('node:fs').copyFileSync(under(root, 'hooks', f), under(oddDir, f));
+  }
+  const ps1 = under(oddDir, 'puritanical-run.ps1');
+  const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1];
+  assert.equal(runCmd(psArgs).stdout.trim(), '', 'installer wrapper off');
+  const instDenied = runCmd(psArgs, { PURITANICAL_GUARD_DEPS: '1' });
+  assert.equal(instDenied.status, 0);
+  assert.equal(JSON.parse(instDenied.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  const instLegacy = runCmd(psArgs, { CHISLE_GUARD_DEPS: '1' });
+  assert.equal(JSON.parse(instLegacy.stdout).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal(runCmd(psArgs, { PURITANICAL_GUARD_DEPS: '1', PURITANICAL_GUARD_DEPS_ALLOW: 'left-pad' }).stdout.trim(), '');
 });
 
 test('the changelog documents the shipped version', () => {

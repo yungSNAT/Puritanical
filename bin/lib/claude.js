@@ -15,7 +15,7 @@ const { OLD_NAME, isOldStatusLine } = require('../../hooks/puritanical-config');
 
 const HOOK_FILES = ['package.json', 'puritanical-config.js', 'puritanical-activate.js',
   'puritanical-mode.js', 'puritanical-mode-tracker.js', 'puritanical-compress-output.js', 'puritanical-command-filters.js',
-  'puritanical-core-wasm.cjs', 'puritanical-core.wasm', 'puritanical-run.js', 'puritanical-statusline.sh', 'puritanical-statusline.ps1'];
+  'puritanical-core-wasm.cjs', 'puritanical-core.wasm', 'puritanical-run.js', 'puritanical-run.ps1', 'puritanical-statusline.sh', 'puritanical-statusline.ps1'];
 
 function settingsPathFor(opts) { return path.join(ENV.claudeDir(opts), 'settings.json'); } // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 
@@ -193,9 +193,8 @@ function wireHooks(settings, hooksDst) {
     { command: hook('puritanical-activate.js'), marker: 'puritanical-activate', timeout: 30, statusMessage: 'Loading puritanical mode...' });
   SETTINGS.addCommandHook(settings, 'UserPromptSubmit',
     { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
-  const psEsc = s => s.replace(/'/g, "''");
   const preCmd = ENV.IS_WIN
-    ? `${ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell'} -NoProfile -Command "if ($env:PURITANICAL_GUARD_DEPS -eq '1') { & '${psEsc(node)}' '${psEsc(path.join(hooksDst, 'puritanical-run.js'))}' }"` // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    ? `${ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell'} -NoProfile -ExecutionPolicy Bypass -File "${path.join(hooksDst, 'puritanical-run.ps1')}"` // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
     : hook('puritanical-run.js');
   SETTINGS.addCommandHook(settings, 'PreToolUse',
     { command: preCmd, marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
