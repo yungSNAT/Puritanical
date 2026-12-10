@@ -39,11 +39,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash",
+        "matcher": "Bash|PowerShell",
         "hooks": [
           {
             "type": "command",
-            "command": "[ \"$OS\" = Windows_NT ] || node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-run.js\"; exit 0",
+            "command": "[ \"$OS\" = Windows_NT ] && [ \"$PURITANICAL_GUARD_DEPS\" != 1 ] || node \"${CLAUDE_PLUGIN_ROOT}/hooks/puritanical-run.js\"; exit 0",
+            "commandWindows": "if ($env:PURITANICAL_GUARD_DEPS -eq '1' -and (Get-Command node -ErrorAction SilentlyContinue)) { node \"$env:CLAUDE_PLUGIN_ROOT\\hooks\\puritanical-run.js\" }",
             "timeout": 30
           }
         ]

@@ -195,7 +195,7 @@ function wireHooks(settings, hooksDst) {
     { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
   if (!ENV.IS_WIN) {
     SETTINGS.addCommandHook(settings, 'PreToolUse',
-      { command: hook('puritanical-run.js'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash' });
+      { command: hook('puritanical-run.js'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
   }
   SETTINGS.addCommandHook(settings, 'PostToolUse',
     { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 30,

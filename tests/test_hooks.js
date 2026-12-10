@@ -361,16 +361,19 @@ test('every manifest carries the same version', () => {
 // puritanical-run.js returns at once on Windows (the installer never wires it
 // there), so starting Node for it cost every Bash call up to seconds for nothing.
 
-test('the plugin Bash pre-hook starts Node only off Windows', { skip: process.platform === 'win32' && 'needs a POSIX bash' }, (t) => {
+test('the plugin shell pre-hook starts Node on Windows only when PURITANICAL_GUARD_DEPS=1', { skip: process.platform === 'win32' && 'needs a POSIX bash' }, (t) => {
   const { spawnSync } = require('node:child_process');
   const root = tempRoot(t, 'puritanical-run-skip-');
   const marker = under(root, 'ran');
   makeDir(under(root, 'hooks'), { recursive: true });
   writeText(under(root, 'hooks', 'puritanical-run.js'), `require('fs').writeFileSync(${JSON.stringify(marker)}, '');\n`);
-  const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash');
-  const run = os => spawnSync('/bin/bash', ['-c', entry.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, OS: os } });
+  const entry = require('../.claude-plugin/plugin.json').hooks.PreToolUse.find(e => e.matcher === 'Bash|PowerShell');
+  const run = (os, guard = '') => spawnSync('/bin/bash', ['-c', entry.hooks[0].command], { env: { ...process.env, CLAUDE_PLUGIN_ROOT: root, OS: os, PURITANICAL_GUARD_DEPS: guard } });
   assert.equal(run('Windows_NT').status, 0);
-  assert.equal(exists(marker), false, 'Node ran on Windows');
+  assert.equal(exists(marker), false, 'Node ran on Windows without guard');
+  assert.equal(run('Windows_NT', '1').status, 0);
+  assert.equal(exists(marker), true, 'Node did not run on Windows with PURITANICAL_GUARD_DEPS=1');
+  require('node:fs').unlinkSync(marker);
   assert.equal(run('').status, 0);
   assert.equal(exists(marker), true, 'Node did not run off Windows');
 });
