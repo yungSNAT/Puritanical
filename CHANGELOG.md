@@ -14,6 +14,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - `bin/install.js --dry-run` now prints `would install:` instead of `installed:` in the summary line when reporting agents it would install.
+- A passing TAP test whose `---` block was cut short no longer takes the following lines with it. The filter used to drop everything up to the next `...`, which could belong to a later test and hide its failure. It now drops a diagnostics block only when that block closes at its own indentation before another test line, and keeps the rest. A block opened with an unindented `---` can still lose a line that precedes a stray `...`.
+- The test filter no longer drops TAP lines marked `# SKIP` or `# TODO`, or their diagnostics, as passes. A long run of similar lines can still be collapsed with a count.
+- Output from `git diff`, `git show` and `git log` is left as it was when it holds a carriage return, and a patch that ends in empty context lines keeps them. A patch's context lines that read like `--stat` lines are no longer rewritten. The scrubber now recognises the hunk header of a combined diff with any number of parents (`@@@@ -` and longer) and one drawn after a `--graph` prefix, so it no longer collapses lines inside either.
+- Filtering `go test -v` output is no longer quadratic in the number of tests: 20,000 passing tests took between 1.6 and 6 seconds in the shipped Wasm on 2 machines and now take under 0.1 seconds, with the same output.
 
 ## [4.2.0] - 2026-12-06
 

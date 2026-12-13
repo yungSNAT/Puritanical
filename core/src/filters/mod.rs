@@ -19,7 +19,7 @@ pub use classify::{
 pub use shell::env_assign_end;
 
 use crate::compress::strip_ansi;
-use crate::utf16::{join_u16, split_lf};
+use crate::utf16::{find_ascii, join_u16, split_lf};
 use classify::classified_command;
 use git_branch::compact_branches;
 use git_diff::{compact_diff, compact_stat};
@@ -64,6 +64,7 @@ fn normalise_cr_lines(clean: &[u16]) -> Vec<Vec<u16>> {
 fn apply_filters(
     kinds: u16,
     mut lines: Vec<Vec<u16>>,
+    patch: bool,
     all_remotes: bool,
     keep_date: bool,
     me: Option<&[u16]>,
@@ -79,7 +80,11 @@ fn apply_filters(
         lines = short_status(lines);
     }
     if kinds & KIND_GIT_DIFF != 0 {
-        lines = compact_stat(compact_diff(lines));
+        lines = compact_diff(lines);
+        // Context in a hunk can read like a `--stat` line.
+        if !patch {
+            lines = compact_stat(lines);
+        }
     }
     if kinds & KIND_GIT_LOG != 0 {
         lines = compact_git_log(lines);
@@ -106,10 +111,23 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
     }
     let c = classified_command(command)?;
     let kinds = c.kinds;
-    let lines = normalise_cr_lines(&strip_ansi(text));
+    let clean = strip_ansi(text);
+    // Git prints no terminal progress here, so a carriage return is content. So
+    // are the empty context lines that end a patch. `@@ -` is found anywhere, so
+    // it also matches a combined header (`@@@ -`) and one after a graph prefix.
+    let patch = kinds & KIND_GIT_DIFF != 0
+        && (find_ascii(&clean, b"@@ -").is_some()
+            || find_ascii(&clean, b"GIT binary patch").is_some());
+    if kinds & KIND_GIT_DIFF != 0 && clean.contains(&0x000D)
+        || patch && clean.ends_with(&[0x000A, 0x000A])
+    {
+        return None;
+    }
+    let lines = normalise_cr_lines(&clean);
     let filtered = apply_filters(
         kinds,
         lines,
+        patch,
         c.has_flag(b"r") || c.has_flag(b"--remotes"),
         c.has_flag(b"t"),
         me,
@@ -314,6 +332,43 @@ mod tests {
                 "blank: {blank:?}"
             );
         }
+    }
+
+    #[test]
+    fn keep_literal_carriage_returns_and_terminal_blank_context() {
+        for hunk in [
+            "@@ -1 +1 @@\n-old\rvalue\n+new\rvalue\n",
+            "@@ -1 +1 @@\n-old\r\n+new\r\n",
+            "GIT binary patch\nliteral 4\nLc$abc\n\n",
+            "@@@ -1,2 -1,2 +1,2 @@@\n  keep\n--old\n++new\n\n\n",
+            "| @@@@ -1,2 -1,2 -1,2 +1,2 @@@@\n|    keep\n| ---old\n| +++new\n\n\n",
+            "@@ -1,3 +1,3 @@\n-old\n+new\n\n\n",
+            "@@ -1,2 +1,2 @@\n-old\n+new\n\n\u{1b}[0m",
+        ] {
+            let patch = format!("diff --git a/a b/a\n--- a/a\n+++ b/a\n{hunk}");
+            for command in ["git diff", "git log -p -2", "git show HEAD"] {
+                assert_eq!(r_filter(command, &patch), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_merge_with_no_patch_is_still_compacted() {
+        let merge = "commit 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d\nMerge: 1111111 2222222\nAuthor: Ada <ada@example.com>\nDate:   Tue Nov 17 10:00:00 2026 +1100\n\n    Merge branch x\n\n";
+        assert!(r_filter("git show HEAD", merge).is_some());
+    }
+
+    #[test]
+    fn patch_context_that_reads_like_a_stat_line_is_kept() {
+        let context = " a.js | 3 ++-\n 1 file changed, 3 insertions(+)\n";
+        let patch = format!(
+            "diff --git a/notes.txt b/notes.txt\nindex 1111111..2222222 100644\n--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n{context}-old\n+new\n"
+        );
+        let out = r_filter("git diff", &patch).unwrap();
+        assert!(out.contains(context), "{out}");
+        let combined = patch.replace("@@ -1,3 +1,3 @@", "@@@ -1,3 -1,3 +1,3 @@@");
+        let out = r_filter("git show HEAD", &combined).unwrap();
+        assert!(out.contains(context), "{out}");
     }
 
     #[test]

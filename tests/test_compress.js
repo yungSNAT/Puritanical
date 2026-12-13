@@ -185,6 +185,20 @@ test('a patch over the scrub threshold keeps its blank context lines', () => {
   }
 });
 
+test('an interrupted TAP block cannot hide the next failure', () => {
+  const tap = 'ok 1 - first\n  ---\n  duration_ms: 1\nnot ok 2 - second\n  ---\n  message: bad result\n  ...\n';
+  assert.equal(viaHook('npm test', tap), tap.slice(tap.indexOf('\n') + 1).trimEnd());
+});
+
+test('patches retain combined hunks, carriage returns and final blank context', () => {
+  const combined = '@@@@ -1,5 -1,5 -1,5 +1,5 @@@@\n' + '   unchanged\n'.repeat(5);
+  assert.equal(scrub(combined), combined);
+  for (const hunk of ['@@ -1 +1 @@\n-a\rb\n+c\rd\n', '@@ -1,3 +1,3 @@\n-old\n+new\n\n\n']) {
+    const patch = 'diff --git a/a b/a\n--- a/a\n+++ b/a\n' + hunk;
+    assert.equal(viaHook('git diff', patch) ?? patch, patch);
+  }
+});
+
 test('a quote in a comment does not hide the next command from the filter', () => {
   const text = 'On branch main\nChanges not staged for commit:\n\tmodified:   x.js\nimport os\n\n\ndef f():\n\n\n    return 1\n';
   assert.equal(viaHook("git status # don't\ncat m.py # it's here", text), null);
