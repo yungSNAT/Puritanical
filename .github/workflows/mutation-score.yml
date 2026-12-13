@@ -55,8 +55,9 @@ jobs:
           cargo test "${test_args[@]}" 2>&1 | tee "$out/clean.log"
           cargo mutants "${scope[@]}" --list --json > "$out/plan.json"
           code=0
-          timeout -k 30s 85m cargo mutants "${scope[@]}" "${args[@]}" --jobs 2 \
+          timeout -k 30s 85m cargo mutants "${scope[@]}" "${args[@]}" --in-place \
             --timeout 90 --output "$out" || code=$?
+          git diff --quiet HEAD -- :/
           case $code in 0|2|3) ;; *) echo "No score, cargo-mutants exited $code" >&2; exit "$code" ;; esac
           elapsed=$((SECONDS - start))
           cd "$out"
@@ -72,10 +73,12 @@ jobs:
             echo
             echo "Linux $(uname -m) · $(rustc --version) · cargo-mutants 27.1.0 · default features"
             echo
+            echo 'Use a disposable checkout. This command temporarily changes the selected source file.'
+            echo
             echo '~~~sh'
             echo "cd core"
             echo "cargo test ${test_args[*]}"
-            echo "cargo mutants ${scope[*]} ${args[*]} --jobs 2 --timeout 90"
+            echo "cargo mutants ${scope[*]} ${args[*]} --in-place --timeout 90"
             echo '~~~'
             echo
             echo "[Run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT)"
