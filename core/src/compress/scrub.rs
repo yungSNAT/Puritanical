@@ -7,7 +7,7 @@ use super::salvage::has_raw_salvage;
 use super::{NOISE_MIN, REPEAT_MIN, is_ascii_digit};
 use crate::utf16::{
     is_js_whitespace, is_js_word, is_line_terminator, join_u16, push_ascii, push_usize, split_lf,
-    starts_with_ascii, trim,
+    starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
 };
 
 const NOISE_PREFIX_WORDS: &[&[u8]] = &[
@@ -74,6 +74,16 @@ fn is_ok_num_prefix(after_ws: &[u16]) -> bool {
     d > 3 && (d == after_ws.len() || !is_js_word(after_ws[d]))
 }
 
+/// A `# SKIP` or `# TODO` directive, in any case and spacing.
+pub(crate) fn has_tap_directive(line: &[u16]) -> bool {
+    line.iter().enumerate().any(|(i, &u)| {
+        u == u16::from(b'#') && {
+            let rest = trim_start(&line[i + 1..]);
+            starts_with_ascii_ci(rest, b"skip") || starts_with_ascii_ci(rest, b"todo")
+        }
+    })
+}
+
 fn has_noise_prefix(after_ws: &[u16]) -> bool {
     let Some(&first) = after_ws.first() else {
         return false;
@@ -111,7 +121,8 @@ fn is_noise_line(line: &[u16]) -> bool {
         i += 1;
     }
     if has_noise_prefix(&line[i..]) || has_passed_anywhere(line) {
-        return !has_raw_salvage(line);
+        // A skipped or unfinished test is not a pass.
+        return !has_raw_salvage(line) && !has_tap_directive(line);
     }
     false
 }
@@ -229,6 +240,10 @@ mod rab_tests {
             ("ok 3", true),
             ("ok to proceed", false),
             ("ok 12a", false),
+            ("ok 4 - exports a ledger # SKIP no fixture", false),
+            ("ok 5 #todo", false),
+            ("\u{2714} exports a ledger (0.08ms) # TODO", false),
+            ("PASS src/ledger.test.ts # SKIP", false),
             ("    Downloaded serde v1.0.210", true),
             (
                 "Receiving objects: 100% (1287/1287), 2.1 MiB | 4.0 MiB/s, done.",
@@ -253,6 +268,23 @@ mod rab_tests {
             scrubbed(log),
             "   Compiling serde v1.0.210\n   Compiling widget-core v0.3.1\n... [puritanical: 3 more passing/progress lines like these] ...\n   Compiling widget-web v0.3.1\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.21s"
         );
+    }
+
+    #[test]
+    fn rab_a_long_gap_before_a_directive_is_read_once() {
+        let gap = " ".repeat(200_000);
+        assert!(is_noise_line(&u16_from_str(&format!("ok 1 - a{gap}x"))));
+        let skipped = format!("ok 1 - a #{gap}skip");
+        assert!(!is_noise_line(&u16_from_str(&skipped)));
+    }
+
+    #[test]
+    fn rab_a_run_of_skipped_tests_stays() {
+        let log = (1..=40)
+            .map(|n| format!("ok {n} - case {n} # SKIP needs a database"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(scrubbed(&log), log);
     }
 
     #[test]

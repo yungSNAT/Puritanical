@@ -56,6 +56,10 @@ fn runner_progress_lines_are_dropped_and_failures_kept() {
         ("test parser::tests::parses_empty_input ... ok", true),
         ("test parser::tests::rejects_bad_input ... FAILED", false),
         ("    --- PASS: TestParse/empty (0.00s)", true),
+        ("\u{2714} parses config (0.08ms)", true),
+        ("\u{2714} exports a ledger (0.08ms) # TODO", false),
+        ("PASS src/ledger.test.ts", true),
+        ("PASS src/ledger.test.ts # SKIP", false),
         ("# Subtest: parses config", true),
         (
             "    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.52s",
@@ -212,6 +216,25 @@ fn tap_diagnostics_can_contain_blank_lines_and_indented_markers() {
         "not ok 2 - second",
     ];
     assert_eq!(text(&drop_tap_passes(lines(&input))), input[9..]);
+}
+
+#[test]
+fn tap_block_at_the_test_line_depth_is_kept() {
+    for (test, pad) in [("ok 1 - first", ""), ("    ok 1 - nested", "    ")] {
+        let input = [
+            test.to_string(),
+            format!("{pad}---"),
+            format!("{pad}duration_ms: 1"),
+            format!("{pad}panic: runtime error"),
+            format!("{pad}..."),
+            format!("{pad}ok 2 - second"),
+        ];
+        let input: Vec<&str> = input.iter().map(String::as_str).collect();
+        assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..5]);
+    }
+    // A block shallower than its test line belongs to something else.
+    let input = ["    ok 1 - nested", "  ---", "  duration_ms: 1", "  ..."];
+    assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..]);
 }
 
 #[test]
