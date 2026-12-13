@@ -2,9 +2,12 @@
 
 //! Test-runner line drops, Go verbose pruning, TAP stripping and Cargo summary compaction.
 
+use std::collections::BTreeMap;
+
 use super::is_ascii_digit;
 use crate::utf16::{
-    eq_ascii, find_ascii, is_js_whitespace, is_js_word, starts_with_ascii, trim_end, trim_start,
+    eq_ascii, find_ascii, is_js_whitespace, is_js_word, starts_with_ascii, starts_with_ascii_ci,
+    trim_end, trim_start,
 };
 
 fn ends_with_pct_bracket(s: &[u16]) -> Option<usize> {
@@ -132,15 +135,14 @@ pub(crate) fn matches_test_drop(l: &[u16]) -> bool {
 
 /// Tests that failed, were skipped, or ran more often than they reported:
 /// `log.Fatal`, `os.Exit` or a timeout ends a run with no result line.
-fn collect_go_keep_names(lines: &[Vec<u16>]) -> Vec<Vec<u16>> {
-    let mut keep: Vec<Vec<u16>> = Vec::new();
-    let mut runs: Vec<Vec<u16>> = Vec::new();
-    let mut results: Vec<Vec<u16>> = Vec::new();
+fn collect_go_keep_names(lines: &[Vec<u16>]) -> BTreeMap<Vec<u16>, (isize, bool)> {
+    // Count unmatched runs by name. A later pass cannot erase a failure or skip.
+    let mut keep = BTreeMap::<_, (isize, bool)>::new();
     for l in lines {
         if starts_with_ascii(l, b"=== RUN")
             && let Some((_, name)) = parse_go_frame_header(l)
         {
-            runs.push(name);
+            keep.entry(name).or_default().0 += 1;
             continue;
         }
         let ws = trim_start(l);
@@ -156,17 +158,11 @@ fn collect_go_keep_names(lines: &[Vec<u16>]) -> Vec<Vec<u16>> {
             .copied()
             .take_while(|&u| !is_js_whitespace(u))
             .collect();
-        if !starts_with_ascii(ws, b"--- PASS: ") {
-            keep.push(name.clone());
-        }
-        results.push(name);
+        let (pending, failed_or_skipped) = keep.entry(name).or_default();
+        *pending -= 1;
+        *failed_or_skipped |= !starts_with_ascii(ws, b"--- PASS: ");
     }
-    let count = |names: &[Vec<u16>], name: &Vec<u16>| names.iter().filter(|n| *n == name).count();
-    keep.extend(
-        runs.iter()
-            .filter(|n| count(&runs, n) > count(&results, n))
-            .cloned(),
-    );
+    keep.retain(|_, (pending, failed_or_skipped)| *pending > 0 || *failed_or_skipped);
     keep
 }
 
@@ -207,12 +203,11 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     }
     let keep = collect_go_keep_names(&lines);
     let mut out = Vec::with_capacity(lines.len());
-    let mut cur: Option<Vec<u16>> = None;
+    let mut hide = false;
     for l in lines {
         if let Some((is_pause, name)) = parse_go_frame_header(&l) {
-            let kept = keep.iter().any(|k| k == &name);
-            cur = Some(name);
-            if kept && !is_pause {
+            hide = !keep.contains_key(&name);
+            if !hide && !is_pause {
                 out.push(l);
             }
             continue;
@@ -222,8 +217,8 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
             || starts_with_ascii(ws, b"--- FAIL: ")
             || starts_with_ascii(ws, b"--- SKIP: ")
         {
-            cur = None;
-        } else if cur.as_ref().is_some_and(|c| !keep.iter().any(|k| k == c)) {
+            hide = false;
+        } else if hide {
             continue;
         }
         out.push(l);
@@ -231,28 +226,58 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     out
 }
 
+/// A TAP test line, passing or not, whatever follows its status.
+fn is_tap_test_line(body: &[u16]) -> bool {
+    let rest = if starts_with_ascii(body, b"not ") {
+        &body[4..]
+    } else {
+        body
+    };
+    starts_with_ascii(rest, b"ok") && rest.get(2).is_none_or(|&u| is_js_whitespace(u))
+}
+
+/// A `# SKIP` or `# TODO` directive, in any case and spacing.
+fn has_tap_directive(line: &[u16]) -> bool {
+    line.iter().enumerate().any(|(i, &u)| {
+        let rest = trim_start(&line[i + 1..]);
+        u == u16::from(b'#')
+            && (starts_with_ascii_ci(rest, b"skip") || starts_with_ascii_ci(rest, b"todo"))
+    })
+}
+
 pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     let mut out = Vec::with_capacity(lines.len());
     let mut i = 0;
     while i < lines.len() {
         let ws = trim_start(&lines[i]);
-        let is_ok = starts_with_ascii(ws, b"ok ") && {
-            let k = 3 + ws[3..].iter().take_while(|&&u| is_ascii_digit(u)).count();
-            k > 3 && starts_with_ascii(&ws[k..], b" - ")
-        };
+        // A skipped or unfinished test is not a pass.
+        let is_ok = starts_with_ascii(ws, b"ok ")
+            && {
+                let k = 3 + ws[3..].iter().take_while(|&&u| is_ascii_digit(u)).count();
+                k > 3 && starts_with_ascii(&ws[k..], b" - ")
+            }
+            && !has_tap_directive(ws);
         if is_ok {
-            if lines
-                .get(i + 1)
-                .is_some_and(|n| eq_ascii(trim_start(n), b"---"))
-            {
-                let mut j = i + 2;
-                while j < lines.len() && !eq_ascii(trim_start(&lines[j]), b"...") {
-                    j += 1;
+            i += 1;
+            if let Some(marker) = lines.get(i).filter(|n| eq_ascii(trim_start(n), b"---")) {
+                // Only consume this test's diagnostics. A later test may have
+                // its own closing marker after an interrupted block.
+                let indent = marker.len() - 3;
+                for (j, line) in lines.iter().enumerate().skip(i + 1) {
+                    let body = trim_start(line);
+                    let depth = line.len() - body.len();
+                    if (!body.is_empty() && depth < indent)
+                        || eq_ascii(body, b"---")
+                        || is_tap_test_line(body)
+                        || starts_with_ascii_ci(body, b"bail out!")
+                    {
+                        break;
+                    }
+                    if depth == indent && eq_ascii(body, b"...") {
+                        i = j + 1;
+                        break;
+                    }
                 }
-                // A block that never closes holds what the run printed last.
-                i = if j < lines.len() { j + 1 } else { i + 1 };
-            } else {
-                i += 1;
             }
         } else {
             out.push(lines[i].clone());

@@ -198,6 +198,69 @@ fn r_a_tap_block_that_never_closes_is_kept() {
 }
 
 #[test]
+fn tap_diagnostics_can_contain_blank_lines_and_indented_markers() {
+    let input = [
+        "ok 1 - first",
+        "  ---",
+        "  not okay: false",
+        "  message: |",
+        "    first",
+        "",
+        "    ...",
+        "    last",
+        "  ...",
+        "not ok 2 - second",
+    ];
+    assert_eq!(text(&drop_tap_passes(lines(&input))), input[9..]);
+}
+
+#[test]
+fn tap_pass_cannot_consume_the_next_failure() {
+    for boundary in [
+        "not ok 2 - fails",
+        "    not ok - nested",
+        "  Bail out! stopped",
+        "  bail out! stopped",
+        "  not ok\t2 - tabbed",
+        "  ---",
+        "  ok 2 - next",
+        "  ok",
+        "  not ok",
+        "Error: interrupted",
+    ] {
+        let input = [
+            "ok 1 - first",
+            "  ---",
+            "  duration_ms: 1",
+            boundary,
+            "  message: still needed",
+            "  ...",
+        ];
+        let out = drop_tap_passes(lines(&input));
+        assert_eq!(out[0], u16_from_str("  ---"));
+        assert_eq!(out[out.len() - 2], u16_from_str(input[4]));
+        if !boundary.starts_with("  ok ") {
+            assert_eq!(text(&out), input[1..]);
+        }
+    }
+}
+
+#[test]
+fn tap_skip_and_todo_lines_are_kept() {
+    let input = [
+        "ok 1 - first",
+        "ok 2 - second # SKIP no database",
+        "ok 3 - third #SKIP",
+        "ok 4 - fourth #  Skipped",
+        "ok 5 - fifth # todo not written",
+        "  ---",
+        "  duration_ms: 1",
+        "  ...",
+    ];
+    assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..]);
+}
+
+#[test]
 fn go_verbose_leaves_non_verbose_output_alone() {
     let input = ["ok  \texample.com/widget\t0.012s", "=== RUN"];
     assert_eq!(text(&go_verbose(lines(&input))), input);
