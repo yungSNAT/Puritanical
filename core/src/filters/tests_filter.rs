@@ -109,17 +109,15 @@ pub(crate) fn matches_test_drop(l: &[u16]) -> bool {
         return true;
     }
     let ws = trim_start(l);
-    if !ws.is_empty()
+    let ticked = !ws.is_empty()
         && matches!(ws[0], 0x2713 | 0x2714 | 0x221A | 0x25B6)
-        && ws.get(1).is_some_and(|&u| is_js_whitespace(u))
-    {
-        return true;
-    }
-    if starts_with_ascii(ws, b"PASS") && ws.get(4).is_some_and(|&u| is_js_whitespace(u)) {
-        let after = trim_start(&ws[4..]);
-        if !after.is_empty() && !is_js_whitespace(after[0]) {
-            return true;
-        }
+        && ws.get(1).is_some_and(|&u| is_js_whitespace(u));
+    let passed = starts_with_ascii(ws, b"PASS")
+        && ws.get(4).is_some_and(|&u| is_js_whitespace(u))
+        && !trim_start(&ws[4..]).is_empty();
+    if ticked || passed {
+        // A skipped or unfinished test is not a pass.
+        return !has_tap_directive(ws);
     }
     if starts_with_ascii(l, b"test ")
         && l[5..]
@@ -252,11 +250,11 @@ pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         if is_ok {
             // TAP indents a test's diagnostics under its test line. A `---` at
             // the test's own depth gives no depth to tell them from other output.
-            let deeper = lines[i].len() - ws.len() + 3;
+            let same_depth = lines[i].len() - ws.len() + 3;
             i += 1;
             if let Some(marker) = lines
                 .get(i)
-                .filter(|n| n.len() > deeper && eq_ascii(trim_start(n), b"---"))
+                .filter(|n| n.len() > same_depth && eq_ascii(trim_start(n), b"---"))
             {
                 // Only consume this test's diagnostics. A later test may have
                 // its own closing marker after an interrupted block.

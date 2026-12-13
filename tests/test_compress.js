@@ -195,6 +195,8 @@ test('a TAP block at its test line depth and a run of skipped tests are kept', (
   assert.equal(viaHook('npm test', flat), flat.slice(flat.indexOf('\n') + 1).trimEnd());
   const skips = Array.from({ length: 40 }, (_, n) => `ok ${n + 1} - case ${n + 1} # SKIP needs a database`).join('\n');
   assert.equal(scrub(skips), skips);
+  const todo = '\u2714 exports a ledger (0.08ms) # TODO';
+  assert.equal(viaHook('npm test', `\u2714 parses config (0.08ms)\n${todo}\n`), todo);
 });
 
 test('patches retain combined hunks, carriage returns and final blank context', () => {

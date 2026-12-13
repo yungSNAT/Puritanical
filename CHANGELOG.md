@@ -10,7 +10,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Fixed
 
 - A passing TAP test's `---` block is dropped only when it is indented deeper than its test line, as TAP writes it. With a `---` at the test's own depth, any other output before a later `...` at that depth was dropped with the block, which could hide a crash message. Such a block is now kept whole.
-- A long run of TAP lines marked `# SKIP` or `# TODO` is no longer collapsed to 3 lines and a count labelled as passing or progress lines. Every skipped and unfinished test stays listed.
+- A line marked `# SKIP` or `# TODO` is no longer treated as a passing line. A long run of them is not collapsed to 3 lines and a count labelled as passing or progress lines, and a `✔` or `PASS` line that carries one is no longer dropped from a test run. A very long output can still be cut in the middle, with a marker saying how many lines were left out.
 
 ## [4.2.1] - 2026-12-14
 
