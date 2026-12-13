@@ -113,7 +113,8 @@ pub fn filter_command(command: &[u16], text: &[u16], me: Option<&[u16]>) -> Opti
     let kinds = c.kinds;
     let clean = strip_ansi(text);
     // Git prints no terminal progress here, so a carriage return is content. So
-    // are the empty context lines that end a patch.
+    // are the empty context lines that end a patch. `@@ -` is found anywhere, so
+    // it also matches a combined header (`@@@ -`) and one after a graph prefix.
     let patch = kinds & KIND_GIT_DIFF != 0
         && (find_ascii(&clean, b"@@ -").is_some()
             || find_ascii(&clean, b"GIT binary patch").is_some());
@@ -339,6 +340,8 @@ mod tests {
             "@@ -1 +1 @@\n-old\rvalue\n+new\rvalue\n",
             "@@ -1 +1 @@\n-old\r\n+new\r\n",
             "GIT binary patch\nliteral 4\nLc$abc\n\n",
+            "@@@ -1,2 -1,2 +1,2 @@@\n  keep\n--old\n++new\n\n\n",
+            "| @@@@ -1,2 -1,2 -1,2 +1,2 @@@@\n|    keep\n| ---old\n| +++new\n\n\n",
             "@@ -1,3 +1,3 @@\n-old\n+new\n\n\n",
             "@@ -1,2 +1,2 @@\n-old\n+new\n\n\u{1b}[0m",
         ] {
@@ -362,6 +365,9 @@ mod tests {
             "diff --git a/notes.txt b/notes.txt\nindex 1111111..2222222 100644\n--- a/notes.txt\n+++ b/notes.txt\n@@ -1,3 +1,3 @@\n{context}-old\n+new\n"
         );
         let out = r_filter("git diff", &patch).unwrap();
+        assert!(out.contains(context), "{out}");
+        let combined = patch.replace("@@ -1,3 +1,3 @@", "@@@ -1,3 -1,3 +1,3 @@@");
+        let out = r_filter("git show HEAD", &combined).unwrap();
         assert!(out.contains(context), "{out}");
     }
 
