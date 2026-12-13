@@ -5,7 +5,11 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [4.2.2] - 2026-12-14
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.2.2; the Wasm core crate is 4.2.2.
 
 ### Fixed
 
