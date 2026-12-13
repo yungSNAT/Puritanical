@@ -55,7 +55,6 @@ fn passed(log: &str, names: &BTreeSet<String>) -> bool {
 
 fn check_scenario(row: &Value, log: &str, names: &BTreeSet<String>, file: &str) -> Result<usize> {
     let phases = row["phase_results"].as_array().ok_or("missing phases")?;
-    let failure = json!({"Failure":101});
     let [build, rest @ ..] = phases.as_slice() else {
         return Err("missing build".into());
     };
@@ -66,7 +65,7 @@ fn check_scenario(row: &Value, log: &str, names: &BTreeSet<String>, file: &str) 
                 && span.trim_start().starts_with(&format!("--> {file}:"))
         });
         require(
-            rest.is_empty() && build["process_status"] == failure && diagnostic,
+            rest.is_empty() && build["process_status"] == json!({"Failure":101}) && diagnostic,
             "unverified compile failure",
         )?;
         return Ok(3);
@@ -78,11 +77,19 @@ fn check_scenario(row: &Value, log: &str, names: &BTreeSet<String>, file: &str) 
         build["process_status"] == "Success" && test["phase"] == "Test",
         "build failed",
     )?;
-    let status = &test["process_status"];
-    match row["summary"].as_str() {
+    check_test(&row["summary"], &test["process_status"], log, names)
+}
+
+fn check_test(
+    summary: &Value,
+    status: &Value,
+    log: &str,
+    names: &BTreeSet<String>,
+) -> Result<usize> {
+    match summary.as_str() {
         Some("Success" | "MissedMutant") if status == "Success" && passed(log, names) => Ok(1),
         Some("CaughtMutant")
-            if status == &failure
+            if status == &json!({"Failure":101})
                 && log.contains("test result: FAILED.")
                 && tests(log, " ... FAILED").intersection(names).any(|name| {
                     log.lines().any(|line| {
