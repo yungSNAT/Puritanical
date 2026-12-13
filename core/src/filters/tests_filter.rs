@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use super::is_ascii_digit;
+use crate::compress::has_tap_directive;
 use crate::utf16::{
     eq_ascii, find_ascii, is_js_whitespace, is_js_word, starts_with_ascii, starts_with_ascii_ci,
     trim_end, trim_start,
@@ -236,15 +237,6 @@ fn is_tap_test_line(body: &[u16]) -> bool {
     starts_with_ascii(rest, b"ok") && rest.get(2).is_none_or(|&u| is_js_whitespace(u))
 }
 
-/// A `# SKIP` or `# TODO` directive, in any case and spacing.
-fn has_tap_directive(line: &[u16]) -> bool {
-    line.iter().enumerate().any(|(i, &u)| {
-        let rest = trim_start(&line[i + 1..]);
-        u == u16::from(b'#')
-            && (starts_with_ascii_ci(rest, b"skip") || starts_with_ascii_ci(rest, b"todo"))
-    })
-}
-
 pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     let mut out = Vec::with_capacity(lines.len());
     let mut i = 0;
@@ -258,8 +250,14 @@ pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
             }
             && !has_tap_directive(ws);
         if is_ok {
+            // TAP indents a test's diagnostics under its test line. A `---` at
+            // the test's own depth gives no depth to tell them from other output.
+            let deeper = lines[i].len() - ws.len() + 3;
             i += 1;
-            if let Some(marker) = lines.get(i).filter(|n| eq_ascii(trim_start(n), b"---")) {
+            if let Some(marker) = lines
+                .get(i)
+                .filter(|n| n.len() > deeper && eq_ascii(trim_start(n), b"---"))
+            {
                 // Only consume this test's diagnostics. A later test may have
                 // its own closing marker after an interrupted block.
                 let indent = marker.len() - 3;

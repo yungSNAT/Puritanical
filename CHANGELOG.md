@@ -5,6 +5,13 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- A passing TAP test's `---` block is dropped only when it is indented deeper than its test line, as TAP writes it. With a `---` at the test's own depth, any other output before a later `...` at that depth was dropped with the block, which could hide a crash message. Such a block is now kept whole.
+- A long run of TAP lines marked `# SKIP` or `# TODO` is no longer collapsed to 3 lines and a count labelled as passing or progress lines. Every skipped and unfinished test stays listed.
+
 ## [4.2.1] - 2026-12-14
 
 ### Changed

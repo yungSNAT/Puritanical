@@ -215,6 +215,22 @@ fn tap_diagnostics_can_contain_blank_lines_and_indented_markers() {
 }
 
 #[test]
+fn tap_block_at_the_test_line_depth_is_kept() {
+    for (test, pad) in [("ok 1 - first", ""), ("    ok 1 - nested", "    ")] {
+        let input = [
+            test.to_string(),
+            format!("{pad}---"),
+            format!("{pad}duration_ms: 1"),
+            format!("{pad}panic: runtime error"),
+            format!("{pad}..."),
+            format!("{pad}ok 2 - second"),
+        ];
+        let input: Vec<&str> = input.iter().map(String::as_str).collect();
+        assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..5]);
+    }
+}
+
+#[test]
 fn tap_pass_cannot_consume_the_next_failure() {
     for boundary in [
         "not ok 2 - fails",

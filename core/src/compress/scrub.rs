@@ -7,7 +7,7 @@ use super::salvage::has_raw_salvage;
 use super::{NOISE_MIN, REPEAT_MIN, is_ascii_digit};
 use crate::utf16::{
     is_js_whitespace, is_js_word, is_line_terminator, join_u16, push_ascii, push_usize, split_lf,
-    starts_with_ascii, trim,
+    starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
 };
 
 const NOISE_PREFIX_WORDS: &[&[u8]] = &[
@@ -74,6 +74,15 @@ fn is_ok_num_prefix(after_ws: &[u16]) -> bool {
     d > 3 && (d == after_ws.len() || !is_js_word(after_ws[d]))
 }
 
+/// A `# SKIP` or `# TODO` directive, in any case and spacing.
+pub(crate) fn has_tap_directive(line: &[u16]) -> bool {
+    line.iter().enumerate().any(|(i, &u)| {
+        let rest = trim_start(&line[i + 1..]);
+        u == u16::from(b'#')
+            && (starts_with_ascii_ci(rest, b"skip") || starts_with_ascii_ci(rest, b"todo"))
+    })
+}
+
 fn has_noise_prefix(after_ws: &[u16]) -> bool {
     let Some(&first) = after_ws.first() else {
         return false;
@@ -86,7 +95,8 @@ fn has_noise_prefix(after_ws: &[u16]) -> bool {
     if (starts_with_ascii(after_ws, b"PASS")
         && after_ws.get(4).is_some_and(|&c| is_js_whitespace(c)))
         || starts_with_ascii(after_ws, b"[PASS]")
-        || is_ok_num_prefix(after_ws)
+        // A skipped or unfinished test is not a pass.
+        || (is_ok_num_prefix(after_ws) && !has_tap_directive(after_ws))
     {
         return true;
     }
@@ -229,6 +239,8 @@ mod rab_tests {
             ("ok 3", true),
             ("ok to proceed", false),
             ("ok 12a", false),
+            ("ok 4 - exports a ledger # SKIP no fixture", false),
+            ("ok 5 #todo", false),
             ("    Downloaded serde v1.0.210", true),
             (
                 "Receiving objects: 100% (1287/1287), 2.1 MiB | 4.0 MiB/s, done.",
@@ -253,6 +265,15 @@ mod rab_tests {
             scrubbed(log),
             "   Compiling serde v1.0.210\n   Compiling widget-core v0.3.1\n... [puritanical: 3 more passing/progress lines like these] ...\n   Compiling widget-web v0.3.1\n    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.21s"
         );
+    }
+
+    #[test]
+    fn rab_a_run_of_skipped_tests_stays() {
+        let log = (1..=40)
+            .map(|n| format!("ok {n} - case {n} # SKIP needs a database"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(scrubbed(&log), log);
     }
 
     #[test]

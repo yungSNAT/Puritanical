@@ -13,6 +13,7 @@ mod scrub;
 pub use credentials::contains_credential;
 pub use json::{minify_json, strip_ansi};
 pub use salvage::{find_salvage_match, salvage_line};
+pub(crate) use scrub::has_tap_directive;
 pub use scrub::scrub;
 
 use crate::utf16::{
