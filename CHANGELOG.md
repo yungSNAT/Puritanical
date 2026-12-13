@@ -5,14 +5,17 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [4.2.1] - 2026-12-14
 
 ### Changed
 
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.2.1; the Wasm core crate is 4.2.1. The committed Wasm file changes with the filter fixes below, not with the version bump.
+- `serde_json` in the `puritanical-tools` lockfile is 1.0.157 or later, which clears RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
 - `core/src/abi.rs` is now compiled under `#[cfg(test)]` as well as `wasm32`, so host `cargo llvm-cov` runs measure its line coverage alongside the rest of `puritanical-core`.
 
 ### Fixed
 
+- The opt-in dependency guard (`PURITANICAL_GUARD_DEPS=1`) now checks commands run through Claude Code's PowerShell tool as well as Bash, and runs on Windows. It used to cover Bash on POSIX only. Command wrapping is still limited to Bash on POSIX.
 - `bin/install.js --dry-run` now prints `would install:` instead of `installed:` in the summary line when reporting agents it would install.
 - A passing TAP test whose `---` block was cut short no longer takes the following lines with it. The filter used to drop everything up to the next `...`, which could belong to a later test and hide its failure. It now drops a diagnostics block only when that block closes at its own indentation before another test line, and keeps the rest. A block opened with an unindented `---` can still lose a line that precedes a stray `...`.
 - The test filter no longer drops TAP lines marked `# SKIP` or `# TODO`, or their diagnostics, as passes. A long run of similar lines can still be collapsed with a count.
