@@ -1,20 +1,26 @@
 #!/usr/bin/env node
-/* global Buffer, module, process, require -- Node.js runtime */
+/* global Buffer, Map, Set, module, process, require -- Node.js runtime */
 // puritanical — diff guard for test regressions: deleted assertions, skipped or
 // isolated tests (.skip/.only/xit/#[ignore]) and swallowed errors.
 // Prints at most one warning line. Deterministic, zero LLM, zero network.
 
 const fs = require('fs');
 
-const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/|[._](?:test|spec)\.[^/]+$)/i;
 const ASSERT_LINE = /\b(?:assert(?:_eq|_ne|_matches)?\b|expect ?\(|t\.(?:Error|Errorf|Fatal|Fatalf) ?\(|pytest\.raises ?\()/;
 const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip(?:if)?\b|\bt\.Skip(?:Now|f)? ?\(/;
-const CATCH_EMPTY = /\bcatch ?(?:\([^)]*\) ?)?\{ ?\}/;
-const CATCH_OPEN = /\bcatch ?(?:\([^)]*\) ?)?\{$/;
+const CATCH_EMPTY_ARGS = /\bcatch \([^)]*\) \{ ?\}/;
+const CATCH_OPEN_ARGS = /\bcatch \([^)]*\) \{$/;
 const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
 const RUST_EMPTY_ERR_OPEN = /\bif let Err\( ?_ ?\) = [^{;]+\{$/;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--)/;
-const HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec']);
+const ESC_MAP = new Map([
+  ['t', 9],
+  ['n', 10],
+  ['r', 13],
+  ['"', 34],
+  ['\\', 92],
+]);
 
 function normalizeSpaces(code) {
   return code.replace(/[ \t]+/g, ' ').trim();
@@ -24,26 +30,43 @@ function indentOf(code) {
   return code.length - code.trimStart().length;
 }
 
+function parseHunkCount(token) {
+  const comma = token.indexOf(',');
+  if (comma < 0) return 1;
+  const n = Number(token.slice(comma + 1));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function parseHunkHeader(raw) {
+  if (!raw.startsWith('@@ ')) return null;
+  const parts = raw.split(' ');
+  if (parts.length < 4 || parts[3] !== '@@') return null;
+  if (!parts[1].startsWith('-') || !parts[2].startsWith('+')) return null;
+  const oldRem = parseHunkCount(parts[1].slice(1));
+  const newRem = parseHunkCount(parts[2].slice(1));
+  return oldRem !== null && newRem !== null ? { oldRem, newRem } : null;
+}
+
 function decodeGitPath(rawPath) {
   if (rawPath.length < 2 || !rawPath.startsWith('"') || !rawPath.endsWith('"')) {
     return rawPath;
   }
   const inner = rawPath.slice(1, -1);
-  const esc = { t: 9, n: 10, r: 13, '"': 34, '\\': 92 };
   const bytes = [];
   for (let i = 0; i < inner.length; i += 1) {
-    if (inner[i] === '\\' && i + 1 < inner.length) {
+    const ch = inner.charAt(i);
+    if (ch === '\\' && i + 1 < inner.length) {
       const oct = inner.slice(i + 1, i + 4);
       if (/^[0-7]{3}$/.test(oct)) {
         bytes.push(Number.parseInt(oct, 8));
         i += 3;
       } else {
-        const next = inner[i + 1];
-        bytes.push(esc[next] ?? next.charCodeAt(0));
+        const next = inner.charAt(i + 1);
+        bytes.push(ESC_MAP.get(next) ?? next.charCodeAt(0));
         i += 1;
       }
     } else {
-      bytes.push(...Buffer.from(inner[i], 'utf8'));
+      bytes.push(...Buffer.from(ch, 'utf8'));
     }
   }
   return Buffer.from(bytes).toString('utf8');
@@ -69,147 +92,164 @@ function isPyPass(code) {
 }
 
 function isSwallowedInline(compact) {
-  return CATCH_EMPTY.test(compact) || RUST_EMPTY_ERR.test(compact);
+  return (
+    compact.includes('catch {}') ||
+    compact.includes('catch { }') ||
+    CATCH_EMPTY_ARGS.test(compact) ||
+    RUST_EMPTY_ERR.test(compact)
+  );
 }
 
 function isSwallowedOpen(compact) {
-  return CATCH_OPEN.test(compact) || RUST_EMPTY_ERR_OPEN.test(compact);
+  return compact.endsWith('catch {') || CATCH_OPEN_ARGS.test(compact) || RUST_EMPTY_ERR_OPEN.test(compact);
 }
 
 function isTestFile(file) {
-  return TEST_FILE.test(file);
+  const lower = String(file || '').toLowerCase();
+  const parts = lower.split('/');
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    if (TEST_DIRS.has(parts.at(i))) return true;
+  }
+  const base = parts.at(-1) || '';
+  const dot = base.lastIndexOf('.');
+  if (dot <= 0) return false;
+  const stem = base.slice(0, dot);
+  return stem.endsWith('.test') || stem.endsWith('_test') || stem.endsWith('.spec') || stem.endsWith('_spec');
 }
 
-function flushHunk(file, removedAssertions, addedAssertions, record) {
-  if (removedAssertions > addedAssertions) {
-    record(file, 'deleted-assertion');
+function createState(record) {
+  return {
+    record,
+    file: '',
+    removedAssertions: 0,
+    addedAssertions: 0,
+    pyExcept: null,
+    blockState: null,
+    oldRem: 0,
+    newRem: 0,
+  };
+}
+
+function resetHunk(state) {
+  if (state.removedAssertions > state.addedAssertions) {
+    state.record(state.file, 'deleted-assertion');
   }
+  state.removedAssertions = 0;
+  state.addedAssertions = 0;
+  state.pyExcept = null;
+  state.blockState = null;
+}
+
+function tryHeaderLine(state, raw) {
+  if (state.oldRem !== 0 || state.newRem !== 0) return false;
+  if (raw.startsWith('diff --git ')) {
+    resetHunk(state);
+    state.file = '';
+    return true;
+  }
+  if (raw.startsWith('+++ ')) {
+    resetHunk(state);
+    const target = decodeGitPath(raw.slice(4).trim()).replace(/^b\//, '');
+    state.file = target === '/dev/null' ? '' : target;
+    return true;
+  }
+  const hunk = parseHunkHeader(raw);
+  if (hunk) {
+    resetHunk(state);
+    state.oldRem = hunk.oldRem;
+    state.newRem = hunk.newRem;
+    return true;
+  }
+  return raw.startsWith('--- ');
+}
+
+function updateBlockState(state, compact, isAdd) {
+  if (state.blockState !== null && compact === '}') {
+    if (state.blockState.touched || isAdd) {
+      state.record(state.file, 'swallowed-error');
+    }
+    state.blockState = null;
+  } else if (isSwallowedOpen(compact)) {
+    state.blockState = { touched: isAdd };
+  } else {
+    state.blockState = null;
+  }
+}
+
+function updatePyExcept(state, code, isAdd) {
+  const indent = indentOf(code);
+  if (state.pyExcept !== null && indent > state.pyExcept.indent) {
+    if (isPyPass(code) && (isAdd || state.pyExcept.added)) {
+      state.record(state.file, 'swallowed-error');
+    }
+    state.pyExcept = null;
+  } else if (state.pyExcept !== null && indent <= state.pyExcept.indent) {
+    state.pyExcept = null;
+  }
+  if (isPyExcept(code)) {
+    state.pyExcept = { indent, added: isAdd };
+  }
+}
+
+function processPostImageLine(state, raw) {
+  const isAdd = raw.startsWith('+');
+  if (isAdd) {
+    if (state.newRem > 0) state.newRem -= 1;
+  } else {
+    if (state.oldRem > 0) state.oldRem -= 1;
+    if (state.newRem > 0) state.newRem -= 1;
+  }
+  if (!state.file) return;
+
+  const code = isAdd || raw.startsWith(' ') ? raw.slice(1) : raw;
+  const compact = normalizeSpaces(code);
+  if (COMMENT_LINE.test(code) || compact === '') {
+    if (isAdd && state.blockState !== null) state.blockState.touched = true;
+    return;
+  }
+
+  if (isAdd) {
+    if (isTestFile(state.file) && ASSERT_LINE.test(compact)) {
+      state.addedAssertions += 1;
+    }
+    if (SKIP_LINE.test(compact)) {
+      state.record(state.file, 'skipped-test');
+    }
+    if (isSwallowedInline(compact) || isPyExceptInlinePass(code)) {
+      state.record(state.file, 'swallowed-error');
+    }
+  }
+  updateBlockState(state, compact, isAdd);
+  updatePyExcept(state, code, isAdd);
 }
 
 // Scan a unified diff string and return one finding per (file, kind) trigger.
 function scanDiff(diffText) {
   const findings = [];
   const seen = new Set();
-  const record = (file, kind) => {
+  const state = createState((file, kind) => {
     const key = `${file}\0${kind}`;
     if (!seen.has(key)) {
       seen.add(key);
       findings.push({ file, kind });
     }
-  };
+  });
 
-  let file = '';
-  let removedAssertions = 0;
-  let addedAssertions = 0;
-  let pyExcept = null;
-  let blockState = null;
-  let oldRem = 0;
-  let newRem = 0;
-
-  const resetHunk = () => {
-    flushHunk(file, removedAssertions, addedAssertions, record);
-    removedAssertions = 0;
-    addedAssertions = 0;
-    pyExcept = null;
-    blockState = null;
-  };
-
-  const lines = String(diffText || '').split(/\r?\n/);
-  for (const raw of lines) {
-    if (oldRem === 0 && newRem === 0) {
-      if (raw.startsWith('diff --git ')) {
-        resetHunk();
-        file = '';
-        continue;
-      }
-      if (raw.startsWith('+++ ')) {
-        resetHunk();
-        const target = decodeGitPath(raw.slice(4).trim()).replace(/^b\//, '');
-        file = target === '/dev/null' ? '' : target;
-        continue;
-      }
-      const hunk = HUNK_HEADER.exec(raw);
-      if (hunk) {
-        resetHunk();
-        oldRem = hunk[1] === undefined ? 1 : Number(hunk[1]);
-        newRem = hunk[2] === undefined ? 1 : Number(hunk[2]);
-        continue;
-      }
-      if (raw.startsWith('--- ')) continue;
-    }
-
-    if (raw.startsWith('\\')) continue;
-
+  for (const raw of String(diffText || '').split(/\r?\n/)) {
+    if (tryHeaderLine(state, raw) || raw.startsWith('\\')) continue;
     if (raw.startsWith('-')) {
-      if (oldRem > 0) oldRem -= 1;
-      if (blockState !== null) blockState.touched = true;
-      if (!file) continue;
+      if (state.oldRem > 0) state.oldRem -= 1;
+      if (state.blockState !== null) state.blockState.touched = true;
       const code = raw.slice(1);
-      const compact = normalizeSpaces(code);
-      if (isTestFile(file) && !COMMENT_LINE.test(code) && ASSERT_LINE.test(compact)) {
-        removedAssertions += 1;
+      if (state.file && isTestFile(state.file) && !COMMENT_LINE.test(code) && ASSERT_LINE.test(normalizeSpaces(code))) {
+        state.removedAssertions += 1;
       }
       continue;
     }
-
-    const isAdd = raw.startsWith('+');
-    if (isAdd) {
-      if (newRem > 0) newRem -= 1;
-    } else {
-      if (oldRem > 0) oldRem -= 1;
-      if (newRem > 0) newRem -= 1;
-    }
-    if (!file) continue;
-
-    const code = isAdd || raw.startsWith(' ') ? raw.slice(1) : raw;
-    if (COMMENT_LINE.test(code)) {
-      if (isAdd && blockState !== null) blockState.touched = true;
-      continue;
-    }
-    const compact = normalizeSpaces(code);
-    if (compact === '') {
-      if (isAdd && blockState !== null) blockState.touched = true;
-      continue;
-    }
-
-    if (isAdd) {
-      if (isTestFile(file) && ASSERT_LINE.test(compact)) {
-        addedAssertions += 1;
-      }
-      if (SKIP_LINE.test(compact)) {
-        record(file, 'skipped-test');
-      }
-      if (isSwallowedInline(compact) || isPyExceptInlinePass(code)) {
-        record(file, 'swallowed-error');
-      }
-    }
-
-    if (blockState !== null && compact === '}') {
-      if (blockState.touched || isAdd) {
-        record(file, 'swallowed-error');
-      }
-      blockState = null;
-    } else if (isSwallowedOpen(compact)) {
-      blockState = { touched: isAdd };
-    } else {
-      blockState = null;
-    }
-
-    const indent = indentOf(code);
-    if (pyExcept !== null && indent > pyExcept.indent) {
-      if (isPyPass(code) && (isAdd || pyExcept.added)) {
-        record(file, 'swallowed-error');
-      }
-      pyExcept = null;
-    } else if (pyExcept !== null && indent <= pyExcept.indent) {
-      pyExcept = null;
-    }
-    if (isPyExcept(code)) {
-      pyExcept = { indent, added: isAdd };
-    }
+    processPostImageLine(state, raw);
   }
 
-  resetHunk();
+  resetHunk(state);
   return findings;
 }
 

@@ -1,4 +1,5 @@
 'use strict';
+/* global __dirname, process, require -- Node.js runtime */
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
