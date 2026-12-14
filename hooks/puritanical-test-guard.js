@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global Buffer, Map, Set, module, process, require -- Node.js runtime */
+/* global Buffer, module, process, require -- Node.js runtime */
 // puritanical — diff guard for test regressions: deleted assertions, skipped or
 // isolated tests (.skip/.only/xit/#[ignore]) and swallowed errors.
 // Prints at most one warning line. Deterministic, zero LLM, zero network.
