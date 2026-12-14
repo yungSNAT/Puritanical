@@ -115,24 +115,23 @@ function classifyCatchAt(compact, idx) {
   return compact.charAt(cur) === '}' ? 'inline' : null;
 }
 
-function scanCatchKind(compact) {
+function hasCatchKind(compact, target) {
   let pos = 0;
   while (pos < compact.length) {
     const idx = compact.indexOf('catch', pos);
-    if (idx < 0) return null;
-    const kind = classifyCatchAt(compact, idx);
-    if (kind) return kind;
+    if (idx < 0) return false;
+    if (classifyCatchAt(compact, idx) === target) return true;
     pos = idx + 5;
   }
-  return null;
+  return false;
 }
 
 function isSwallowedInline(compact) {
-  return scanCatchKind(compact) === 'inline' || RUST_EMPTY_ERR.test(compact);
+  return hasCatchKind(compact, 'inline') || RUST_EMPTY_ERR.test(compact);
 }
 
 function isSwallowedOpen(compact) {
-  return scanCatchKind(compact) === 'open' || RUST_EMPTY_ERR_OPEN.test(compact);
+  return hasCatchKind(compact, 'open') || RUST_EMPTY_ERR_OPEN.test(compact);
 }
 
 function isTestFile(file) {
