@@ -6,13 +6,27 @@
 
 const fs = require('fs');
 
-const TEST_FILE = /(^|\/)(tests?|__tests__|spec)\/|(\.|_)(test|spec)\.[^/]+$/i;
-const ASSERT_LINE = /\b(assert(?:_eq|_ne|_matches)?!?|expect\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\(|pytest\.raises\s*\()/;
-const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only)\s*\(|\b(?:xit|xdescribe|fit|fdescribe)\s*\(|#\[\s*ignore\b|@pytest\.mark\.skip\b|\bt\.Skip\s*\(/;
-const SWALLOW_INLINE = /\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}|\bif\s+let\s+Err\s*\(\s*_\s*\)\s*=[^;{]*\{\s*\}/;
-const PY_EXCEPT = /^\s*except(?:\s+[^:]+)?\s*:\s*(?:#.*)?$/;
-const PY_PASS = /^\s*(?:pass|\.\.\.)\s*(?:#.*)?$/;
+const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/|[._](?:test|spec)\.[^/]+$)/i;
+const ASSERT_LINE = /\b(assert(?:_eq|_ne|_matches)?!?|expect\(|t\.(?:Error|Errorf|Fatal|Fatalf)\(|pytest\.raises\()/;
+const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only)\(|\b(?:xit|xdescribe|fit|fdescribe)\(|#\[\s*ignore\b|@pytest\.mark\.skip\b|\bt\.Skip\(/;
+const CATCH_EMPTY = /\bcatch ?(?:\([^)]*\) ?)?\{ ?\}/;
+const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--)/;
+
+function isPyExcept(code) {
+  const s = code.split('#', 1)[0].trim();
+  return s === 'except:' || (s.startsWith('except ') && s.endsWith(':'));
+}
+
+function isPyPass(code) {
+  const s = code.split('#', 1)[0].trim();
+  return s === 'pass' || s === '...';
+}
+
+function isSwallowedInline(code) {
+  const compact = code.replace(/[ \t]+/g, ' ');
+  return CATCH_EMPTY.test(compact) || RUST_EMPTY_ERR.test(compact);
+}
 
 function isTestFile(file) {
   return TEST_FILE.test(file);
@@ -82,10 +96,10 @@ function scanDiff(diffText) {
     if (SKIP_LINE.test(code)) {
       record(file, 'skipped-test');
     }
-    if (SWALLOW_INLINE.test(code) || (pendingPyExcept && PY_PASS.test(code))) {
+    if (isSwallowedInline(code) || (pendingPyExcept && isPyPass(code))) {
       record(file, 'swallowed-error');
     }
-    pendingPyExcept = PY_EXCEPT.test(code);
+    pendingPyExcept = isPyExcept(code);
   }
 
   flushHunk(file, removedAssertions, addedAssertions, { push: f => record(f.file, f.kind) });
