@@ -202,5 +202,22 @@ describe('puritanical-test-guard', () => {
       '-assert.equal(1, 1);',
     ].join('\n');
     assert.deepEqual(scanDiff(quotedPath), [{ file: 'tests/my\tfilea.test.js', kind: 'deleted-assertion' }]);
+
+    const compactCatch = [
+      makeDiff('src/c1.js', '@@ -1,0 +1,1 @@', ['+try { work(); } catch{}']),
+      makeDiff('src/c2.js', '@@ -1,0 +1,1 @@', ['+try { work(); } catch(e){}']),
+      makeDiff('src/c3.js', '@@ -1,0 +1,1 @@', ['+try { work(); } catch(e) {}']),
+      makeDiff('src/c4.js', '@@ -1,0 +1,2 @@', ['+try { work(); } catch{', '+}']),
+      makeDiff('src/c5.js', '@@ -1,0 +1,2 @@', ['+try { work(); } catch(e){', '+}']),
+      makeDiff('src/c6.js', '@@ -1,0 +1,1 @@', ['+mycatch {}']),
+      makeDiff('src/c7.js', '@@ -1,0 +1,1 @@', ['+catchAll {}']),
+    ].join('\n');
+    assert.deepEqual(scanDiff(compactCatch), [
+      { file: 'src/c1.js', kind: 'swallowed-error' },
+      { file: 'src/c2.js', kind: 'swallowed-error' },
+      { file: 'src/c3.js', kind: 'swallowed-error' },
+      { file: 'src/c4.js', kind: 'swallowed-error' },
+      { file: 'src/c5.js', kind: 'swallowed-error' },
+    ]);
   });
 });

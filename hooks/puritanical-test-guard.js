@@ -8,8 +8,6 @@ const fs = require('fs');
 
 const ASSERT_LINE = /\b(?:assert(?:_eq|_ne|_matches)?\b|expect ?\(|t\.(?:Error|Errorf|Fatal|Fatalf) ?\(|pytest\.raises ?\()/;
 const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip(?:if)?\b|\bt\.Skip(?:Now|f)? ?\(/;
-const CATCH_EMPTY_ARGS = /\bcatch \([^)]*\) \{ ?\}/;
-const CATCH_OPEN_ARGS = /\bcatch \([^)]*\) \{$/;
 const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
 const RUST_EMPTY_ERR_OPEN = /\bif let Err\( ?_ ?\) = [^{;]+\{$/;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--)/;
@@ -91,17 +89,50 @@ function isPyPass(code) {
   return s === 'pass' || s === '...';
 }
 
+function isIdentChar(ch) {
+  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch === '_' || ch === '$';
+}
+
+function skipSpaces(s, i) {
+  let cur = i;
+  while (cur < s.length && s.charAt(cur) === ' ') cur += 1;
+  return cur;
+}
+
+function classifyCatchAt(compact, idx) {
+  const prev = idx > 0 ? compact.charAt(idx - 1) : '';
+  const afterKw = idx + 5 < compact.length ? compact.charAt(idx + 5) : '';
+  if (isIdentChar(prev) || isIdentChar(afterKw)) return null;
+  let cur = skipSpaces(compact, idx + 5);
+  if (compact.charAt(cur) === '(') {
+    const close = compact.indexOf(')', cur + 1);
+    if (close < 0) return null;
+    cur = skipSpaces(compact, close + 1);
+  }
+  if (compact.charAt(cur) !== '{') return null;
+  cur = skipSpaces(compact, cur + 1);
+  if (cur === compact.length) return 'open';
+  return compact.charAt(cur) === '}' ? 'inline' : null;
+}
+
+function scanCatchKind(compact) {
+  let pos = 0;
+  while (pos < compact.length) {
+    const idx = compact.indexOf('catch', pos);
+    if (idx < 0) return null;
+    const kind = classifyCatchAt(compact, idx);
+    if (kind) return kind;
+    pos = idx + 5;
+  }
+  return null;
+}
+
 function isSwallowedInline(compact) {
-  return (
-    compact.includes('catch {}') ||
-    compact.includes('catch { }') ||
-    CATCH_EMPTY_ARGS.test(compact) ||
-    RUST_EMPTY_ERR.test(compact)
-  );
+  return scanCatchKind(compact) === 'inline' || RUST_EMPTY_ERR.test(compact);
 }
 
 function isSwallowedOpen(compact) {
-  return compact.endsWith('catch {') || CATCH_OPEN_ARGS.test(compact) || RUST_EMPTY_ERR_OPEN.test(compact);
+  return scanCatchKind(compact) === 'open' || RUST_EMPTY_ERR_OPEN.test(compact);
 }
 
 function isTestFile(file) {
