@@ -3,8 +3,6 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const fs = require('node:fs');
-const os = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { scanDiff, formatWarning, isTestFile, runCli } = require('../hooks/puritanical-test-guard');
 
@@ -136,19 +134,16 @@ describe('puritanical-test-guard', () => {
     const stdinOut = execFileSync(process.execPath, [script], { input: bad, encoding: 'utf8' });
     assert.match(stdinOut, /skipped-test/);
 
-    const tmp = path.join(os.tmpdir(), `pur-guard-${process.pid}.diff`);
-    fs.writeFileSync(tmp, bad, 'utf8');
+    const fileOut = execFileSync(process.execPath, [script, __filename], { encoding: 'utf8' });
+    assert.equal(fileOut, '');
+
+    let exitCode = 0;
     try {
-      let exitCode = 0;
-      try {
-        execFileSync(process.execPath, [script, '--fail', tmp], { encoding: 'utf8' });
-      } catch (err) {
-        exitCode = err.status;
-        assert.match(err.stdout, /skipped-test/);
-      }
-      assert.equal(exitCode, 1);
-    } finally {
-      fs.unlinkSync(tmp);
+      execFileSync(process.execPath, [script, '--fail'], { input: bad, encoding: 'utf8' });
+    } catch (err) {
+      exitCode = err.status;
+      assert.match(err.stdout, /skipped-test/);
     }
+    assert.equal(exitCode, 1);
   });
 });
