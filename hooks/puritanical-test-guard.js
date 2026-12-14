@@ -8,7 +8,7 @@ const fs = require('fs');
 
 const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/|[._](?:test|spec)\.[^/]+$)/i;
 const ASSERT_LINE = /\b(?:assert(?:_eq|_ne|_matches)?\b|expect ?\(|t\.(?:Error|Errorf|Fatal|Fatalf) ?\(|pytest\.raises ?\()/;
-const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip\b|\bt\.Skip(?:Now|f)? ?\(/;
+const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip(?:if)?\b|\bt\.Skip(?:Now|f)? ?\(/;
 const CATCH_EMPTY = /\bcatch ?(?:\([^)]*\) ?)?\{ ?\}/;
 const CATCH_OPEN = /\bcatch ?(?:\([^)]*\) ?)?\{$/;
 const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
@@ -101,8 +101,8 @@ function scanDiff(diffText) {
   let file = '';
   let removedAssertions = 0;
   let addedAssertions = 0;
-  let pendingPyExceptIndent = -1;
-  let pendingEmptyBlock = false;
+  let pyExcept = null;
+  let blockState = null;
   let oldRem = 0;
   let newRem = 0;
 
@@ -110,8 +110,8 @@ function scanDiff(diffText) {
     flushHunk(file, removedAssertions, addedAssertions, record);
     removedAssertions = 0;
     addedAssertions = 0;
-    pendingPyExceptIndent = -1;
-    pendingEmptyBlock = false;
+    pyExcept = null;
+    blockState = null;
   };
 
   const lines = String(diffText || '').split(/\r?\n/);
@@ -142,6 +142,7 @@ function scanDiff(diffText) {
 
     if (raw.startsWith('-')) {
       if (oldRem > 0) oldRem -= 1;
+      if (blockState !== null) blockState.touched = true;
       if (!file) continue;
       const code = raw.slice(1);
       const compact = normalizeSpaces(code);
@@ -151,51 +152,60 @@ function scanDiff(diffText) {
       continue;
     }
 
-    if (!raw.startsWith('+')) {
+    const isAdd = raw.startsWith('+');
+    if (isAdd) {
+      if (newRem > 0) newRem -= 1;
+    } else {
       if (oldRem > 0) oldRem -= 1;
       if (newRem > 0) newRem -= 1;
-      pendingEmptyBlock = false;
-      if (!file) continue;
-      const code = raw.startsWith(' ') ? raw.slice(1) : raw;
-      if (isPyExcept(code)) {
-        pendingPyExceptIndent = indentOf(code);
-      } else if (code.trim() !== '' && !COMMENT_LINE.test(code) && indentOf(code) <= pendingPyExceptIndent) {
-        pendingPyExceptIndent = -1;
-      }
+    }
+    if (!file) continue;
+
+    const code = isAdd || raw.startsWith(' ') ? raw.slice(1) : raw;
+    if (COMMENT_LINE.test(code)) {
+      if (isAdd && blockState !== null) blockState.touched = true;
+      continue;
+    }
+    const compact = normalizeSpaces(code);
+    if (compact === '') {
+      if (isAdd && blockState !== null) blockState.touched = true;
       continue;
     }
 
-    if (newRem > 0) newRem -= 1;
-    if (!file) continue;
-
-    const code = raw.slice(1);
-    if (COMMENT_LINE.test(code)) continue;
-    const compact = normalizeSpaces(code);
-
-    if (isTestFile(file) && ASSERT_LINE.test(compact)) {
-      addedAssertions += 1;
+    if (isAdd) {
+      if (isTestFile(file) && ASSERT_LINE.test(compact)) {
+        addedAssertions += 1;
+      }
+      if (SKIP_LINE.test(compact)) {
+        record(file, 'skipped-test');
+      }
+      if (isSwallowedInline(compact) || isPyExceptInlinePass(code)) {
+        record(file, 'swallowed-error');
+      }
     }
-    if (SKIP_LINE.test(compact)) {
-      record(file, 'skipped-test');
+
+    if (blockState !== null && compact === '}') {
+      if (blockState.touched || isAdd) {
+        record(file, 'swallowed-error');
+      }
+      blockState = null;
+    } else if (isSwallowedOpen(compact)) {
+      blockState = { touched: isAdd };
+    } else {
+      blockState = null;
     }
+
     const indent = indentOf(code);
-    if (pendingEmptyBlock && compact === '}') {
-      record(file, 'swallowed-error');
-      pendingEmptyBlock = false;
-    } else if (compact !== '') {
-      pendingEmptyBlock = isSwallowedOpen(compact);
-    }
-    if (
-      isSwallowedInline(compact) ||
-      isPyExceptInlinePass(code) ||
-      (pendingPyExceptIndent >= 0 && indent > pendingPyExceptIndent && isPyPass(code))
-    ) {
-      record(file, 'swallowed-error');
+    if (pyExcept !== null && indent > pyExcept.indent) {
+      if (isPyPass(code) && (isAdd || pyExcept.added)) {
+        record(file, 'swallowed-error');
+      }
+      pyExcept = null;
+    } else if (pyExcept !== null && indent <= pyExcept.indent) {
+      pyExcept = null;
     }
     if (isPyExcept(code)) {
-      pendingPyExceptIndent = indent;
-    } else if (compact !== '' && indent <= pendingPyExceptIndent) {
-      pendingPyExceptIndent = -1;
+      pyExcept = { indent, added: isAdd };
     }
   }
 

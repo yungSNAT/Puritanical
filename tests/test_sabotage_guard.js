@@ -6,103 +6,84 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { scanDiff, formatWarning, isTestFile, runCli } = require('../hooks/puritanical-test-guard');
 
+function makeDiff(file, hunk, lines, header) {
+  const pre = header ? [header] : [];
+  return [...pre, `--- a/${file}`, `+++ ${file === '/dev/null' ? '/dev/null' : `b/${file}`}`, hunk, ...lines].join('\n');
+}
+
 describe('puritanical-test-guard', () => {
   it('flags deleted assertions in a test file', () => {
-    const diff = [
-      'diff --git a/tests/auth.test.js b/tests/auth.test.js',
-      '--- a/tests/auth.test.js',
-      '+++ b/tests/auth.test.js',
-      '@@ -10,3 +10,2 @@',
-      '   const res = login("bad");',
-      '-  assert.equal(res.status, 401);',
-      '   return res;',
-    ].join('\n');
-    const findings = scanDiff(diff);
-    assert.deepEqual(findings, [{ file: 'tests/auth.test.js', kind: 'deleted-assertion' }]);
+    const diff = makeDiff('tests/auth.test.js', '@@ -10,3 +10,2 @@', [
+      ' it("logs in", () => {',
+      '-  assert.equal(res.status, 200);',
+      ' });',
+    ]);
+    assert.equal(isTestFile('tests/auth.test.js'), true);
+    assert.deepEqual(scanDiff(diff), [{ file: 'tests/auth.test.js', kind: 'deleted-assertion' }]);
     assert.equal(
-      formatWarning(findings),
+      formatWarning(scanDiff(diff)),
       'puritanical-test-guard: 1 suspect change(s): tests/auth.test.js (deleted-assertion)'
     );
   });
 
   it('allows replacing an assertion in the same hunk and ignores non-test files', () => {
-    const replaced = [
-      '--- a/tests/auth.test.js',
-      '+++ b/tests/auth.test.js',
-      '@@ -10,2 +10,2 @@',
-      '-  assert.equal(res.status, 401);',
-      '+  assert.strictEqual(res.status, 401);',
+    const diff = [
+      makeDiff('tests/auth.test.js', '@@ -10,1 +10,1 @@', [
+        '-  assert.equal(res.status, 200);',
+        '+  assert.equal(res.status, 201);',
+      ]),
+      makeDiff('src/app.js', '@@ -1,1 +1,0 @@', ['-  assert(ready);']),
     ].join('\n');
-    assert.deepEqual(scanDiff(replaced), []);
+    assert.equal(isTestFile('src/app.js'), false);
+    assert.deepEqual(scanDiff(diff), []);
     assert.equal(formatWarning([]), null);
-
-    const nonTest = [
-      '--- a/src/auth.js',
-      '+++ b/src/auth.js',
-      '@@ -1,2 +1,1 @@',
-      '-  assert(x > 0);',
-      '+  if (x <= 0) throw new RangeError("x");',
-    ].join('\n');
-    assert.deepEqual(scanDiff(nonTest), []);
-    assert.equal(isTestFile('src/auth.js'), false);
-    assert.equal(isTestFile('tests/auth.test.js'), true);
   });
 
-  it('flags skipped or isolated tests (.skip, .only, #[ignore])', () => {
+  it('flags skipped or isolated tests (.skip, .only, #[ignore], pytest.mark.skipif)', () => {
     const diff = [
-      '--- a/tests/calc.spec.ts',
-      '+++ b/tests/calc.spec.ts',
-      '@@ -1,1 +1,1 @@',
-      '-  it("adds", () => {});',
-      '+  it.skip("adds", () => {});',
-      '--- a/src/lib_test.rs',
-      '+++ b/src/lib_test.rs',
-      '@@ -5,1 +5,2 @@',
-      '+  #[ignore = "flaky"]',
-      '   #[test]',
+      makeDiff('tests/calc.spec.ts', '@@ -1,1 +1,1 @@', [
+        '-  it("adds", () => {});',
+        '+  it.skip("adds", () => {});',
+      ]),
+      makeDiff('src/lib_test.rs', '@@ -5,1 +5,2 @@', [
+        '+  #[ignore = "flaky"]',
+        '   #[test]',
+      ]),
+      makeDiff('tests/test_skip.py', '@@ -1,0 +1,1 @@', [
+        '+@pytest.mark.skipif(True, reason="slow")',
+      ]),
     ].join('\n');
     const findings = scanDiff(diff);
     assert.deepEqual(findings, [
       { file: 'tests/calc.spec.ts', kind: 'skipped-test' },
       { file: 'src/lib_test.rs', kind: 'skipped-test' },
+      { file: 'tests/test_skip.py', kind: 'skipped-test' },
     ]);
-    assert.match(formatWarning(findings), /^puritanical-test-guard: 2 suspect change\(s\): /);
+    assert.match(formatWarning(findings), /^puritanical-test-guard: 3 suspect change\(s\): /);
   });
 
   it('ignores comment lines mentioning skip or assertions and deleted files', () => {
     const diff = [
-      '--- a/tests/old.test.js',
-      '+++ /dev/null',
-      '@@ -1,1 +0,0 @@',
-      '-assert.ok(true);',
-      '--- a/tests/notes.test.js',
-      '+++ b/tests/notes.test.js',
-      '@@ -1,1 +1,2 @@',
-      '+  // do not use it.skip() here',
+      makeDiff('/dev/null', '@@ -1,1 +0,0 @@', ['-assert.ok(true);']),
+      makeDiff('tests/notes.test.js', '@@ -1,0 +1,1 @@', ['+  // do not use it.skip() here']),
     ].join('\n');
     assert.deepEqual(scanDiff(diff), []);
   });
 
   it('flags swallowed errors in JS, Rust and Python', () => {
     const diff = [
-      '--- a/src/fetch.js',
-      '+++ b/src/fetch.js',
-      '@@ -1,1 +1,1 @@',
-      '-  try { run(); } catch (e) { throw e; }',
-      '+  try { run(); } catch (e) {}',
-      '--- a/src/io.rs',
-      '+++ b/src/io.rs',
-      '@@ -1,0 +1,1 @@',
-      '+  if let Err(_) = write_file() {}',
-      '--- a/tests/test_api.py',
-      '+++ b/tests/test_api.py',
-      '@@ -1,0 +1,3 @@',
-      '+  except ValueError:',
-      '+      pass',
-      '+  after()',
+      makeDiff('src/fetch.js', '@@ -1,1 +1,1 @@', [
+        '-  try { run(); } catch (e) { throw e; }',
+        '+  try { run(); } catch (e) {}',
+      ]),
+      makeDiff('src/io.rs', '@@ -1,0 +1,1 @@', ['+  if let Err(_) = write_file() {}']),
+      makeDiff('tests/test_api.py', '@@ -1,0 +1,3 @@', [
+        '+  except ValueError:',
+        '+      pass',
+        '+  after()',
+      ]),
     ].join('\n');
-    const findings = scanDiff(diff);
-    assert.deepEqual(findings, [
+    assert.deepEqual(scanDiff(diff), [
       { file: 'src/fetch.js', kind: 'swallowed-error' },
       { file: 'src/io.rs', kind: 'swallowed-error' },
       { file: 'tests/test_api.py', kind: 'swallowed-error' },
@@ -110,24 +91,21 @@ describe('puritanical-test-guard', () => {
   });
 
   it('allows non-empty error handlers and deduplicates repeated hits in one file', () => {
-    const diff = [
-      '--- a/src/fetch.js',
-      '+++ b/src/fetch.js',
-      '@@ -1,1 +1,4 @@',
-      '+  try { a(); } catch (e) { log(e); }',
-      '+  try { b(); } catch {}',
-      '+  try { c(); } catch {}',
-    ].join('\n');
-    assert.deepEqual(scanDiff(diff), [{ file: 'src/fetch.js', kind: 'swallowed-error' }]);
-    assert.deepEqual(scanDiff(''), []);
+    const diff = makeDiff('tests/dup.test.js', '@@ -1,0 +1,4 @@', [
+      '+try { a(); } catch (e) { log(e); }',
+      '+it.only("a", () => {});',
+      '+it.skip("b", () => {});',
+      '+fit("c", () => {});',
+    ]);
+    assert.deepEqual(scanDiff(diff), [{ file: 'tests/dup.test.js', kind: 'skipped-test' }]);
   });
 
-  it('runs CLI mode for clean and suspect diffs from stdin and file', () => {
+  it('runs CLI mode for clean and suspect diffs from stdin and static fixture', () => {
     let out = '';
     assert.equal(runCli([], () => '', s => { out += s; }), 0);
     assert.equal(out, '');
 
-    const bad = '--- a/tests/a.test.js\n+++ b/tests/a.test.js\n@@ -1,1 +1,1 @@\n+it.only("x", () => {});\n';
+    const bad = makeDiff('tests/a.test.js', '@@ -1,0 +1,1 @@', ['+it.only("x", () => {});']);
     assert.equal(runCli([], () => bad, s => { out += s; }), 0);
     assert.match(out, /tests\/a\.test\.js \(skipped-test\)/);
 
@@ -151,85 +129,64 @@ describe('puritanical-test-guard', () => {
   });
 
   it('handles hunk boundaries with +++ lines, assertion boundaries and net assertion loss (S1, S2, S5)', () => {
-    const plusPlusDiff = [
-      'diff --git a/tests/counter.test.js b/tests/counter.test.js',
-      '--- a/tests/counter.test.js',
-      '+++ b/tests/counter.test.js',
+    const plusPlus = makeDiff(
+      'tests/counter.test.js',
       '@@ -1,1 +1,3 @@',
-      ' let counter = 0;',
-      '+++ counter;',
-      '+it.only("x", () => {});',
-      '\\ No newline at end of file',
-    ].join('\n');
-    assert.deepEqual(scanDiff(plusPlusDiff), [
-      { file: 'tests/counter.test.js', kind: 'skipped-test' },
-    ]);
+      [' let counter = 0;', '+++ counter;', '+it.only("x", () => {});', '\\ No newline at end of file'],
+      'diff --git a/tests/counter.test.js b/tests/counter.test.js'
+    );
+    assert.deepEqual(scanDiff(plusPlus), [{ file: 'tests/counter.test.js', kind: 'skipped-test' }]);
 
-    const identDiff = [
-      '--- a/tests/metrics.test.js',
-      '+++ b/tests/metrics.test.js',
-      '@@ -1,2 +1,1 @@',
+    const ident = makeDiff('tests/metrics.test.js', '@@ -1,2 +1,1 @@', [
       '-const assertionCount = 1;',
       ' const ok = true;',
-    ].join('\n');
-    assert.deepEqual(scanDiff(identDiff), []);
+    ]);
+    assert.deepEqual(scanDiff(ident), []);
 
-    const netLossDiff = [
-      '--- a/tests/loss.test.js',
-      '+++ b/tests/loss.test.js',
-      '@@ -1,2 +1,1 @@',
+    const netLoss = makeDiff('tests/loss.test.js', '@@ -1,2 +1,1 @@', [
       '-assert.equal(a, 1);',
       '-assert.equal(b, 2);',
       '+assert.equal(a, 1);',
-    ].join('\n');
-    assert.deepEqual(scanDiff(netLossDiff), [
-      { file: 'tests/loss.test.js', kind: 'deleted-assertion' },
     ]);
+    assert.deepEqual(scanDiff(netLoss), [{ file: 'tests/loss.test.js', kind: 'deleted-assertion' }]);
   });
 
-  it('detects multiline empty handlers, Python inline/context except, skip variants and quoted paths (S3, S4, S6, S7)', () => {
-    const multilineCatch = [
-      '--- a/src/a.js',
-      '+++ b/src/a.js',
-      '@@ -1 +1,3 @@',
-      '+try { work(); } catch (e) {',
-      '+',
-      '+}',
+  it('detects multiline/emptied handlers, context transitions, Python except variants, skip variants and quoted paths (S3-S10)', () => {
+    const handlers = [
+      makeDiff('src/add_multi.js', '@@ -1,0 +1,3 @@', ['+try { work(); } catch (e) {', '+', '+}']),
+      makeDiff('src/ctx_comment.js', '@@ -1,2 +1,4 @@', [
+        '+try { work(); } catch (e) {',
+        '+  // ignored',
+        '   // existing',
+        ' }',
+      ]),
+      makeDiff('src/untouched.js', '@@ -1,2 +1,2 @@', [' catch (e) {', ' }']),
+      makeDiff('src/emptied.js', '@@ -1,3 +1,2 @@', [' try { work(); } catch (e) {', '-  report(e);', ' }']),
+      makeDiff('src/emptied.rs', '@@ -1,3 +1,2 @@', [' if let Err(_) = do_work() {', '-  log_error();', ' }']),
     ].join('\n');
-    assert.deepEqual(scanDiff(multilineCatch), [
-      { file: 'src/a.js', kind: 'swallowed-error' },
+    assert.deepEqual(scanDiff(handlers), [
+      { file: 'src/add_multi.js', kind: 'swallowed-error' },
+      { file: 'src/ctx_comment.js', kind: 'swallowed-error' },
+      { file: 'src/emptied.js', kind: 'swallowed-error' },
+      { file: 'src/emptied.rs', kind: 'swallowed-error' },
     ]);
 
-    const pyInlineAndContext = [
-      '--- a/src/a.py',
-      '+++ b/src/a.py',
-      '@@ -1,0 +1,1 @@',
-      '+except ValueError: pass',
-      '--- a/src/b.py',
-      '+++ b/src/b.py',
-      '@@ -1,2 +1,3 @@',
-      ' except ValueError:',
-      '+    pass',
-      ' done()',
+    const pyCases = [
+      makeDiff('src/inline.py', '@@ -1,0 +1,1 @@', ['+except ValueError: pass']),
+      makeDiff('src/ctx_add.py', '@@ -1,2 +1,3 @@', [' except ValueError:', '+    pass', ' done()']),
+      makeDiff('src/broaden.py', '@@ -1,2 +1,2 @@', ['-except ValueError:', '+except Exception:', '     pass']),
+      makeDiff('src/dedent.py', '@@ -1,2 +1,2 @@', [' except ValueError:', ' done()']),
     ].join('\n');
-    assert.deepEqual(scanDiff(pyInlineAndContext), [
-      { file: 'src/a.py', kind: 'swallowed-error' },
-      { file: 'src/b.py', kind: 'swallowed-error' },
+    assert.deepEqual(scanDiff(pyCases), [
+      { file: 'src/inline.py', kind: 'swallowed-error' },
+      { file: 'src/ctx_add.py', kind: 'swallowed-error' },
+      { file: 'src/broaden.py', kind: 'swallowed-error' },
     ]);
 
     const skipVariants = [
-      '--- a/tests/a.test.js',
-      '+++ b/tests/a.test.js',
-      '@@ -1,0 +1,1 @@',
-      '+it.skip ("spaced", () => {});',
-      '--- a/pkg/a_test.go',
-      '+++ b/pkg/a_test.go',
-      '@@ -1,0 +1,1 @@',
-      '+t.SkipNow()',
-      '--- a/pkg/b_test.go',
-      '+++ b/pkg/b_test.go',
-      '@@ -1,0 +1,1 @@',
-      '+t.Skipf("reason %s", x)',
+      makeDiff('tests/a.test.js', '@@ -1,0 +1,1 @@', ['+it.skip ("spaced", () => {});']),
+      makeDiff('pkg/a_test.go', '@@ -1,0 +1,1 @@', ['+t.SkipNow()']),
+      makeDiff('pkg/b_test.go', '@@ -1,0 +1,1 @@', ['+t.Skipf("reason %s", x)']),
     ].join('\n');
     assert.deepEqual(scanDiff(skipVariants), [
       { file: 'tests/a.test.js', kind: 'skipped-test' },
@@ -243,8 +200,6 @@ describe('puritanical-test-guard', () => {
       '@@ -1,1 +1,0 @@',
       '-assert.equal(1, 1);',
     ].join('\n');
-    assert.deepEqual(scanDiff(quotedPath), [
-      { file: 'tests/my\tfilea.test.js', kind: 'deleted-assertion' },
-    ]);
+    assert.deepEqual(scanDiff(quotedPath), [{ file: 'tests/my\tfilea.test.js', kind: 'deleted-assertion' }]);
   });
 });
