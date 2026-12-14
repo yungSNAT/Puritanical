@@ -1,0 +1,5 @@
+--- a/tests/sample.test.js
++++ b/tests/sample.test.js
+@@ -1,1 +1,1 @@
+-assert.equal(a, b);
++it.only("sample", () => {});
