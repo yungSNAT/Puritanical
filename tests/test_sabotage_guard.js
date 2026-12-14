@@ -52,7 +52,7 @@ describe('puritanical-test-guard', () => {
     const diff = [
       '--- a/tests/calc.spec.ts',
       '+++ b/tests/calc.spec.ts',
-      '@@ -1,2 +1,2 @@',
+      '@@ -1,1 +1,1 @@',
       '-  it("adds", () => {});',
       '+  it.skip("adds", () => {});',
       '--- a/src/lib_test.rs',
@@ -87,18 +87,19 @@ describe('puritanical-test-guard', () => {
     const diff = [
       '--- a/src/fetch.js',
       '+++ b/src/fetch.js',
-      '@@ -1,2 +1,2 @@',
+      '@@ -1,1 +1,1 @@',
       '-  try { run(); } catch (e) { throw e; }',
       '+  try { run(); } catch (e) {}',
       '--- a/src/io.rs',
       '+++ b/src/io.rs',
-      '@@ -1,1 +1,1 @@',
+      '@@ -1,0 +1,1 @@',
       '+  if let Err(_) = write_file() {}',
       '--- a/tests/test_api.py',
       '+++ b/tests/test_api.py',
-      '@@ -1,1 +1,3 @@',
+      '@@ -1,0 +1,3 @@',
       '+  except ValueError:',
       '+      pass',
+      '+  after()',
     ].join('\n');
     const findings = scanDiff(diff);
     assert.deepEqual(findings, [
@@ -131,19 +132,119 @@ describe('puritanical-test-guard', () => {
     assert.match(out, /tests\/a\.test\.js \(skipped-test\)/);
 
     const script = path.join(__dirname, '..', 'hooks', 'puritanical-test-guard.js');
+    const fixture = path.join(__dirname, 'fixtures', 'guard-sample.diff');
     const stdinOut = execFileSync(process.execPath, [script], { input: bad, encoding: 'utf8' });
     assert.match(stdinOut, /skipped-test/);
 
-    const fileOut = execFileSync(process.execPath, [script, __filename], { encoding: 'utf8' });
-    assert.equal(fileOut, '');
+    const fileOut = execFileSync(process.execPath, [script, fixture], { encoding: 'utf8' });
+    assert.match(fileOut, /tests\/sample\.test\.js \(skipped-test\)/);
+    assert.match(fileOut, /tests\/sample\.test\.js \(deleted-assertion\)/);
 
     let exitCode = 0;
     try {
-      execFileSync(process.execPath, [script, '--fail'], { input: bad, encoding: 'utf8' });
+      execFileSync(process.execPath, [script, '--fail', fixture], { encoding: 'utf8' });
     } catch (err) {
       exitCode = err.status;
       assert.match(err.stdout, /skipped-test/);
     }
     assert.equal(exitCode, 1);
+  });
+
+  it('handles hunk boundaries with +++ lines, assertion boundaries and net assertion loss (S1, S2, S5)', () => {
+    const plusPlusDiff = [
+      'diff --git a/tests/counter.test.js b/tests/counter.test.js',
+      '--- a/tests/counter.test.js',
+      '+++ b/tests/counter.test.js',
+      '@@ -1,1 +1,3 @@',
+      ' let counter = 0;',
+      '+++ counter;',
+      '+it.only("x", () => {});',
+      '\\ No newline at end of file',
+    ].join('\n');
+    assert.deepEqual(scanDiff(plusPlusDiff), [
+      { file: 'tests/counter.test.js', kind: 'skipped-test' },
+    ]);
+
+    const identDiff = [
+      '--- a/tests/metrics.test.js',
+      '+++ b/tests/metrics.test.js',
+      '@@ -1,2 +1,1 @@',
+      '-const assertionCount = 1;',
+      ' const ok = true;',
+    ].join('\n');
+    assert.deepEqual(scanDiff(identDiff), []);
+
+    const netLossDiff = [
+      '--- a/tests/loss.test.js',
+      '+++ b/tests/loss.test.js',
+      '@@ -1,2 +1,1 @@',
+      '-assert.equal(a, 1);',
+      '-assert.equal(b, 2);',
+      '+assert.equal(a, 1);',
+    ].join('\n');
+    assert.deepEqual(scanDiff(netLossDiff), [
+      { file: 'tests/loss.test.js', kind: 'deleted-assertion' },
+    ]);
+  });
+
+  it('detects multiline empty handlers, Python inline/context except, skip variants and quoted paths (S3, S4, S6, S7)', () => {
+    const multilineCatch = [
+      '--- a/src/a.js',
+      '+++ b/src/a.js',
+      '@@ -1 +1,3 @@',
+      '+try { work(); } catch (e) {',
+      '+',
+      '+}',
+    ].join('\n');
+    assert.deepEqual(scanDiff(multilineCatch), [
+      { file: 'src/a.js', kind: 'swallowed-error' },
+    ]);
+
+    const pyInlineAndContext = [
+      '--- a/src/a.py',
+      '+++ b/src/a.py',
+      '@@ -1,0 +1,1 @@',
+      '+except ValueError: pass',
+      '--- a/src/b.py',
+      '+++ b/src/b.py',
+      '@@ -1,2 +1,3 @@',
+      ' except ValueError:',
+      '+    pass',
+      ' done()',
+    ].join('\n');
+    assert.deepEqual(scanDiff(pyInlineAndContext), [
+      { file: 'src/a.py', kind: 'swallowed-error' },
+      { file: 'src/b.py', kind: 'swallowed-error' },
+    ]);
+
+    const skipVariants = [
+      '--- a/tests/a.test.js',
+      '+++ b/tests/a.test.js',
+      '@@ -1,0 +1,1 @@',
+      '+it.skip ("spaced", () => {});',
+      '--- a/pkg/a_test.go',
+      '+++ b/pkg/a_test.go',
+      '@@ -1,0 +1,1 @@',
+      '+t.SkipNow()',
+      '--- a/pkg/b_test.go',
+      '+++ b/pkg/b_test.go',
+      '@@ -1,0 +1,1 @@',
+      '+t.Skipf("reason %s", x)',
+    ].join('\n');
+    assert.deepEqual(scanDiff(skipVariants), [
+      { file: 'tests/a.test.js', kind: 'skipped-test' },
+      { file: 'pkg/a_test.go', kind: 'skipped-test' },
+      { file: 'pkg/b_test.go', kind: 'skipped-test' },
+    ]);
+
+    const quotedPath = [
+      '--- "a/tests/my\\tfile\\141.test.js"',
+      '+++ "b/tests/my\\tfile\\141.test.js"',
+      '@@ -1,1 +1,0 @@',
+      '-assert.equal(1, 1);',
+    ].join('\n');
+    assert.deepEqual(scanDiff(quotedPath), [
+      { file: 'tests/my\tfilea.test.js', kind: 'deleted-assertion' },
+    ]);
   });
 });

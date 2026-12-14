@@ -1,21 +1,66 @@
 #!/usr/bin/env node
-/* global module, process, require -- Node.js runtime */
-// puritanical — diff guard for test sabotage: deleted assertions, skipped or
+/* global Buffer, module, process, require -- Node.js runtime */
+// puritanical — diff guard for test regressions: deleted assertions, skipped or
 // isolated tests (.skip/.only/xit/#[ignore]) and swallowed errors.
 // Prints at most one warning line. Deterministic, zero LLM, zero network.
 
 const fs = require('fs');
 
 const TEST_FILE = /(?:(?:^|\/)(?:tests?|__tests__|spec)\/|[._](?:test|spec)\.[^/]+$)/i;
-const ASSERT_LINE = /\b(assert(?:_eq|_ne|_matches)?!?|expect\(|t\.(?:Error|Errorf|Fatal|Fatalf)\(|pytest\.raises\()/;
-const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only)\(|\b(?:xit|xdescribe|fit|fdescribe)\(|#\[\s*ignore\b|@pytest\.mark\.skip\b|\bt\.Skip\(/;
+const ASSERT_LINE = /\b(?:assert(?:_eq|_ne|_matches)?\b|expect ?\(|t\.(?:Error|Errorf|Fatal|Fatalf) ?\(|pytest\.raises ?\()/;
+const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip\b|\bt\.Skip(?:Now|f)? ?\(/;
 const CATCH_EMPTY = /\bcatch ?(?:\([^)]*\) ?)?\{ ?\}/;
+const CATCH_OPEN = /\bcatch ?(?:\([^)]*\) ?)?\{$/;
 const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
+const RUST_EMPTY_ERR_OPEN = /\bif let Err\( ?_ ?\) = [^{;]+\{$/;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--)/;
+const HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+
+function normalizeSpaces(code) {
+  return code.replace(/[ \t]+/g, ' ').trim();
+}
+
+function indentOf(code) {
+  return code.length - code.trimStart().length;
+}
+
+function decodeGitPath(rawPath) {
+  if (rawPath.length < 2 || !rawPath.startsWith('"') || !rawPath.endsWith('"')) {
+    return rawPath;
+  }
+  const inner = rawPath.slice(1, -1);
+  const esc = { t: 9, n: 10, r: 13, '"': 34, '\\': 92 };
+  const bytes = [];
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === '\\' && i + 1 < inner.length) {
+      const oct = inner.slice(i + 1, i + 4);
+      if (/^[0-7]{3}$/.test(oct)) {
+        bytes.push(Number.parseInt(oct, 8));
+        i += 3;
+      } else {
+        const next = inner[i + 1];
+        bytes.push(esc[next] ?? next.charCodeAt(0));
+        i += 1;
+      }
+    } else {
+      bytes.push(...Buffer.from(inner[i], 'utf8'));
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
 
 function isPyExcept(code) {
   const s = code.split('#', 1)[0].trim();
   return s === 'except:' || (s.startsWith('except ') && s.endsWith(':'));
+}
+
+function isPyExceptInlinePass(code) {
+  const s = code.split('#', 1)[0].trim();
+  if (!(s.startsWith('except:') || s.startsWith('except '))) return false;
+  const colon = s.indexOf(':');
+  if (colon < 0) return false;
+  const body = s.slice(colon + 1).trim();
+  return body === 'pass' || body === '...';
 }
 
 function isPyPass(code) {
@@ -23,18 +68,21 @@ function isPyPass(code) {
   return s === 'pass' || s === '...';
 }
 
-function isSwallowedInline(code) {
-  const compact = code.replace(/[ \t]+/g, ' ');
+function isSwallowedInline(compact) {
   return CATCH_EMPTY.test(compact) || RUST_EMPTY_ERR.test(compact);
+}
+
+function isSwallowedOpen(compact) {
+  return CATCH_OPEN.test(compact) || RUST_EMPTY_ERR_OPEN.test(compact);
 }
 
 function isTestFile(file) {
   return TEST_FILE.test(file);
 }
 
-function flushHunk(file, removedAssertions, addedAssertions, findings) {
-  if (removedAssertions > 0 && addedAssertions === 0) {
-    findings.push({ file, kind: 'deleted-assertion' });
+function flushHunk(file, removedAssertions, addedAssertions, record) {
+  if (removedAssertions > addedAssertions) {
+    record(file, 'deleted-assertion');
   }
 }
 
@@ -53,56 +101,105 @@ function scanDiff(diffText) {
   let file = '';
   let removedAssertions = 0;
   let addedAssertions = 0;
-  let pendingPyExcept = false;
+  let pendingPyExceptIndent = -1;
+  let pendingEmptyBlock = false;
+  let oldRem = 0;
+  let newRem = 0;
+
+  const resetHunk = () => {
+    flushHunk(file, removedAssertions, addedAssertions, record);
+    removedAssertions = 0;
+    addedAssertions = 0;
+    pendingPyExceptIndent = -1;
+    pendingEmptyBlock = false;
+  };
 
   const lines = String(diffText || '').split(/\r?\n/);
   for (const raw of lines) {
-    if (raw.startsWith('+++ ')) {
-      flushHunk(file, removedAssertions, addedAssertions, { push: f => record(f.file, f.kind) });
-      removedAssertions = 0;
-      addedAssertions = 0;
-      pendingPyExcept = false;
-      const target = raw.slice(4).trim().replace(/^b\//, '');
-      file = target === '/dev/null' ? '' : target;
-      continue;
+    if (oldRem === 0 && newRem === 0) {
+      if (raw.startsWith('diff --git ')) {
+        resetHunk();
+        file = '';
+        continue;
+      }
+      if (raw.startsWith('+++ ')) {
+        resetHunk();
+        const target = decodeGitPath(raw.slice(4).trim()).replace(/^b\//, '');
+        file = target === '/dev/null' ? '' : target;
+        continue;
+      }
+      const hunk = HUNK_HEADER.exec(raw);
+      if (hunk) {
+        resetHunk();
+        oldRem = hunk[1] === undefined ? 1 : Number(hunk[1]);
+        newRem = hunk[2] === undefined ? 1 : Number(hunk[2]);
+        continue;
+      }
+      if (raw.startsWith('--- ')) continue;
     }
-    if (raw.startsWith('@@ ')) {
-      flushHunk(file, removedAssertions, addedAssertions, { push: f => record(f.file, f.kind) });
-      removedAssertions = 0;
-      addedAssertions = 0;
-      pendingPyExcept = false;
-      continue;
-    }
-    if (!file || raw.startsWith('--- ')) continue;
+
+    if (raw.startsWith('\\')) continue;
 
     if (raw.startsWith('-')) {
+      if (oldRem > 0) oldRem -= 1;
+      if (!file) continue;
       const code = raw.slice(1);
-      if (isTestFile(file) && !COMMENT_LINE.test(code) && ASSERT_LINE.test(code)) {
+      const compact = normalizeSpaces(code);
+      if (isTestFile(file) && !COMMENT_LINE.test(code) && ASSERT_LINE.test(compact)) {
         removedAssertions += 1;
       }
       continue;
     }
+
     if (!raw.startsWith('+')) {
-      pendingPyExcept = false;
+      if (oldRem > 0) oldRem -= 1;
+      if (newRem > 0) newRem -= 1;
+      pendingEmptyBlock = false;
+      if (!file) continue;
+      const code = raw.startsWith(' ') ? raw.slice(1) : raw;
+      if (isPyExcept(code)) {
+        pendingPyExceptIndent = indentOf(code);
+      } else if (code.trim() !== '' && !COMMENT_LINE.test(code) && indentOf(code) <= pendingPyExceptIndent) {
+        pendingPyExceptIndent = -1;
+      }
       continue;
     }
 
+    if (newRem > 0) newRem -= 1;
+    if (!file) continue;
+
     const code = raw.slice(1);
     if (COMMENT_LINE.test(code)) continue;
+    const compact = normalizeSpaces(code);
 
-    if (isTestFile(file) && ASSERT_LINE.test(code)) {
+    if (isTestFile(file) && ASSERT_LINE.test(compact)) {
       addedAssertions += 1;
     }
-    if (SKIP_LINE.test(code)) {
+    if (SKIP_LINE.test(compact)) {
       record(file, 'skipped-test');
     }
-    if (isSwallowedInline(code) || (pendingPyExcept && isPyPass(code))) {
+    const indent = indentOf(code);
+    if (pendingEmptyBlock && compact === '}') {
+      record(file, 'swallowed-error');
+      pendingEmptyBlock = false;
+    } else if (compact !== '') {
+      pendingEmptyBlock = isSwallowedOpen(compact);
+    }
+    if (
+      isSwallowedInline(compact) ||
+      isPyExceptInlinePass(code) ||
+      (pendingPyExceptIndent >= 0 && indent > pendingPyExceptIndent && isPyPass(code))
+    ) {
       record(file, 'swallowed-error');
     }
-    pendingPyExcept = isPyExcept(code);
+    if (isPyExcept(code)) {
+      pendingPyExceptIndent = indent;
+    } else if (compact !== '' && indent <= pendingPyExceptIndent) {
+      pendingPyExceptIndent = -1;
+    }
   }
 
-  flushHunk(file, removedAssertions, addedAssertions, { push: f => record(f.file, f.kind) });
+  resetHunk();
   return findings;
 }
 
