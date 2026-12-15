@@ -58,11 +58,6 @@ fn runner_progress_lines_are_dropped_and_failures_kept() {
         ("    --- PASS: TestParse/empty (0.00s)", true),
         ("\u{2714} parses config (0.08ms)", true),
         ("\u{2714} exports a ledger (0.08ms) # TODO", false),
-        ("  \u{2714} name (0.08ms) # needs a fixture", false),
-        ("\u{2714} delay (5ms) # comments (0.08ms)", true),
-        ("\u{2714} exports issue #123 (0.08ms)", true),
-        ("\u{2714} parses # comments (0.08ms)", true),
-        ("\u{2714} name # needs a fixture", false),
         ("PASS src/ledger.test.ts", true),
         ("PASS src/ledger.test.ts # SKIP", false),
         ("# Subtest: parses config", true),
@@ -286,6 +281,20 @@ fn tap_skip_and_todo_lines_are_kept() {
         "  ...",
     ];
     assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..]);
+}
+
+#[test]
+fn node_custom_todo_reasons_survive_even_when_they_contain_a_duration() {
+    for (line, dropped) in [
+        ("  \u{2714} name (0.08ms) # needs a fixture", false),
+        ("\u{2714} delay (5ms) # comments (0.08ms)", false),
+        ("\u{2714} retry (0.08ms) # flaky (50ms) on Windows", false),
+        ("\u{2714} exports issue #123 (0.08ms)", true),
+        ("\u{2714} parses # comments (0.08ms)", true),
+        ("\u{2714} name # needs a fixture", false),
+    ] {
+        assert_eq!(matches_test_drop(&u16_from_str(line)), dropped, "{line:?}");
+    }
 }
 
 #[test]
