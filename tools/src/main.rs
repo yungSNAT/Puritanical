@@ -23,14 +23,19 @@ fn main() -> ExitCode {
         let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("puritanical-tools"));
         let env = hooks::config::raw_process_env();
         let (stdin, stdout, stderr) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
-        return ExitCode::from(hooks::dispatch(
+        let code = hooks::dispatch(
             &args[1..],
             &exe,
             &env,
             stdin.lock(),
             &mut stdout.lock(),
             &mut stderr.lock(),
-        ));
+        );
+        #[cfg(windows)]
+        if code != 0 {
+            std::process::exit(code);
+        }
+        return ExitCode::from(u8::try_from(code.rem_euclid(256)).unwrap_or(1));
     }
     if args.first().is_some_and(|a| a == "mcp") {
         let (stdin, stdout) = (std::io::stdin(), std::io::stdout());

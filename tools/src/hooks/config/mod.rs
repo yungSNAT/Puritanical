@@ -2,26 +2,29 @@
 
 //! Shared configuration resolver for Puritanical hooks (`hooks/puritanical-config.js`).
 
+pub mod env;
 pub mod fs_safe;
 pub mod win_launch;
 
+pub use env::{
+    Env, alias_old_env, env_get, env_non_empty, home_dir, home_dir_with, os_home_dir, os_username,
+    raw_process_env,
+};
 pub use fs_safe::{
     MAX_CONFIG_BYTES, MAX_FLAG_BYTES, MAX_STATE_BYTES, SafeRead, flag_write_directory, is_link,
     read_regular_file, read_settings_text, replaceable_file, safe_atomic_write, safe_read_text,
     safe_write_flag, secure_directory,
 };
-pub use win_launch::{LaunchPlan, find_on_path, find_program, launch_plan, quote_win, shell_arg};
+#[cfg(windows)]
+pub use win_launch::find_on_path;
+pub use win_launch::{LaunchPlan, find_program, launch_plan, quote_win, shell_arg};
 
 use puritanical_core::sections::{
     filter_sections as core_filter_sections, is_old_statusline_command, is_owned_statusline_command,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// Environment map passed through hook entrypoints.
-pub type Env = BTreeMap<String, String>;
 
 pub const NAME: &str = "puritanical";
 pub const OLD_NAME: &str = "chisle";
@@ -70,118 +73,62 @@ pub struct ResolvedSections {
     pub output_style: Option<String>,
 }
 
-/// Applies `CHISLE_*` -> `PURITANICAL_*` fallback aliasing matching `aliasOldEnv`.
-/// A present `PURITANICAL_*` key (even empty) always wins over `CHISLE_*`.
 #[must_use]
-pub fn alias_old_env(mut env: Env) -> Env {
-    let old_prefix = "CHISLE_";
-    let additions: Vec<(String, String)> = env
-        .iter()
-        .filter_map(|(k, v)| {
-            let suffix = k.strip_prefix(old_prefix)?;
-            let new_key = format!("PURITANICAL_{suffix}");
-            (!env.contains_key(&new_key)).then_some((new_key, v.clone()))
-        })
-        .collect();
-    for (k, v) in additions {
-        env.insert(k, v);
-    }
-    env
-}
-
-/// Captures the current process environment before `CHISLE_*` aliasing.
-#[must_use]
-pub fn raw_process_env() -> Env {
-    std::env::vars_os()
-        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-        .collect()
-}
-
-/// Non-empty environment value lookup.
-#[must_use]
-pub fn env_non_empty<'a>(env: &'a Env, key: &str) -> Option<&'a str> {
-    env.get(key).map(String::as_str).filter(|v| !v.is_empty())
-}
-
-/// Current user's home directory, mirroring Node `os.homedir()`.
-#[must_use]
-pub fn home_dir(env: &Env) -> PathBuf {
-    #[cfg(windows)]
-    {
-        if let Some(p) = env_non_empty(env, "USERPROFILE") {
-            return PathBuf::from(p);
-        }
-        if let (Some(drive), Some(path)) = (
-            env_non_empty(env, "HOMEDRIVE"),
-            env_non_empty(env, "HOMEPATH"),
-        ) {
-            return PathBuf::from(format!("{drive}{path}"));
-        }
-        if let Some(p) = env_non_empty(env, "HOME") {
-            return PathBuf::from(p);
-        }
-        PathBuf::from(".")
-    }
-    #[cfg(not(windows))]
-    {
-        if let Some(p) = env_non_empty(env, "HOME") {
-            return PathBuf::from(p);
-        }
-        PathBuf::from(".")
-    }
-}
-
-#[must_use]
-pub fn claude_dir(env: &Env) -> PathBuf {
+pub fn claude_dir(env: &Env) -> Option<PathBuf> {
     env_non_empty(env, "CLAUDE_CONFIG_DIR")
-        .map_or_else(|| home_dir(env).join(".claude"), PathBuf::from)
+        .map(PathBuf::from)
+        .or_else(|| home_dir(env).map(|h| h.join(".claude")))
 }
 
 #[must_use]
-pub fn opencode_dir(env: &Env, home_override: Option<&Path>) -> PathBuf {
+pub fn opencode_dir(env: &Env, home_override: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = env_non_empty(env, "OPENCODE_CONFIG_DIR") {
-        return PathBuf::from(dir);
+        return Some(PathBuf::from(dir));
     }
     if let Some(xdg) = env_non_empty(env, "XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join("opencode");
+        return Some(PathBuf::from(xdg).join("opencode"));
     }
-    let home = home_override.map_or_else(|| home_dir(env), Path::to_path_buf);
-    home.join(".config").join("opencode")
+    let home = home_override
+        .map(Path::to_path_buf)
+        .or_else(|| home_dir(env))?;
+    Some(home.join(".config").join("opencode"))
 }
 
 #[must_use]
-pub fn opencode_state_dir(env: &Env, home_override: Option<&Path>) -> PathBuf {
+pub fn opencode_state_dir(env: &Env, home_override: Option<&Path>) -> Option<PathBuf> {
     env_non_empty(env, "PURITANICAL_STATE_DIR")
-        .map_or_else(|| opencode_dir(env, home_override), PathBuf::from)
+        .map(PathBuf::from)
+        .or_else(|| opencode_dir(env, home_override))
 }
 
 #[must_use]
-pub fn copilot_dir(env: &Env) -> PathBuf {
-    env_non_empty(env, "COPILOT_HOME").map_or_else(|| home_dir(env).join(".copilot"), PathBuf::from)
+pub fn copilot_dir(env: &Env) -> Option<PathBuf> {
+    env_non_empty(env, "COPILOT_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home_dir(env).map(|h| h.join(".copilot")))
 }
 
 #[must_use]
-pub fn config_dir_for(env: &Env, name: &str) -> PathBuf {
+pub fn config_dir_for(env: &Env, name: &str) -> Option<PathBuf> {
     if let Some(xdg) = env_non_empty(env, "XDG_CONFIG_HOME") {
-        return PathBuf::from(xdg).join(name);
+        return Some(PathBuf::from(xdg).join(name));
     }
     #[cfg(windows)]
-    let base = env_non_empty(env, "APPDATA").map_or_else(
-        || home_dir(env).join("AppData").join("Roaming"),
-        PathBuf::from,
-    );
+    let base = env_non_empty(env, "APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| home_dir(env).map(|h| h.join("AppData").join("Roaming")))?;
     #[cfg(not(windows))]
-    let base = home_dir(env).join(".config");
-    base.join(name)
+    let base = home_dir(env)?.join(".config");
+    Some(base.join(name))
 }
 
 #[must_use]
-pub fn config_dir(env: &Env) -> PathBuf {
+pub fn config_dir(env: &Env) -> Option<PathBuf> {
     config_dir_for(env, NAME)
 }
 
 #[must_use]
-pub fn old_config_dir(env: &Env) -> PathBuf {
+pub fn old_config_dir(env: &Env) -> Option<PathBuf> {
     config_dir_for(env, OLD_NAME)
 }
 
@@ -220,14 +167,16 @@ pub fn migrate_old_state(dir: &Path, from_dir: &Path) -> usize {
 /// Migrates `config.json` and old state out of the pre-4.0.0 config directory.
 #[must_use]
 pub fn migrate_old_config(env: &Env) -> usize {
-    let old_dir = old_config_dir(env);
-    let dir = config_dir(env);
-    let mut moved = migrate_old_state(&dir, &old_dir);
-    if move_if_absent(&old_dir.join("config.json"), &dir.join("config.json")) {
-        moved += 1;
-    }
-    let _ = fs::remove_dir(&old_dir);
-    moved
+    old_config_dir(env)
+        .zip(config_dir(env))
+        .map_or(0, |(old_dir, dir)| {
+            let mut moved = migrate_old_state(&dir, &old_dir);
+            if move_if_absent(&old_dir.join("config.json"), &dir.join("config.json")) {
+                moved += 1;
+            }
+            let _ = fs::remove_dir(&old_dir);
+            moved
+        })
 }
 
 fn is_statusline_match(val: &Value, check: fn(&[u16]) -> bool) -> bool {
@@ -272,25 +221,16 @@ fn strip_comments(s: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'"' {
             let start = i;
-            i += 1;
-            while i < bytes.len() {
-                if bytes[i] == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                } else if bytes[i] == b'"' {
-                    i += 1;
-                    break;
-                } else {
-                    i += 1;
-                }
-            }
+            i = skip_json_string(bytes, i);
             out.push_str(&s[start..i]);
         } else if bytes[i..].starts_with(b"/*") {
-            i += 2;
-            while i + 1 < bytes.len() && !bytes[i..].starts_with(b"*/") {
-                i += 1;
+            if let Some(rel) = bytes[i + 2..].windows(2).position(|w| w == b"*/") {
+                i += rel + 4;
+                out.push(' ');
+            } else {
+                out.push_str("/*");
+                i += 2;
             }
-            i = (i + 2).min(bytes.len());
-            out.push(' ');
         } else if bytes[i..].starts_with(b"//") {
             i += 2;
             while i < bytes.len() && bytes[i] != b'\n' {
@@ -306,6 +246,20 @@ fn strip_comments(s: &str) -> String {
     out
 }
 
+fn skip_json_string(bytes: &[u8], start: usize) -> usize {
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            i += 2;
+        } else if bytes[i] == b'"' {
+            return i + 1;
+        } else {
+            i += 1;
+        }
+    }
+    i
+}
+
 #[must_use]
 pub fn read_json_file(path: &Path, max_bytes: usize) -> Option<Value> {
     let raw = read_regular_file(path, max_bytes).ok().flatten()?;
@@ -313,10 +267,16 @@ pub fn read_json_file(path: &Path, max_bytes: usize) -> Option<Value> {
 }
 
 fn read_user_config(env: &Env) -> Option<Value> {
-    let raw = read_settings_text(&config_dir(env).join("config.json"))
+    let raw = read_settings_text(&config_dir(env)?.join("config.json"))
         .ok()
         .flatten()?;
     serde_json::from_str::<Value>(&raw).ok()
+}
+
+/// Coerces `defaultMode` matching JS `c && c.defaultMode ? String(c.defaultMode).toLowerCase() : null`.
+fn config_mode_value(cfg: &Value) -> Option<String> {
+    let v = cfg.get("defaultMode")?;
+    crate::js::truthy(Some(v)).then(|| crate::js::string(Some(v)).to_ascii_lowercase())
 }
 
 /// Returns a pre-3.0.0 legacy intensity setting (`lite`/`full`/`ultra`) and its
@@ -330,10 +290,9 @@ pub fn legacy_setting(env: &Env) -> Option<(String, String)> {
         }
     }
     let cfg = read_user_config(env)?;
-    let raw = cfg.get("defaultMode").and_then(Value::as_str)?;
-    let lower = raw.to_ascii_lowercase();
+    let lower = config_mode_value(&cfg)?;
     if LEGACY_MODES.contains(&lower.as_str()) {
-        let p = config_dir(env).join("config.json");
+        let p = config_dir(env)?.join("config.json");
         return Some((lower, p.to_string_lossy().into_owned()));
     }
     None
@@ -348,8 +307,8 @@ pub fn default_mode(env: &Env) -> &'static str {
         return mode;
     }
     if let Some(cfg) = read_user_config(env)
-        && let Some(raw) = cfg.get("defaultMode").and_then(Value::as_str)
-        && let Some(mode) = match_valid_mode(raw)
+        && let Some(lower) = config_mode_value(&cfg)
+        && let Some(mode) = match_valid_mode(&lower)
     {
         return mode;
     }
@@ -453,7 +412,9 @@ pub fn active_output_style(cwd: &Path, claude: &Path) -> Option<String> {
 /// from explicitly `true`).
 #[must_use]
 pub fn explicit_sections(env: &Env) -> (Option<bool>, Option<bool>) {
-    let Some(json) = read_json_file(&config_dir(env).join("config.json"), MAX_CONFIG_BYTES) else {
+    let Some(json) =
+        config_dir(env).and_then(|d| read_json_file(&d.join("config.json"), MAX_CONFIG_BYTES))
+    else {
         return (None, None);
     };
     let Some(sec) = json.get("sections").and_then(Value::as_object) else {

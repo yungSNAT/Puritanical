@@ -16,13 +16,17 @@ const NODE_COMPRESS = repoPath('hooks', 'puritanical-compress-output.js');
 const NODE_RUN = repoPath('hooks', 'puritanical-run.js');
 
 function findRustBin() {
+  const explicit = process.env.PURITANICAL_TOOLS_BIN;
+  if (explicit) {
+    assert.ok(exists(explicit), `PURITANICAL_TOOLS_BIN not found: ${explicit}`);
+    return explicit;
+  }
   const exe = process.platform === 'win32' ? 'puritanical-tools.exe' : 'puritanical-tools';
   for (const candidate of [
-    process.env.PURITANICAL_TOOLS_BIN,
     repoPath('tools', 'target', 'release', exe),
     repoPath('tools', 'target', 'debug', exe),
   ]) {
-    if (candidate && exists(candidate)) return candidate;
+    if (exists(candidate)) return candidate;
   }
   return null;
 }
@@ -91,14 +95,18 @@ test('parity: compress-output matches Node byte-for-byte across Claude, Copilot,
     'no changes added to commit (use "git add" and/or "git commit -a")',
   ].join('\n');
   const surrogate = 'a'.repeat(3999) + '😀' + 'b'.repeat(5000) + '😀' + 'c'.repeat(3999);
-  const credential = `${big}\nAKIAIOSFODNN7EXAMPLE\n`;
+  const credential = `${big}\n${'AK' + 'IA' + 'Q'.repeat(16)}\n`;
+  const lonePayload = `{"tool_name":"Bash","meta":"\\ud800","tool_response":"\\ud800${'a'.repeat(5000)}\\n${'b'.repeat(5000)}"}`;
 
   const cases = [
     ['claude bash elide + spill + stats', { tool_name: 'Bash', tool_input: { command: 'echo hi' }, tool_response: { stdout: big, stderr: '' }, session_id: 's1', tool_use_id: 't1' }, {}],
     ['claude bash string response + BOM', { tool_name: 'Bash', tool_response: ansi, session_id: 's2' }, {}, true],
     ['claude command filter (git status)', { tool_name: 'Bash', tool_input: { command: 'git status' }, tool_response: { stdout: gitStatus, stderr: '' } }, {}],
     ['claude powershell unsafe command skips filter', { tool_name: 'PowerShell', tool_input: { command: 'git status | Select-Object' }, tool_response: { stdout: gitStatus, stderr: '' } }, {}],
+    ['claude powershell >||& operator skips filter', { tool_name: 'PowerShell', tool_input: { command: 'cd . >||& git status' }, tool_response: { stdout: gitStatus, stderr: '' } }, {}],
+    ['claude powershell >&& operator skips filter', { tool_name: 'PowerShell', tool_input: { command: 'cd . >&& git status' }, tool_response: { stdout: gitStatus, stderr: '' } }, {}],
     ['claude surrogate boundary', { tool_name: 'Bash', tool_response: surrogate }, {}],
+    ['claude escaped lone surrogate in JSON', lonePayload, {}],
     ['claude credential skips spill', { tool_name: 'Bash', tool_response: credential }, {}],
     ['claude never-compress Read', { tool_name: 'Read', tool_response: big }, {}],
     ['claude kill switch CHISLE_COMPRESS=0', { tool_name: 'Bash', tool_response: big }, { CHISLE_COMPRESS: '0' }],
@@ -114,7 +122,8 @@ test('parity: compress-output matches Node byte-for-byte across Claude, Copilot,
     const rustRoot = tempRoot(t, 'pur-par-rust-');
     setupClaude(nodeRoot, 'on');
     setupClaude(rustRoot, 'on');
-    const input = `${withBom ? '\uFEFF' : ''}${JSON.stringify(payload)}`;
+    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const input = `${withBom ? '\uFEFF' : ''}${raw}`;
     const nr = invoke(process.execPath, [NODE_COMPRESS], input, baseEnv(nodeRoot, extraEnv));
     const rr = invoke(RUST_BIN, ['hook', 'compress-output'], input, baseEnv(rustRoot, extraEnv));
     assert.equal(rr.status, nr.status, `${label}: exit code`);
@@ -211,4 +220,23 @@ test('parity: hook run dependency guard, Antigravity no-op and wrapped runner ma
   const rAg = invoke(RUST_BIN, ['hook', 'run', '--antigravity'], agInput, baseEnv(rustRoot, { CHISLE_ANTIGRAVITY_WRAP: '1' }));
   assert.equal(rAg.status, nAg.status);
   assert.equal(rAg.stdout, nAg.stdout);
+
+  if (process.platform === 'win32') {
+    const winOff = baseEnv(nodeRoot);
+    winOff.puritanical_compress = '0';
+    const winOffRust = baseEnv(rustRoot);
+    winOffRust.puritanical_compress = '0';
+    setupClaude(nodeRoot, 'on');
+    setupClaude(rustRoot, 'on');
+    const bigIn = JSON.stringify({ tool_name: 'Bash', tool_response: bigOutput(200) });
+    assert.equal(
+      invoke(RUST_BIN, ['hook', 'compress-output'], bigIn, winOffRust).stdout,
+      invoke(process.execPath, [NODE_COMPRESS], bigIn, winOff).stdout,
+      'windows lowercase kill switch',
+    );
+    const n256 = invoke(process.execPath, [NODE_RUN, '--', process.execPath, '-e', 'process.exit(256)'], '', baseEnv(nodeRoot));
+    const r256 = invoke(RUST_BIN, ['hook', 'run', '--', process.execPath, '-e', 'process.exit(256)'], '', baseEnv(rustRoot));
+    assert.equal(r256.status, 256);
+    assert.equal(r256.status, n256.status);
+  }
 });

@@ -91,7 +91,7 @@ fn guarded_programs_and_antigravity_rules() {
     let (claude, proj) = (dir.path().join("claude"), dir.path().join("proj"));
     fs::create_dir_all(&claude).unwrap();
     fs::create_dir_all(proj.join(".claude")).unwrap();
-    let rules = r#"{"permissions":{"deny":["Bash(rm:*)","Read(*)"],"ask":["Bash(git push)"]}}"#;
+    let rules = r#"{"permissions":{"deny":["Bash(rm:*)","Read(*)"],"ask":"Bash(git push)"}}"#;
     fs::write(claude.join("settings.json"), rules).unwrap();
     fs::write(proj.join(".claude").join("settings.json"), "{bad").unwrap();
     fs::write(
@@ -99,8 +99,20 @@ fn guarded_programs_and_antigravity_rules() {
         r#"{"other":1}"#,
     )
     .unwrap();
-    let _ = guarded_programs(Some(&proj), &claude);
-    assert!(guarded_programs(None, &claude).contains("rm"));
+    assert!(guarded_programs(Some(&proj), &claude).contains("*"));
+    let base_g = guarded_programs(None, &claude);
+    assert!(base_g.contains("rm") && base_g.contains("git") && !base_g.contains("*"));
+    assert!(guarded_programs(Some(&dir.path().join("no-such-cwd")), &claude).contains("rm"));
+    fs::write(
+        proj.join(".claude").join("settings.json"),
+        format!(
+            r#"{{"permissions":{{"deny":["Bash(cargo:*)"]}},"pad":"{}"}}"#,
+            "x".repeat(4 * 1024 * 1024 + 64)
+        ),
+    )
+    .unwrap();
+    assert!(guarded_programs(Some(&proj), &claude).contains("*"));
+    fs::write(proj.join(".claude").join("settings.json"), "{}").unwrap();
     fs::write(
         proj.join(".claude").join("settings.local.json"),
         r#"{"permissions":{"deny":["Bash"]}}"#,
@@ -232,6 +244,10 @@ fn antigravity_hook_opt_in_and_settings_cases() {
     );
     let abs_ag = json!({"conversationId": "conv-2", "transcriptPath": t_abs, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test"}}}).to_string();
     assert!(antigravity_answer(&abs_ag, exe, &ag_env, false).contains("overwrite"));
+    let mut slash_env = ag_env.clone();
+    slash_env.insert("HOME".into(), format!("{}/", home.to_string_lossy()));
+    slash_env.insert("USERPROFILE".into(), format!("{}/", home.to_string_lossy()));
+    assert!(antigravity_answer(&ag_in, exe, &slash_env, false).contains("overwrite"));
 
     for raw in [
         json!({"conversationId": "other", "transcriptPath": t_rel, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test"}}}).to_string(),
@@ -309,13 +325,15 @@ fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
     assert_eq!(r1.status.code(), Some(126));
 
     let cmd = format!(
-        "{} hook run -- sh -c 'printf out; printf err >&2' 2>&1",
+        "{} hook run -- sh -c 'printf first\\n; printf second\\n >&2; printf third\\n' 2>&1",
         quote_posix(bin)
     );
     let r2 = Command::new("sh").args(["-c", &cmd]).output().unwrap();
     assert_eq!(r2.status.code(), Some(0));
-    let s = String::from_utf8_lossy(&r2.stdout);
-    assert!(s.contains("out") && s.contains("err"));
+    assert_eq!(
+        String::from_utf8_lossy(&r2.stdout),
+        "first\nsecond\nthird\n"
+    );
 
     let r3 = Command::new(bin)
         .args(["hook", "run", "--", "sh", "-c", "kill -TERM $$"])
@@ -323,15 +341,76 @@ fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
         .unwrap();
     assert_eq!(r3.status.code(), Some(128 + 15));
 
+    let ready = dir.path().join("ready");
     let mut child = Command::new(bin)
-        .args(["hook", "run", "--", "sleep", "30"])
+        .args([
+            "hook",
+            "run",
+            "--",
+            "sh",
+            "-c",
+            "touch \"$1\"; exec sleep 30",
+            "_",
+            ready.to_str().unwrap(),
+        ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    for _ in 0..200 {
+        if ready.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(ready.exists());
     let _ = Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status();
     assert_eq!(child.wait().unwrap().code(), Some(128 + 15));
+
+    let logical = dir.path().join("logical");
+    let target = dir.path().join("target");
+    fs::create_dir_all(logical.join(".claude")).unwrap();
+    fs::create_dir_all(&target).unwrap();
+    fs::write(
+        logical.join(".claude").join("settings.json"),
+        r#"{"permissions":{"deny":["Bash(cargo:*)"]}}"#,
+    )
+    .unwrap();
+    let link_cwd = logical.join("sub");
+    std::os::unix::fs::symlink(&target, &link_cwd).unwrap();
+    assert!(guarded_programs(Some(&link_cwd), &dir.path().join("empty-cc")).contains("cargo"));
+}
+
+#[cfg(windows)]
+#[test]
+fn run_wrapped_windows_exit_256_and_merged_pipe() {
+    let bin = env!("CARGO_BIN_EXE_puritanical-tools");
+    let res = Command::new(bin)
+        .args(["hook", "run", "--", "cmd", "/c", "exit 256"])
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(256));
+
+    let (mut rx, tx) = std::io::pipe().unwrap();
+    let tx2 = tx.try_clone().unwrap();
+    let mut child = Command::new(bin)
+        .args([
+            "hook",
+            "run",
+            "--",
+            "cmd",
+            "/c",
+            "echo first& echo second 1>&2& echo third",
+        ])
+        .stdout(std::process::Stdio::from(tx))
+        .stderr(std::process::Stdio::from(tx2))
+        .spawn()
+        .unwrap();
+    let mut merged_out = String::new();
+    std::io::Read::read_to_string(&mut rx, &mut merged_out).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    let lines: Vec<&str> = merged_out.lines().map(str::trim).collect();
+    assert_eq!(lines, vec!["first", "second", "third"]);
 }

@@ -27,7 +27,7 @@ pub fn dispatch(
     stdin: impl Read,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> u8 {
+) -> i32 {
     let Some((sub, rest)) = args.split_first() else {
         let _ = writeln!(stderr, "{HOOK_USAGE}");
         return 2;
@@ -58,7 +58,7 @@ fn dispatch_run(
     stdin: impl Read,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
-) -> u8 {
+) -> i32 {
     if let Some(dash) = rest.iter().position(|a| a == "--")
         && rest.len() > dash + 1
     {

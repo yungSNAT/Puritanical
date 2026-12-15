@@ -65,10 +65,12 @@ fn read_limited_text(mut file: File, max_bytes: usize) -> io::Result<Option<Stri
 
 /// Reads a regular non-link file bounded to `max_bytes`, verifying descriptor
 /// identity after open (POSIX: `O_NOFOLLOW | O_NONBLOCK` + `dev`/`ino`;
-/// Windows: reparse-point check + `GetFileType` + `GetFileInformationByHandle`).
+/// Windows: single-handle open with `FILE_FLAG_OPEN_REPARSE_POINT` + `GetFileType`
+/// + `GetFileInformationByHandle`).
 ///
 /// # Errors
 /// Returns `io::Error` when the file does not exist or cannot be stat/opened.
+#[cfg(unix)]
 pub fn read_regular_file(path: &Path, max_bytes: usize) -> io::Result<Option<String>> {
     let before = fs::symlink_metadata(path)?;
     if is_reparse_or_symlink(&before) || !before.is_file() || before.len() > max_bytes as u64 {
@@ -99,38 +101,39 @@ fn open_and_verify_regular(
     read_limited_text(file, max_bytes)
 }
 
+/// Reads a regular non-reparse file bounded to `max_bytes` through one opened handle,
+/// eliminating open-vs-inspect races on Windows.
+///
+/// # Errors
+/// Returns `io::Error` when the file does not exist or cannot be opened/inspected.
 #[cfg(windows)]
-fn open_and_verify_regular(
-    path: &Path,
-    _before: &fs::Metadata,
-    max_bytes: usize,
-) -> io::Result<Option<String>> {
+pub fn read_regular_file(path: &Path, max_bytes: usize) -> io::Result<Option<String>> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Storage::FileSystem::{
         BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK, GetFileInformationByHandle, GetFileType,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_TYPE_DISK,
+        GetFileInformationByHandle, GetFileType,
     };
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
         .open(path)?;
     let handle = file.as_raw_handle();
-    // SAFETY: `file` owns a live OS file handle for the duration of both calls.
+    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+    // SAFETY: `file` owns a live OS handle and `info` is valid writable storage.
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-    let ftype = unsafe { GetFileType(handle) };
+    let (ftype, info) = unsafe {
+        let ftype = GetFileType(handle);
+        let ok = GetFileInformationByHandle(handle, info.as_mut_ptr());
+        (ftype, (ok != 0).then(|| info.assume_init()))
+    };
     if ftype != FILE_TYPE_DISK {
         return Ok(None);
     }
-    let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
-    // SAFETY: `info` is valid writable storage for `BY_HANDLE_FILE_INFORMATION`.
-    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-    let ok = unsafe { GetFileInformationByHandle(handle, info.as_mut_ptr()) };
-    if ok == 0 {
+    let Some(info) = info else {
         return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `GetFileInformationByHandle` succeeded and initialized `info`.
-    let info = unsafe { info.assume_init() };
+    };
     let bad_attrs = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY;
     let size = (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow);
     if info.dwFileAttributes & bad_attrs != 0 || size > max_bytes as u64 {
@@ -178,19 +181,18 @@ pub fn secure_directory(dir: &Path, root: Option<&Path>) -> bool {
         return false;
     }
     let mut cur = dir_abs.as_path();
-    while cur != root_abs.as_path() && cur.as_os_str().len() > 1 {
+    while cur != root_abs.as_path()
+        && let Some(parent) = cur.parent().filter(|p| *p != cur)
+    {
         if !fs::symlink_metadata(cur).is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st)) {
             return false;
         }
-        let Some(parent) = cur.parent().filter(|p| *p != cur) else {
-            break;
-        };
         cur = parent;
     }
     fs::metadata(&root_abs).is_ok_and(|st| st.is_dir())
 }
 
-fn absolute_clean(path: &Path) -> PathBuf {
+pub(crate) fn absolute_clean(path: &Path) -> PathBuf {
     let raw = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -236,7 +238,7 @@ pub fn flag_write_directory(flag_path: &Path, home: &Path, debug: bool) -> Optio
         Err(_) => return None,
     };
     if !is_reparse_or_symlink(&meta) {
-        return Some(dir.to_path_buf());
+        return meta.is_dir().then(|| dir.to_path_buf());
     }
     let resolved = fs::canonicalize(dir).ok()?;
     let target = fs::metadata(&resolved).ok()?;
@@ -257,10 +259,7 @@ fn linked_dir_permitted(
     debug: bool,
 ) -> bool {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: `getuid` has no preconditions and never fails.
-    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-    let uid = unsafe { libc::getuid() };
-    if target.uid() != uid {
+    if target.uid() != rustix::process::getuid().as_raw() {
         reject_flag_dir("symlink target owned by different uid", debug);
         return false;
     }
@@ -292,49 +291,135 @@ pub fn safe_write_flag(flag_path: &Path, content: &str, home: &Path, debug: bool
     let Some(real_dir) = flag_write_directory(flag_path, home, debug) else {
         return;
     };
-    let Some(name) = flag_path.file_name() else {
+    let Some(name) = flag_path.file_name().and_then(std::ffi::OsStr::to_str) else {
         return;
     };
-    let dest = real_dir.join(name);
-    if !replaceable_file(&dest) {
-        return;
-    }
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     let nonce = fastrand::u64(..);
-    let tmp = real_dir.join(format!(
+    let tmp_name = format!(
         ".puritanical-active.{}.{millis}.{nonce:x}",
         std::process::id()
-    ));
-    let _ = write_private_temp_and_rename(&tmp, &dest, content.as_bytes(), false);
+    );
+    #[cfg(unix)]
+    {
+        use rustix::fs::{CWD, Mode, OFlags, openat};
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        if let Ok(dir_fd) = openat(CWD, &real_dir, flags, Mode::empty()) {
+            let _ = write_private_in_dir(&dir_fd, &tmp_name, name, content.as_bytes());
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let dest = real_dir.join(name);
+        if replaceable_file(&dest) {
+            let tmp = real_dir.join(tmp_name);
+            let _ = write_private_temp_and_rename(&tmp, &dest, content.as_bytes());
+        }
+    }
 }
 
-/// Atomically writes a private `0600` state file beneath `root`, verifying
-/// `secure_directory` and `replaceable_file` before and after temp creation.
+/// Atomically writes a private `0600` state file beneath `root`, binding writes
+/// to the validated parent directory on POSIX and rechecking destination safety.
 #[must_use]
 pub fn safe_atomic_write(path: &Path, content: &str, root: Option<&Path>) -> bool {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    if !secure_directory(dir, root) || !replaceable_file(path) {
+    let Some(name) = path.file_name().and_then(std::ffi::OsStr::to_str) else {
         return false;
-    }
-    let mut suffix = String::with_capacity(28);
-    let _ = std::fmt::Write::write_fmt(
-        &mut suffix,
-        format_args!(
-            ".{}.{:012x}.tmp",
-            std::process::id(),
-            fastrand::u64(..) & 0xffff_ffff_ffff
-        ),
+    };
+    let tmp_name = format!(
+        "{name}.{}.{:012x}.tmp",
+        std::process::id(),
+        fastrand::u64(..) & 0xffff_ffff_ffff
     );
-    let mut tmp_os = path.as_os_str().to_os_string();
-    tmp_os.push(&suffix);
-    let tmp = PathBuf::from(tmp_os);
-    write_private_temp_and_rename(&tmp, path, content.as_bytes(), true).is_ok()
+    #[cfg(unix)]
+    {
+        let Some(dir_fd) = open_secure_dir_fd(dir, root) else {
+            return false;
+        };
+        if !replaceable_in_dir(&dir_fd, name) {
+            return false;
+        }
+        write_private_in_dir(&dir_fd, &tmp_name, name, content.as_bytes()).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        if !secure_directory(dir, root) || !replaceable_file(path) {
+            return false;
+        }
+        let tmp = dir.join(tmp_name);
+        write_private_temp_and_rename(&tmp, path, content.as_bytes()).is_ok()
+    }
 }
 
+#[cfg(unix)]
+fn open_secure_dir_fd(dir: &Path, root: Option<&Path>) -> Option<rustix::fd::OwnedFd> {
+    use rustix::fs::{CWD, Mode, OFlags, openat};
+    let dir_abs = absolute_clean(dir);
+    let root_abs = root.map_or_else(|| dir_abs.clone(), absolute_clean);
+    create_dir_private(&dir_abs).ok()?;
+    let root_real = fs::canonicalize(&root_abs).ok()?;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let mut fd = openat(CWD, &root_real, flags, Mode::empty()).ok()?;
+    let rel = dir_abs.strip_prefix(&root_abs).ok()?;
+    for comp in rel.components() {
+        if let std::path::Component::Normal(seg) = comp {
+            fd = openat(&fd, seg, flags | OFlags::NOFOLLOW, Mode::empty()).ok()?;
+        }
+    }
+    Some(fd)
+}
+
+#[cfg(unix)]
+struct DirTempCleanup<'a>(&'a rustix::fd::OwnedFd, &'a str, bool);
+
+#[cfg(unix)]
+impl Drop for DirTempCleanup<'_> {
+    fn drop(&mut self) {
+        if self.2 {
+            let _ = rustix::fs::unlinkat(self.0, self.1, rustix::fs::AtFlags::empty());
+        }
+    }
+}
+
+#[cfg(unix)]
+fn replaceable_in_dir(dir_fd: &rustix::fd::OwnedFd, name: &str) -> bool {
+    use rustix::fs::{AtFlags, FileType, statat};
+    match statat(dir_fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+        Ok(st) => FileType::from_raw_mode(st.st_mode) == FileType::RegularFile,
+        Err(e) => e == rustix::io::Errno::NOENT,
+    }
+}
+
+#[cfg(unix)]
+fn write_private_in_dir(
+    dir_fd: &rustix::fd::OwnedFd,
+    tmp: &str,
+    dest: &str,
+    bytes: &[u8],
+) -> io::Result<()> {
+    use rustix::fs::{Mode, OFlags, fchmod, openat, renameat};
+    let mode = Mode::RUSR | Mode::WUSR;
+    let flags = OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let fd = openat(dir_fd, tmp, flags, mode).map_err(io::Error::from)?;
+    let mut guard = DirTempCleanup(dir_fd, tmp, true);
+    let mut file = File::from(fd);
+    file.write_all(bytes)?;
+    let _ = fchmod(&file, mode);
+    drop(file);
+    if !replaceable_in_dir(dir_fd, dest) {
+        return Err(io::Error::other("destination is not a replaceable file"));
+    }
+    renameat(dir_fd, tmp, dir_fd, dest).map_err(io::Error::from)?;
+    guard.2 = false;
+    Ok(())
+}
+
+#[cfg(not(unix))]
 struct TempCleanup<'a>(&'a Path, bool);
 
+#[cfg(not(unix))]
 impl Drop for TempCleanup<'_> {
     fn drop(&mut self) {
         if self.1 {
@@ -343,50 +428,25 @@ impl Drop for TempCleanup<'_> {
     }
 }
 
-fn write_private_temp_and_rename(
-    tmp: &Path,
-    dest: &Path,
-    bytes: &[u8],
-    recheck_dest: bool,
-) -> io::Result<()> {
-    let mut file = create_exclusive_private(tmp)?;
+#[cfg(not(unix))]
+fn write_private_temp_and_rename(tmp: &Path, dest: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(tmp)?;
     let mut guard = TempCleanup(tmp, true);
     file.write_all(bytes)?;
-    set_owner_only(&file);
     drop(file);
-    if recheck_dest && !replaceable_file(dest) {
+    if !replaceable_file(dest) {
         return Err(io::Error::other("destination is not a replaceable file"));
     }
     fs::rename(tmp, dest)?;
     guard.1 = false;
     Ok(())
 }
-
-fn create_exclusive_private(path: &Path) -> io::Result<File> {
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    opts.open(path)
-}
-
-#[cfg(unix)]
-fn set_owner_only(file: &File) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
-}
-
-#[cfg(not(unix))]
-fn set_owner_only(_file: &File) {}
 
 #[cfg(test)]
 mod tests {
@@ -412,7 +472,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn open_and_verify_rejects_mismatched_inode_and_recheck_cleans_temp() {
+    fn open_and_verify_rejects_mismatched_inode_and_dir_recheck_cleans_temp() {
         use std::os::unix::fs::symlink;
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a.txt");
@@ -424,9 +484,10 @@ mod tests {
 
         let link = dir.path().join("dest.link");
         symlink(&a, &link).unwrap();
-        let tmp = dir.path().join("tmp.file");
-        assert!(write_private_temp_and_rename(&tmp, &link, b"hi", true).is_err());
-        assert!(!tmp.exists());
+        let dir_fd = open_secure_dir_fd(dir.path(), Some(dir.path())).unwrap();
+        assert!(write_private_in_dir(&dir_fd, "tmp.file", "dest.link", b"hi").is_err());
+        assert!(!dir.path().join("tmp.file").exists());
+        assert!(!safe_atomic_write(Path::new("/"), "x", Some(dir.path())));
     }
 
     #[cfg(windows)]
@@ -436,7 +497,7 @@ mod tests {
         let subdir = dir.path().join("dest-dir");
         fs::create_dir(&subdir).unwrap();
         let tmp = dir.path().join("tmp.file");
-        assert!(write_private_temp_and_rename(&tmp, &subdir, b"hi", true).is_err());
+        assert!(write_private_temp_and_rename(&tmp, &subdir, b"hi").is_err());
         assert!(!tmp.exists());
     }
 }

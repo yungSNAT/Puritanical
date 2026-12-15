@@ -4,6 +4,7 @@
 //! `hooks/puritanical-config.js` (`quoteWin`, `shellArg`, `findProgram`,
 //! `launchPlan`).
 
+#[cfg(windows)]
 use std::path::Path;
 
 /// How to start a command on Windows or POSIX without shell injection.
@@ -126,6 +127,7 @@ fn win_join(dir: &str, leaf: &str) -> String {
 }
 
 /// Resolves a Windows command name against `PATH` and `PATHEXT` on the live machine.
+#[cfg(windows)]
 #[must_use]
 pub fn find_on_path(name: &str, path_var: &str, path_ext: &str) -> Option<String> {
     let ext = if path_ext.is_empty() {

@@ -109,6 +109,8 @@ fn command_of_and_powershell_filter_safety() {
         "echo \\\"",
         "cmd --% arg",
         "a | b",
+        "cd . >||& git status",
+        "cd . >&& git status",
         "FOO=1 git status",
         "env git status",
         "ls -la",
@@ -199,7 +201,7 @@ fn spill_and_pruning() {
 
     let off = make_env(&[("PURITANICAL_COMPRESS_SPILL", "0")]);
     assert_eq!(spill(&big, &u16_big, "Bash", dir.path(), &off), None);
-    let cred = format!("{big}\nAKIAIOSFODNN7EXAMPLE\n");
+    let cred = format!("{big}\n{}{}{}\n", "AK", "IA", "Q".repeat(16));
     let cred_u16: Vec<u16> = cred.encode_utf16().collect();
     assert_eq!(spill(&cred, &cred_u16, "Bash", dir.path(), &env), None);
     assert_eq!(spill(&big, &u16_big, "Bash", &bad, &env), None);
@@ -262,6 +264,8 @@ fn transform_cases() {
         transform(s, lim, t, d, c, e)
     };
     assert_eq!(run_t("", None, None, None, &env), None);
+    let git_out = "On branch main\nChanges not staged for commit:\n\tmodified:   a.rs\n\nno changes added to commit\n";
+    assert!(run_t(git_out, Some("Bash"), None, Some("git status"), &env).is_some());
     assert_eq!(
         run_t("tiny", Some("PowerShell"), None, Some("git status"), &env),
         None
@@ -309,20 +313,27 @@ fn opencode_compression_pipeline() {
     assert!(oc_dup.len() < big.len());
     let scrub_only = format!("{}\n{}", "\x1b[32m".repeat(50), "ok\n".repeat(400));
     assert!(run_oc(&scrub_only, "on", None, None).is_some());
-    let no_scrub = make_env(&[("PURITANICAL_COMPRESS_SCRUB", "0")]);
-    assert!(
-        compress_for_opencode(
-            "bash",
-            &big,
-            "on",
-            None,
-            None,
-            None,
-            Some(dir.path()),
-            &no_scrub
-        )
-        .is_some()
-    );
+    let no_scrub = make_env(&[
+        ("PURITANICAL_COMPRESS_SCRUB", "0"),
+        ("PURITANICAL_STATE_DIR", dir.path().to_str().unwrap()),
+    ]);
+    assert!(compress_for_opencode("bash", &big, "on", None, None, None, None, &no_scrub).is_some());
+    let huge_lim = make_env(&[
+        ("PURITANICAL_COMPRESS_HEAD_LINES", &usize::MAX.to_string()),
+        ("PURITANICAL_COMPRESS_TAIL_LINES", &usize::MAX.to_string()),
+    ]);
+    let bounded = compress_for_opencode(
+        "bash",
+        &big,
+        "on",
+        None,
+        None,
+        None,
+        Some(dir.path()),
+        &huge_lim,
+    )
+    .unwrap();
+    assert!(utf16_len(&bounded) <= DEFAULT_MAX_CHARS);
 }
 
 #[test]
@@ -375,6 +386,13 @@ fn claude_and_copilot_payload_handling() {
     let c2 =
         json!({"tool_name": "Bash", "tool_output": big, "session_id": "s1", "tool_use_id": "u2"});
     assert!(handle_hook_stdin(&c2.to_string(), &env).is_some());
+    let lone_in = format!(
+        r#"{{"tool_name":"Bash","meta":"\\u0000\ud800","tool_response":"\ud800{}\n{}"}}"#,
+        "x".repeat(5000),
+        "y".repeat(5000)
+    );
+    let lone_out = handle_hook_stdin(&lone_in, &env).unwrap();
+    assert!(lone_out.contains("updatedToolOutput") && lone_out.contains("\\ud800"));
 
     let cp = json!({"toolName": "bash", "toolArgs": "{\"command\":\"echo hi\"}", "sessionId": "cp1", "toolResult": {"resultType": "failure", "textResultForLlm": big}});
     assert!(is_copilot_payload(&cp));

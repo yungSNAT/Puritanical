@@ -2,10 +2,12 @@
 
 //! Tests for `puritanical_tools::hooks::config` (`fs_safe`, `win_launch`, config resolution).
 
+#[cfg(windows)]
+use puritanical_tools::hooks::config::find_on_path;
 use puritanical_tools::hooks::config::{
     Env, LaunchPlan, MAX_CONFIG_BYTES, SafeRead, Sections, active_output_style, alias_old_env,
-    claude_dir, config_dir, copilot_dir, default_mode, env_non_empty, explicit_sections,
-    filter_sections, find_on_path, find_program, home_dir, is_link, is_old_statusline,
+    claude_dir, config_dir, copilot_dir, default_mode, env_get, env_non_empty, explicit_sections,
+    filter_sections, find_program, home_dir, home_dir_with, is_link, is_old_statusline,
     is_owned_statusline, launch_plan, legacy_setting, migrate_old_config, migrate_old_state,
     move_if_absent, old_config_dir, opencode_dir, opencode_state_dir, parse_json_loose, quote_win,
     raw_process_env, read_flag, read_json_file, read_regular_file, read_settings_text,
@@ -44,12 +46,31 @@ fn env_aliasing_and_home_resolution() {
     assert!(!raw_process_env().is_empty());
 
     let empty = Env::new();
-    assert_eq!(home_dir(&empty), PathBuf::from("."));
-    assert_ne!(
-        home_dir(&make_env(&[("HOMEDRIVE", "C:"), ("HOMEPATH", "\\u")])).to_string_lossy(),
-        ""
+    assert_eq!(home_dir_with(&empty, || None), None);
+    assert_eq!(
+        home_dir_with(&empty, || Some(PathBuf::from("/os-home"))),
+        Some(PathBuf::from("/os-home"))
     );
-    assert!(home_dir(&make_env(&[("HOME", "/u/only")])).ends_with("only"));
+    assert!(home_dir(&empty).is_some());
+    assert!(home_dir(&make_env(&[("HOMEDRIVE", "C:"), ("HOMEPATH", "\\u")])).is_some());
+    assert!(
+        home_dir(&make_env(&[("HOME", "/u/only")]))
+            .unwrap()
+            .ends_with("only")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_env_lookup_is_case_insensitive() {
+    let env = alias_old_env(make_env(&[
+        ("chisle_default_mode", "off"),
+        ("chisle_compress", "0"),
+        ("Puritanical_Compress", ""),
+    ]));
+    assert_eq!(env_get(&env, "PURITANICAL_DEFAULT_MODE"), Some("off"));
+    assert_eq!(env_get(&env, "PURITANICAL_COMPRESS"), Some(""));
+    assert_eq!(env_non_empty(&env, "PURITANICAL_COMPRESS"), None);
 }
 
 #[test]
@@ -58,43 +79,44 @@ fn config_and_harness_directories() {
     let e_home = make_env(&[("HOME", "/u/home"), ("USERPROFILE", "C:\\u\\home")]);
     assert_eq!(
         claude_dir(&make_env(&[("CLAUDE_CONFIG_DIR", "/c")])),
-        PathBuf::from("/c")
+        Some(PathBuf::from("/c"))
     );
-    assert!(claude_dir(&e_home).ends_with(".claude"));
+    assert!(claude_dir(&e_home).unwrap().ends_with(".claude"));
     assert_eq!(
         copilot_dir(&make_env(&[("COPILOT_HOME", "/cp")])),
-        PathBuf::from("/cp")
+        Some(PathBuf::from("/cp"))
     );
-    assert!(copilot_dir(&e_home).ends_with(".copilot"));
+    assert!(copilot_dir(&e_home).unwrap().ends_with(".copilot"));
     assert_eq!(
         opencode_dir(&make_env(&[("OPENCODE_CONFIG_DIR", "/oc")]), None),
-        PathBuf::from("/oc")
+        Some(PathBuf::from("/oc"))
     );
     assert_eq!(
         opencode_dir(&make_env(&[("XDG_CONFIG_HOME", "/xdg")]), None),
-        PathBuf::from("/xdg/opencode")
+        Some(PathBuf::from("/xdg/opencode"))
     );
     assert_eq!(
         opencode_dir(&empty, Some(Path::new("/h"))),
-        PathBuf::from("/h/.config/opencode")
+        Some(PathBuf::from("/h/.config/opencode"))
     );
+    assert!(opencode_dir(&e_home, None).unwrap().ends_with("opencode"));
     assert_eq!(
         opencode_state_dir(&make_env(&[("PURITANICAL_STATE_DIR", "/st")]), None),
-        PathBuf::from("/st")
+        Some(PathBuf::from("/st"))
     );
     assert_eq!(
         opencode_state_dir(&empty, Some(Path::new("/h"))),
-        PathBuf::from("/h/.config/opencode")
+        Some(PathBuf::from("/h/.config/opencode"))
     );
     assert_eq!(
         config_dir(&make_env(&[("XDG_CONFIG_HOME", "/xdg")])),
-        PathBuf::from("/xdg/puritanical")
+        Some(PathBuf::from("/xdg/puritanical"))
     );
     assert_eq!(
         old_config_dir(&make_env(&[("XDG_CONFIG_HOME", "/xdg")])),
-        PathBuf::from("/xdg/chisle")
+        Some(PathBuf::from("/xdg/chisle"))
     );
-    assert!(config_dir(&e_home).ends_with("puritanical"));
+    assert!(config_dir(&e_home).unwrap().ends_with("puritanical"));
 }
 
 #[test]
@@ -143,6 +165,8 @@ fn statusline_and_json_comments() {
     assert_eq!(parse_json_loose(commented).unwrap()["b"], 2);
     assert_eq!(parse_json_loose("{\"ok\":true}").unwrap()["ok"], true);
     assert_eq!(parse_json_loose("{bad"), None);
+    assert_eq!(parse_json_loose("{\"a\":1} /*"), None);
+    assert_eq!(parse_json_loose("{\"a\":\"unclosed"), None);
 }
 
 #[test]
@@ -190,6 +214,11 @@ fn default_mode_and_legacy_settings() {
     assert_eq!(sections(&env), Sections::default());
     assert_eq!(explicit_sections(&env), (None, None));
     assert_eq!(legacy_setting(&env), None);
+
+    fs::write(cfg_dir.join("config.json"), r#"{"defaultMode":["off"]}"#).unwrap();
+    assert_eq!(default_mode(&env), "off");
+    fs::write(cfg_dir.join("config.json"), r#"{"defaultMode":["lite"]}"#).unwrap();
+    assert!(legacy_setting(&env).is_some_and(|(m, _)| m == "lite"));
 }
 
 #[test]
@@ -294,13 +323,18 @@ fn fs_safe_reads_writes_flags_and_adversarial_cases() {
     assert!(!safe_atomic_write(&sub, "{}", Some(dir.path())));
     assert!(!secure_directory(&f.join("under-file"), Some(dir.path())));
 
-    let other = dir.path().join("other");
-    fs::create_dir(&other).unwrap();
-    assert!(secure_directory(&sub, None) && secure_directory(&sub, Some(&other)));
+    assert!(secure_directory(&sub, None) && secure_directory(&sub, Some(dir.path())));
     assert!(!secure_directory(
         &sub,
         Some(&dir.path().join("nonexistent-root"))
     ));
+    let nested_flag = dir.path().join("new-dir").join("flag");
+    safe_write_flag(&nested_flag, "on", dir.path(), false);
+    assert_eq!(read_flag(&nested_flag), Some("on"));
+    assert_eq!(
+        puritanical_tools::hooks::config::flag_write_directory(&f.join("flag"), dir.path(), false),
+        None
+    );
     safe_write_flag(Path::new("/"), "on", dir.path(), false);
     safe_write_flag(&f.join("sub").join("flag"), "on", dir.path(), false);
     fs::write(&f, "bogus").unwrap();
@@ -369,7 +403,11 @@ fn win_launch_quoting_and_path_lookup() {
         Some("\\x.EXE")
     );
     assert_eq!(find_program("missing", "C:\\bin", ".EXE", |_| false), None);
+}
 
+#[cfg(windows)]
+#[test]
+fn win_find_on_path_live_fs() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("demo.EXE"), "x").unwrap();
     let d = dir.path().to_str().unwrap();
