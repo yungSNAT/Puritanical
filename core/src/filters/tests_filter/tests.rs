@@ -58,10 +58,8 @@ fn runner_progress_lines_are_dropped_and_failures_kept() {
         ("    --- PASS: TestParse/empty (0.00s)", true),
         ("\u{2714} parses config (0.08ms)", true),
         ("\u{2714} exports a ledger (0.08ms) # TODO", false),
-        (
-            "  \u{2714} exports a ledger (0.08ms) # needs a fixture",
-            false,
-        ),
+        ("  \u{2714} name (0.08ms) # needs a fixture", false),
+        ("\u{2714} delay (5ms) # comments (0.08ms)", true),
         ("\u{2714} exports issue #123 (0.08ms)", true),
         ("\u{2714} parses # comments (0.08ms)", true),
         ("\u{2714} name # needs a fixture", false),

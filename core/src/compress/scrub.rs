@@ -77,7 +77,10 @@ fn is_ok_num_prefix(after_ws: &[u16]) -> bool {
 /// Node can print a custom TODO reason after the duration. A hash in the title is ordinary text.
 pub(crate) fn has_tap_directive(line: &[u16]) -> bool {
     if trim_start(line).first() == Some(&0x2714) {
-        let suffix = find_ascii(line, b"ms)").map_or(line, |i| &line[i + 3..]);
+        let suffix = line
+            .windows(3)
+            .rposition(|s| crate::utf16::eq_ascii(s, b"ms)"))
+            .map_or(line, |i| &line[i + 3..]);
         if find_ascii(suffix, b" # ").is_some() {
             return true;
         }
@@ -255,6 +258,7 @@ mod rab_tests {
             ),
             ("\u{2714} exports issue #123 (0.08ms)", true),
             ("\u{2714} parses # comments (0.08ms)", true),
+            ("\u{2714} delay (5ms) # comments (0.08ms)", true),
             ("\u{2714} name # needs a fixture", false),
             ("PASS src/ledger.test.ts # SKIP", false),
             ("    Downloaded serde v1.0.210", true),
