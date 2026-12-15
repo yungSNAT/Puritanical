@@ -187,7 +187,7 @@ function backupSettings(settingsPath) {
   if (FENCE.exists(settingsPath) && !FENCE.exists(bak)) { try { FENCE.copyFile(settingsPath, bak); } catch {} }
 }
 
-function wireHooks(settings, hooksDst, nativeBin) {
+function wireHooks(settings, hooksDst, nativeBin, force = false) {
   const node = process.execPath;
   const hook = name => `"${node}" "${path.join(hooksDst, name)}"`; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   SETTINGS.addCommandHook(settings, 'SessionStart',
@@ -195,7 +195,7 @@ function wireHooks(settings, hooksDst, nativeBin) {
   SETTINGS.addCommandHook(settings, 'UserPromptSubmit',
     { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
   const psHost = ENV.IS_WIN && ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell';
-  const spec = kind => NATIVE.claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin: ENV.IS_WIN, psHost });
+  const spec = kind => NATIVE.claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin: ENV.IS_WIN, psHost, force });
   SETTINGS.addCommandHook(settings, 'PreToolUse',
     { ...spec('run'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
   SETTINGS.addCommandHook(settings, 'PostToolUse',
@@ -240,7 +240,7 @@ function installClaudeHooks(ctx) {
   backupSettings(settingsPath);
   noteOldStatusLine(note, settings.statusLine, settingsPath);
   dropOldStandalone(ctx, settings);
-  wireHooks(settings, hooksDst, opts.nativeBin);
+  wireHooks(settings, hooksDst, opts.nativeBin, !!opts.force);
   configureStatusLine(settings, hooksDst);
   SETTINGS.validateHookFields(settings);
   SETTINGS.writeSettings(settingsPath, settings);

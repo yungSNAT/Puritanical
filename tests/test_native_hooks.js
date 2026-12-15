@@ -228,13 +228,31 @@ test('selectedBinary enforces macOS extended ACL and Windows SID ACL + SHA-256 c
     }),
     /final symlink/,
   );
+  // Canonical path returned by realpathSync must be re-validated against UNC and control-char bypasses.
+  assert.throws(
+    () => NATIVE.selectedBinary(winBin, {
+      platform: 'win32', sha256: '', deps: { ...winDeps(true), realpathSync: () => '\\\\attacker\\share\\puritanical-tools.exe' },
+    }),
+    /canonical path/,
+  );
+  assert.throws(
+    () => NATIVE.selectedBinary('/Users/dev/bin/puritanical-tools', {
+      platform: 'darwin', sha256: '', deps: { ...macDeps((p) => `-rwxr-xr-x 1 dev staff 0 Jan 1 ${p}\n`), realpathSync: () => '/Users/dev/bad\nline/puritanical-tools' },
+    }),
+    /canonical path/,
+  );
 });
 
 test('command builders cover POSIX and Windows Claude/Copilot wrappers and managed replacement', () => {
   const winDst = 'C:\\Users\\dev\\.claude\\puritanical-hooks';
   const winBin = 'C:\\Users\\dev\\bin\\puritanical-tools.exe';
   const winNode = 'C:\\Program Files\\nodejs\\node.exe';
+  // psQuote doubles ASCII apostrophe and all 4 Unicode curly single-quote delimiters recognized by PowerShell.
+  assert.equal(NATIVE.psQuote("a'b\u2018c\u2019d\u201Ae\u201Bf"), "'a''b\u2018\u2018c\u2019\u2019d\u201A\u201Ae\u201B\u201Bf'");
   const winPreLegacy = NATIVE.claudeCommandSpec('run', { nativeBin: '', hooksDst: winDst, node: winNode, isWin: true, psHost: 'pwsh' });
+  assert.equal(winPreLegacy.replaceCommand, undefined);
+  const winPreRollback = NATIVE.claudeCommandSpec('run', { nativeBin: '', hooksDst: winDst, node: winNode, isWin: true, psHost: 'pwsh', force: true });
+  assert.equal(typeof winPreRollback.replaceCommand, 'function');
   assert.match(winPreLegacy.command, /^pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand /);
   const winPre = NATIVE.claudeCommandSpec('run', { nativeBin: winBin, hooksDst: winDst, node: winNode, isWin: true, psHost: 'powershell' });
   const winPost = NATIVE.claudeCommandSpec('compress-output', { nativeBin: winBin, hooksDst: winDst, node: winNode, isWin: true, psHost: 'pwsh' });
@@ -338,7 +356,8 @@ test('POSIX standalone Claude, Copilot and Antigravity wire native hooks, upgrad
   writeJson(customCopilot, { version: 1 });
   writeJson(antigravity, { personal });
   writeJson(settings, { hooks: { PostToolUse: [{ hooks: [custom] }] } });
-  const args = ['--only', 'claude', '--only', 'copilot-cli', '--only', 'antigravity', '--config-dir', cfg, '--force'];
+  const baseArgs = ['--only', 'claude', '--only', 'copilot-cli', '--only', 'antigravity', '--config-dir', cfg];
+  const args = [...baseArgs, '--force'];
   assert.equal(runCLI(args, { cwd: root, env }).status, 0);
   const migrated = readJson(settings);
   migrated.hooks.PreToolUse[0].hooks[0].command = migrated.hooks.PreToolUse[0].hooks[0].command
@@ -349,8 +368,9 @@ test('POSIX standalone Claude, Copilot and Antigravity wire native hooks, upgrad
   assert.equal(runCLI(args, { cwd: root, env: unavailable }).status, 2);
   assert.equal(readText(settings), previous);
   assert.equal(runCLI(['--only', 'cursor'], { cwd: root, env: unavailable }).status, 0);
+  // Repeat install with PURITANICAL_BIN upgrades Claude, Copilot CLI and Antigravity even without --force.
   const requested = { ...env, PURITANICAL_BIN: binary };
-  assert.equal(runCLI(args, { cwd: root, env: requested }).status, 0);
+  assert.equal(runCLI(baseArgs, { cwd: root, env: requested }).status, 0);
   const wired = readJson(settings).hooks;
   assert.deepEqual(wired.PostToolUse[0].hooks, [custom]);
   const post = wired.PostToolUse[1].hooks[0].command;
@@ -372,7 +392,15 @@ test('POSIX standalone Claude, Copilot and Antigravity wire native hooks, upgrad
   assert.equal(runPosix(upgraded.PostToolUse[1].hooks[0].command, env).status, 0);
   assert.equal(runPosix(readJson(copilot).hooks.postToolUse[0].bash, env).status, 0);
   assert.equal(runPosix(readJson(antigravity).puritanical.PreToolUse[0].hooks[0].command, env).status, 0);
-  assert.equal(runCLI(['--uninstall', ...args], { cwd: root, env: upgradedEnv }).status, 0);
+  // --force without PURITANICAL_BIN rolls Claude, Copilot CLI and Antigravity back to JS while keeping custom hooks.
+  assert.equal(runCLI(args, { cwd: root, env }).status, 0);
+  const rolledBack = readJson(settings).hooks;
+  assert.deepEqual(rolledBack.PostToolUse[0].hooks, [custom]);
+  assert.doesNotMatch(rolledBack.PostToolUse[1].hooks[0].command, /native-v2/);
+  assert.doesNotMatch(rolledBack.PreToolUse[0].hooks[0].command, /native-v2/);
+  assert.match(readJson(copilot).hooks.postToolUse[0].bash, /^node /);
+  assert.match(readJson(antigravity).puritanical.PreToolUse[0].hooks[0].command, /^node /);
+  assert.equal(runCLI(['--uninstall', ...args], { cwd: root, env }).status, 0);
   assert.deepEqual(readJson(settings).hooks, { PostToolUse: [{ hooks: [custom] }] });
   assert.deepEqual(readJson(antigravity), { personal });
   assert.equal(exists(copilot), false);
@@ -385,9 +413,43 @@ test('Windows live wiring: real native binary validates ACL/SHA-256, executes ho
   const fixture = privateWinFixture(t, realBin);
   if (!fixture) return;
   const { root, binCopy } = fixture;
+  const psExe = under(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const sha = sha256File(binCopy);
   assert.equal(NATIVE.selectedBinary(binCopy, { sha256: sha }), realPath(binCopy));
   assert.throws(() => NATIVE.selectedBinary(binCopy, { sha256: '0'.repeat(64) }), /SHA-256 digest mismatch/);
+
+  // Directory junction: rejected as final path; ancestor junction resolves canonically; untrusted write ACE rejected.
+  const juncSafe = under(root, 'junc-safe');
+  makeLink(root, juncSafe, 'junction');
+  assert.throws(() => NATIVE.selectedBinary(juncSafe, { sha256: '' }), /final symlink/);
+  assert.equal(NATIVE.selectedBinary(under(juncSafe, 'puritanical-tools.exe'), { sha256: sha }), realPath(binCopy));
+  const unsafeDir = under(root, 'unsafe-acl');
+  makeDir(unsafeDir);
+  const unsafeBin = under(unsafeDir, 'puritanical-tools.exe');
+  copyPath(binCopy, unsafeBin);
+  const grantScript = [
+    '$acl = Get-Acl -LiteralPath $env:PURITANICAL_UNSAFE_DIR',
+    '$sid = New-Object Security.Principal.SecurityIdentifier("S-1-5-32-545")',
+    '$rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, "WriteData", "ContainerInherit,ObjectInherit", "None", "Allow")',
+    '$acl.AddAccessRule($rule)',
+    'Set-Acl -LiteralPath $env:PURITANICAL_UNSAFE_DIR -AclObject $acl',
+  ].join('\n');
+  const grantRes = execHelper(psExe, ['-NoProfile', '-EncodedCommand', Buffer.from(grantScript, 'utf16le').toString('base64')], {
+    encoding: 'utf8', timeout: 20000, env: { ...process.env, PURITANICAL_UNSAFE_DIR: unsafeDir },
+  });
+  assert.equal(grantRes.status, 0);
+  assert.throws(() => NATIVE.selectedBinary(unsafeBin, { sha256: '' }), /unsafe owner, permissions or ACL/);
+  const juncUnsafe = under(root, 'junc-unsafe');
+  makeLink(unsafeDir, juncUnsafe, 'junction');
+  assert.throws(() => NATIVE.selectedBinary(under(juncUnsafe, 'puritanical-tools.exe'), { sha256: '' }), /unsafe owner, permissions or ACL/);
+
+  // Unicode curly single-quote in psQuote must never break out in PowerShell.
+  const quotedEvil = NATIVE.psQuote('O\u2019; Write-Output INJECTED; #');
+  const quoteRes = execHelper(psExe, ['-NoProfile', '-EncodedCommand', Buffer.from(`Write-Output ${quotedEvil}`, 'utf16le').toString('base64')], {
+    encoding: 'utf8', timeout: 20000,
+  });
+  assert.equal(quoteRes.status, 0);
+  assert.equal(quoteRes.stdout.trim(), 'O\u2019; Write-Output INJECTED; #');
 
   const cfg = under(root, 'claude');
   const copilotHome = under(root, 'copilot');
@@ -414,8 +476,29 @@ test('Windows live wiring: real native binary validates ACL/SHA-256, executes ho
   const cp = readJson(under(copilotHome, 'hooks', 'puritanical.json')).hooks.postToolUse[0];
   assert.match(cp.powershell, /ReparsePoint/);
 
+  // Non-zero native exit owns the status and must never retry through the JS fallback.
+  const sentinelJs = under(root, 'sentinel.js');
+  writeText(sentinelJs, 'process.stdout.write("RETRIED_JS");\n');
+  const noRetryScript = NATIVE.nativeOrJsPsInline(binCopy, ['no-such-hook'], sentinelJs, process.execPath);
+  const noRetryRes = execHelper(psExe, ['-NoProfile', '-EncodedCommand', Buffer.from(noRetryScript, 'utf16le').toString('base64')], {
+    input: '', encoding: 'utf8', timeout: 20000, env,
+  });
+  assert.notEqual(noRetryRes.status, 0);
+  assert.doesNotMatch(noRetryRes.stdout, /RETRIED_JS/);
+
+  // Execute the wired Windows Copilot CLI PowerShell native hook end-to-end.
+  const cpPayload = JSON.stringify({
+    toolName: 'bash',
+    toolArgs: { command: 'echo copilot' },
+    toolResult: { resultType: 'success', textResultForLlm: bigOutput(400, 'cp-win') },
+  });
+  const cpRes = execHelper(psExe, ['-NoProfile', '-EncodedCommand', Buffer.from(cp.powershell, 'utf16le').toString('base64')], {
+    input: cpPayload, encoding: 'utf8', timeout: 20000, env,
+  });
+  assert.equal(cpRes.status, 0);
+  assert.match(cpRes.stdout, /modifiedResult/);
+
   // Execute the wired Windows PreToolUse native command with PURITANICAL_GUARD_DEPS=1.
-  const psExe = under(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const preB64 = preCmd.match(/-EncodedCommand\s+([A-Za-z0-9+/=]+)/)[1];
   const postB64 = postCmd.match(/-EncodedCommand\s+([A-Za-z0-9+/=]+)/)[1];
   const denyPayload = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'npm install lodash' } });

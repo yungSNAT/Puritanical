@@ -19,17 +19,18 @@ const HOOK_PROBES = [
 const WIN_ACL_SCRIPT = [
   '$ErrorActionPreference = "Stop"',
   '$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value',
-  '$trusted = @($me, "S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")',
+  '$sysTrusted = @("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")',
+  '$trusted = @($me) + $sysTrusted',
   '$p = $env:PURITANICAL_CHECK_PATH',
   '$root = [IO.Path]::GetPathRoot($p)',
-  '$cur = $p; $depth = 0',
+  '$cur = $p; $depth = 0; $prevOwner = ""',
   'while ($cur) {',
   '  $item = Get-Item -LiteralPath $cur -Force',
   '  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 3 }',
   '  $acl = Get-Acl -LiteralPath $cur',
   '  $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value',
   '  if ($trusted -notcontains $owner) { exit 4 }',
-  '  $isRoot = ($cur -eq $root) -and ($depth -ge 2)',
+  '  $isRoot = ($cur -eq $root) -and ($depth -ge 2) -and ($sysTrusted -contains $prevOwner)',
   '  $mask = if ($isRoot) { 0x500D0152 } else { 0x500D0156 }',
   '  foreach ($r in $acl.Access) {',
   '    if ($r.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }',
@@ -40,7 +41,7 @@ const WIN_ACL_SCRIPT = [
   '  }',
   '  $parent = Split-Path -Parent $cur',
   '  if (-not $parent -or $parent -eq $cur) { break }',
-  '  $cur = $parent; $depth++',
+  '  $prevOwner = $owner; $cur = $parent; $depth++',
   '}',
   'Write-Output "OK"',
 ].join('\n');
@@ -199,6 +200,9 @@ function selectedBinary(input = process.env.PURITANICAL_BIN, options = {}) {
       throw new Error('expected a regular file without a final symlink');
     }
     resolved = deps.realpathSync(input);
+    if (!isValidAbsolutePath(resolved, platform)) {
+      throw new Error('canonical path is not a valid local absolute path');
+    }
     if (!verifyPathSafety(resolved, platform, deps)) {
       throw new Error('the path has an unsafe owner, permissions or ACL');
     }
@@ -212,7 +216,8 @@ function selectedBinary(input = process.env.PURITANICAL_BIN, options = {}) {
 }
 
 const shellArg = (value) => "'" + value.replace(/'/g, "'\\''") + "'";
-const psQuote = (value) => "'" + value.replace(/'/g, "''") + "'";
+// PowerShell 5.1 and pwsh treat ASCII apostrophe plus U+2018..U+201B as single-quote delimiters.
+const psQuote = (value) => "'" + value.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&') + "'";
 
 function nativeOrJs(binary, args, fallback) {
   const bin = shellArg(binary);
@@ -249,7 +254,7 @@ function nativeOrJsPsRunGuard(binary, ps1Path) {
   return psNativeGuard(binary, body, `& ${psQuote(ps1Path)}; ${PS_EXIT}`);
 }
 
-function claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin, psHost }) {
+function claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin, psHost, force = false }) {
   const isRun = kind === 'run';
   const jsFile = isRun ? 'puritanical-run.js' : 'puritanical-compress-output.js';
   const jsPath = path.join(hooksDst, jsFile); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
@@ -257,18 +262,16 @@ function claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin, psHost }) {
   const legacyCmd = isRun && isWin
     ? encodePsCommand(psHost, `& ${psQuote(ps1Path)}`)
     : `"${node}" "${jsPath}"`;
-  if (!nativeBin) return { command: legacyCmd };
+  const legacySuffix = ' "' + jsPath + '"';
+  const managedFile = isRun && isWin ? ps1Path : jsPath;
+  const replaceCommand = (existing) => isManagedClaudeCommand(existing, legacyCmd, legacySuffix, managedFile, isWin);
+  if (!nativeBin) return force ? { command: legacyCmd, replaceCommand } : { command: legacyCmd };
   const command = isWin
     ? encodePsCommand(psHost, isRun
       ? nativeOrJsPsRunGuard(nativeBin, ps1Path)
       : nativeOrJsPsInline(nativeBin, ['compress-output'], jsPath, node))
     : nativeOrJs(nativeBin, [kind], shellArg(node) + ' ' + shellArg(jsPath));
-  const legacySuffix = ' "' + jsPath + '"';
-  const managedFile = isRun && isWin ? ps1Path : jsPath;
-  return {
-    command,
-    replaceCommand: (existing) => isManagedClaudeCommand(existing, legacyCmd, legacySuffix, managedFile, isWin),
-  };
+  return { command, replaceCommand };
 }
 
 function isManagedClaudeCommand(existing, legacyCmd, legacySuffix, managedFile, isWin) {

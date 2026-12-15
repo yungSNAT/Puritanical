@@ -199,7 +199,7 @@ function installCopilotCli(ctx) {
     for (const old of [path.join('hooks', OLD_NAME + '.json'), OLD_NAME + '-hooks']) FENCE.removeTree(path.join(root, old));
     copyCompressor(hooksDir);
     const hookExisted = FENCE.exists(hookFile);
-    if (!hookExisted || opts.force) {
+    if (!hookExisted || opts.force || opts.nativeBin) {
       FENCE.mkdirp(path.dirname(hookFile));
       FENCE.writeText(hookFile, copilotHookConfig(path.join(hooksDir, 'puritanical-compress-output.js'), opts.nativeBin));
       process.stdout.write('  installed: ' + hookFile + '\n');
