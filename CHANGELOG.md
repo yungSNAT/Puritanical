@@ -5,6 +5,16 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.3.0] - 2026-12-15
+
+### Added
+
+- Deterministic diff guard (`hooks/puritanical-test-guard.js`) that flags test-sabotage regressions in unified diffs, including deleted assertions, skipped or disabled tests (`.skip`, `xit`, `#[ignore]`) and swallowed errors (#92).
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.3.0; the Wasm core crate is 4.3.0.
+
 ## [4.2.2] - 2026-12-14
 
 ### Changed
