@@ -8,21 +8,18 @@ pub mod config;
 pub mod run;
 
 use crate::hooks::config::Env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const HOOK_USAGE: &str = "usage: puritanical-tools hook <compress-output|run> [args...]";
 
-/// Picks an absolute UTF-8 launcher path from `current_exe`, falling back to
-/// an absolute UTF-8 `argv[0]`. Returns `None` rather than a bare PATH name or
-/// a lossily converted path.
+/// Keeps `current_exe` only when it is an absolute UTF-8 path; returns `None`
+/// rather than substituting a bare PATH name, untrusted `argv[0]`, or a lossily
+/// converted path.
 #[must_use]
-pub fn resolve_launcher(current: Option<PathBuf>, argv0: Option<OsString>) -> Option<PathBuf> {
-    current
-        .into_iter()
-        .chain(argv0.map(PathBuf::from))
-        .find(|p| p.is_absolute() && p.to_str().is_some())
+pub fn resolve_launcher(current: Option<PathBuf>) -> Option<PathBuf> {
+    current.filter(|p| p.is_absolute() && p.to_str().is_some())
 }
 
 fn read_stdin_lossy(mut stdin: impl Read) -> String {

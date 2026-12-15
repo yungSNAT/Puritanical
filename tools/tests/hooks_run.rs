@@ -10,6 +10,7 @@ use puritanical_tools::hooks::run::{
 use puritanical_tools::hooks::{dispatch, resolve_launcher};
 use serde_json::json;
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::fs;
 use std::io::Cursor;
@@ -231,21 +232,17 @@ fn resolve_launcher_requires_absolute_utf8_paths() {
     } else {
         "/usr/local/bin/puritanical-tools"
     });
-    assert_eq!(resolve_launcher(Some(abs.clone()), None), Some(abs.clone()));
+    assert_eq!(resolve_launcher(Some(abs.clone())), Some(abs));
     assert_eq!(
-        resolve_launcher(None, Some(abs.as_os_str().to_os_string())),
-        Some(abs)
-    );
-    assert_eq!(
-        resolve_launcher(None, Some(OsString::from("puritanical-tools"))),
+        resolve_launcher(Some(PathBuf::from("puritanical-tools"))),
         None
     );
-    assert_eq!(resolve_launcher(None, None), None);
+    assert_eq!(resolve_launcher(None), None);
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStringExt;
         let bad = PathBuf::from(OsString::from_vec(vec![b'/', b'a', 0xff, b'b']));
-        assert_eq!(resolve_launcher(Some(bad), None), None);
+        assert_eq!(resolve_launcher(Some(bad)), None);
     }
 }
 
@@ -302,6 +299,7 @@ fn antigravity_hook_opt_in_and_settings_cases() {
     for raw in [
         json!({"conversationId": "other", "transcriptPath": t_rel, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test"}}}).to_string(),
         json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "npm test", "IsDaemon": true}}}).to_string(),
+        json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "npm test", "IsDaemon": "1"}}}).to_string(),
         json!({"toolCall": {"name": "read_file", "args": {}}}).to_string(),
     ] {
         assert_eq!(antigravity_answer(&raw, Some(exe), &ag_env, false), allow);

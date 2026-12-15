@@ -165,15 +165,6 @@ pub fn antigravity_answer(
     }
 }
 
-fn json_truthy(v: &Value) -> bool {
-    match v {
-        Value::Null | Value::Bool(false) => false,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
-}
-
 fn antigravity_rewrite(
     input: &str,
     exe_path: Option<&Path>,
@@ -197,7 +188,7 @@ fn antigravity_rewrite(
         return None;
     }
     let args = call.get("args")?.as_object()?;
-    if args.get("IsDaemon").is_some_and(json_truthy) {
+    if js::truthy(args.get("IsDaemon")) {
         return None;
     }
     let cmd = args.get("CommandLine").and_then(Value::as_str)?;
@@ -214,20 +205,4 @@ fn antigravity_rewrite(
         &prefix,
         &antigravity_guarded(settings.get("permissions")),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::json_truthy;
-    use serde_json::json;
-
-    #[test]
-    fn json_truthy_matches_js_coercion() {
-        for falsy in [json!(null), json!(false), json!(0), json!(-0.0), json!("")] {
-            assert!(!json_truthy(&falsy));
-        }
-        for truthy in [json!(true), json!(1), json!("yes"), json!([]), json!({})] {
-            assert!(json_truthy(&truthy));
-        }
-    }
 }

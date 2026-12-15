@@ -255,11 +255,15 @@ fn spill_and_pruning() {
     }
     let kept = spill(&big, &u16_big, "Bash", dir.path(), &env).unwrap();
     assert!(kept.is_file());
-    assert!(
-        spill(&big, &u16_big, "!!!", dir.path(), &env)
-            .unwrap()
-            .is_file()
-    );
+    let txt_count = fs::read_dir(&spill_folder)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".txt"))
+        .count();
+    assert_eq!(txt_count, 40);
+    let reused = spill(&big, &u16_big, "Bash", dir.path(), &env).unwrap();
+    assert_eq!(reused, kept);
+    assert!(reused.is_file());
 }
 
 #[test]

@@ -14,8 +14,8 @@ fn root() -> PathBuf {
     )
 }
 
-fn run_hook(argv0: Option<OsString>, args: &[OsString]) -> ExitCode {
-    let exe = hooks::resolve_launcher(std::env::current_exe().ok(), argv0);
+fn run_hook(args: &[OsString]) -> ExitCode {
+    let exe = hooks::resolve_launcher(std::env::current_exe().ok());
     let env = hooks::config::raw_process_env();
     let (stdin, stdout, stderr) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
     let code = hooks::dispatch(
@@ -34,12 +34,10 @@ fn run_hook(argv0: Option<OsString>, args: &[OsString]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    // nosemgrep: rust.lang.security.args-os.args-os -- names a command and its paths, plus absolute UTF-8 argv[0] fallback only if current_exe fails
-    let mut iter = std::env::args_os();
-    let argv0 = iter.next();
-    let raw_args: Vec<OsString> = iter.collect();
+    // nosemgrep: rust.lang.security.args-os.args-os -- names a command and its paths; nothing trusts them
+    let raw_args: Vec<OsString> = std::env::args_os().skip(1).collect();
     if raw_args.first().is_some_and(|a| a == "hook") {
-        return run_hook(argv0, &raw_args[1..]);
+        return run_hook(&raw_args[1..]);
     }
     let args: Vec<String> = raw_args
         .into_iter()
