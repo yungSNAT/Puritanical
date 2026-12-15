@@ -162,28 +162,19 @@ fn dedup_keeps_the_previous_record_if_the_update_fails() {
     let dir = tempfile::tempdir().unwrap();
     let text = "x".repeat(3000);
     let env = Env::new();
-    let check = || {
-        dedup_check(
-            "Bash",
-            &text,
-            Some("session"),
-            None,
-            dir.path(),
-            false,
-            &env,
-        )
-    };
-    assert_eq!(check(), None);
+    let check =
+        |text: &str| dedup_check("Bash", text, Some("session"), None, dir.path(), false, &env);
+    assert_eq!(check(&text), None);
     let record = dir.path().join(".puritanical-compress-last.json");
     let before = fs::read(&record).unwrap();
 
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
-    let result = check();
+    let result = check(&"y".repeat(3000));
     fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(result, None);
     assert_eq!(fs::read(&record).unwrap(), before);
-    assert!(check().is_some());
+    assert!(check(&text).is_some());
 }
 
 #[test]

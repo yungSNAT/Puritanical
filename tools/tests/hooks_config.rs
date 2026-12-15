@@ -387,6 +387,21 @@ fn fs_safe_unix_symlinks_and_uid_checks() {
     let _ = flag_write_directory(&root_link.join("f"), dir.path(), true);
 }
 
+#[test]
+fn rooted_state_writes_leave_outside_directories_absent() {
+    let root = tempfile::tempdir().unwrap();
+    let unrelated = tempfile::tempdir().unwrap();
+    let outside = unrelated.path().join("missing");
+
+    assert!(!secure_directory(&outside, Some(root.path())));
+    assert!(!safe_atomic_write(
+        &outside.join("state"),
+        "x",
+        Some(root.path())
+    ));
+    assert!(!outside.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn safe_write_flag_leaves_a_searchable_but_unreadable_directory_alone() {

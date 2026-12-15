@@ -101,6 +101,7 @@ mod unix_signals {
             prev: SIGNALS.map(|sig| (sig, libc::SIG_ERR)),
         });
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+        assert_eq!(CHILD_PID.load(Ordering::SeqCst), 0);
         forward(libc::SIGTERM);
     }
 }
