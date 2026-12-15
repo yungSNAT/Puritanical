@@ -16,9 +16,33 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only == 'true' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: detect
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/detect-docs-only.sh
+      - name: Run full workflow on scheduled or manual trigger
+        if: github.event_name != 'pull_request' && github.event_name != 'push'
+        run: echo "Scheduled or manual trigger; running full Rust workflow."
+
   core:
     name: core (${{ matrix.os }})
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -81,7 +105,8 @@ jobs:
 
   check:
     name: tools (${{ matrix.os }})
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -135,8 +160,8 @@ jobs:
   # The upload runs apart from the tests, so the OIDC token is never available
   # whilst test code runs; the same rule as the Node upload in test.yml.
   upload:
-    needs: [core, check]
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [changes, core, check]
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -159,6 +184,8 @@ jobs:
 
   # A vulnerability always fails; an unmaintained crate fails only the weekly run.
   audit:
+    needs: changes
+    if: github.event_name == 'schedule' || needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 15
     runs-on: ubuntu-latest
     defaults:

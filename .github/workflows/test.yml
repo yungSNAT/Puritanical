@@ -13,26 +13,57 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only == 'true' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: bash .github/scripts/detect-docs-only.sh
+
   test:
+    needs: changes
     runs-on: ubuntu-latest
     strategy:
       matrix:
         node: [18, 20, 22]
     steps:
+      - name: Skip full suite for docs-only change
+        if: needs.changes.outputs.docs_only == 'true' && matrix.node != 22
+        env:
+          NODE_VERSION: ${{ matrix.node }}
+        run: echo "Docs-only change; skipping Node $NODE_VERSION suite."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.docs_only != 'true' || matrix.node == 22
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.changes.outputs.docs_only != 'true' || matrix.node == 22
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
+      - name: Run docs regression checks
+        if: needs.changes.outputs.docs_only == 'true' && matrix.node == 22
+        run: |
+          node --test tests/test_install_line.js
+          node --test --test-name-pattern='changelog documents the shipped version' tests/test_hooks.js
       - name: Run tests
-        if: matrix.node != 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node != 22
         run: node --test tests/*.js
       # tools/tests/grade_sandbox.rs runs quality-grade under bubblewrap; on
       # Node 22 it must run, not skip.
       - name: Install bubblewrap and allow unprivileged user namespaces
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap
@@ -41,35 +72,37 @@ jobs:
           fi
       # Node 22 runs the suite once, with the 100% line-coverage floor.
       - name: Run tests with line coverage
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         run: >-
           node --test --experimental-test-coverage --test-coverage-exclude='tests/**' --test-coverage-lines=100
           --test-reporter=spec --test-reporter-destination=stdout
           --test-reporter=lcov --test-reporter-destination=coverage.lcov
           tests/*.js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         with:
           name: node-coverage
           path: coverage.lcov
           if-no-files-found: error
       - name: Lint shell scripts
-        run: bash -n hooks/puritanical-statusline.sh && bash -n install.sh
+        if: needs.changes.outputs.docs_only != 'true'
+        run: bash -n hooks/puritanical-statusline.sh && bash -n install.sh && bash -n .github/scripts/detect-docs-only.sh
       - name: Installer smoke test
+        if: needs.changes.outputs.docs_only != 'true'
         run: node bin/install.js --list && node bin/install.js --help
       # The required gate for the generated files. rustup installs the
       # toolchain pinned in tools/rust-toolchain.toml.
       - name: Install the Rust toolchain
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         working-directory: tools
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         with:
           workspaces: tools
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test the tools crate and check the generated files
-        if: matrix.node == 22
+        if: needs.changes.outputs.docs_only != 'true' && matrix.node == 22
         working-directory: tools
         env:
           GRADE_SANDBOX_REQUIRED: '1'
@@ -79,6 +112,8 @@ jobs:
           npm run --prefix .. check:rules
 
   windows-installer:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -94,22 +129,38 @@ jobs:
 
   # Branch protection requires a check named coverage.
   coverage:
-    needs: test
+    needs: [changes, test]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Fail if upstream jobs did not succeed
+        if: needs.changes.result != 'success' || needs.test.result != 'success'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: |
+          echo "::error::Upstream job did not succeed (changes=$CHANGES_RESULT, test=$TEST_RESULT)."
+          exit 1
+      - name: Skip coverage report for docs-only change
+        if: needs.changes.outputs.docs_only == 'true'
+        run: echo "Docs-only change; skipping production coverage artifact check."
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changes.outputs.docs_only != 'true'
         with:
           name: node-coverage
       - name: Check the report contains production lines
+        if: needs.changes.outputs.docs_only != 'true'
         run: |
           for source in bin/install.js hooks/puritanical-activate.js pi-extension/index.js .opencode/plugins/puritanical.mjs; do
             grep -Fx "SF:$source" coverage.lcov
           done
 
   upload:
-    needs: coverage
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [changes, coverage]
+    if: >-
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && (needs.changes.outputs.docs_only != 'true' || github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,18 +171,28 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changes.outputs.docs_only != 'true'
         with:
           name: node-coverage
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - name: Upload coverage to Codecov
+        if: needs.changes.outputs.docs_only != 'true'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
           files: coverage.lcov
           disable_search: true
           fail_ci_if_error: true
+      - name: Notify Codecov of docs-only pull request
+        if: needs.changes.outputs.docs_only == 'true' && github.event_name == 'pull_request'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          run_command: empty-upload
+          fail_ci_if_error: true
 
   codacy-coverage:
-    needs: coverage
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [changes, coverage]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

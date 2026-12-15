@@ -1,4 +1,25 @@
 # Codecov fails a PR whose patch is under 100% or whose project coverage falls.
+# Docs-only paths match .github/scripts/detect-docs-only.sh so Codecov's
+# empty-upload confirms no executable source changed when heavy jobs are skipped.
+ignore:
+  - "^README\\.md$"
+  - "^CHANGELOG\\.md$"
+  - "^CODE_OF_CONDUCT\\.md$"
+  - "^CONTRIBUTING\\.md$"
+  - "^INSTALL\\.md$"
+  - "^LICENSE$"
+  - "^NOTICE$"
+  - "^PORTING\\.md$"
+  - "^SECURITY\\.md$"
+  - "^SUPPORT\\.md$"
+  - "^llms\\.txt$"
+  - "^docs/.*\\.(md|txt|svg|png|jpg|jpeg|webp)$"
+  - "^\\.github/ISSUE_TEMPLATE/.*\\.(md|yml|yaml)$"
+  - "^\\.github/PULL_REQUEST_TEMPLATE\\.md$"
+  - "^\\.github/FUNDING\\.yml$"
+  - "^\\.github/assets/.*\\.(svg|png|txt)$"
+  - "^assets/(badge\\.svg|logo\\.png|logo\\.svg|thumbnail\\.png)$"
+
 coverage:
   status:
     project:
