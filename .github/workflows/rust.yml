@@ -16,9 +16,41 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.detect.outputs.docs_only == 'true' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed paths
+        id: detect
+        if: github.event_name == 'pull_request'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Force full CI before invoking the classifier whenever the gate,
+          # workflows or Codecov config changed, or the diff range is unreadable.
+          if ! guard_hits=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" -- .github/scripts .github/workflows/test.yml .github/workflows/rust.yml codecov.yml 2>/dev/null) || [ -n "$guard_hits" ]; then
+            echo "docs_only=false (gate or workflow changed, or range unreadable)"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/detect-docs-only.sh
+      - name: Run full workflow on non-pull_request trigger
+        if: github.event_name != 'pull_request'
+        run: echo "docs_only=false (non-pull_request trigger always runs full Rust workflow)"
+
   core:
     name: core (${{ matrix.os }})
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -81,7 +113,8 @@ jobs:
 
   check:
     name: tools (${{ matrix.os }})
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -135,8 +168,8 @@ jobs:
   # The upload runs apart from the tests, so the OIDC token is never available
   # whilst test code runs; the same rule as the Node upload in test.yml.
   upload:
-    needs: [core, check]
-    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [changes, core, check]
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -158,6 +191,7 @@ jobs:
           fail_ci_if_error: true
 
   # A vulnerability always fails; an unmaintained crate fails only the weekly run.
+  # Always runs even on docs-only PRs because advisories change independently of code.
   audit:
     timeout-minutes: 15
     runs-on: ubuntu-latest
