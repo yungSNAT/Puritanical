@@ -93,19 +93,17 @@ fn unix_passwd_for(uid: u32) -> Option<(String, PathBuf)> {
             &raw mut result,
         )
     };
-    if rc != 0 || result.is_null() {
+    // SAFETY: `pwd` was zero-initialized and populated by `getpwuid_r` on success.
+    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    let entry = unsafe { pwd.assume_init() };
+    if rc != 0 || result.is_null() || entry.pw_name.is_null() || entry.pw_dir.is_null() {
         return None;
     }
-    // SAFETY: `getpwuid_r` succeeded with non-null `result`; `pw_name` and `pw_dir` point into `buf`.
+    // SAFETY: `getpwuid_r` succeeded with non-null `pw_name` and `pw_dir` pointing into `buf`.
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
     let (name, dir) = unsafe {
-        let entry = pwd.assume_init();
-        let n = (!entry.pw_name.is_null())
-            .then(|| CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let d = (!entry.pw_dir.is_null())
-            .then(|| CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let n = CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned();
+        let d = CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned();
         (n, d)
     };
     (!dir.is_empty()).then(|| (name, PathBuf::from(dir)))

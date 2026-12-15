@@ -3,13 +3,14 @@
 //! `PreToolUse` command rewriter, Antigravity command rewriter, dependency guard
 //! and wrapped command runner ported from `hooks/puritanical-run.js`.
 
+mod deps;
 mod exec;
 mod shell;
 
+pub use deps::{added_packages, guard_denial};
 pub use exec::run_wrapped;
 pub use shell::{
-    added_packages, antigravity_guarded, guard_denial, guard_words, guarded_programs, quote_posix,
-    rewrite_command, segments,
+    antigravity_guarded, guard_words, guarded_programs, quote_posix, rewrite_command, segments,
 };
 
 use crate::hooks::config::{
