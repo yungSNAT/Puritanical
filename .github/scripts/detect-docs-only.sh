@@ -46,38 +46,90 @@ is_doc_path() {
 }
 
 # Extract the "## Proof" section to a file matching tools/src/readme_art/proof.rs:
-# from the exact "## Proof" heading (allowing CRLF) through the line before the
-# next "## " heading, preserving raw bytes and trailing newlines. Rejects NUL bytes.
+# from the exact "## Proof" heading (stripping CR only immediately before LF,
+# like Rust str::lines) through the line before the next "## " heading,
+# preserving raw bytes and exact line terminators (including unterminated EOF
+# lines). Rejects NUL bytes and checks every command status explicitly because
+# Bash suppresses errexit inside conditional function calls.
 extract_proof_to_file() {
   local rev=$1
   local raw_file=$2
   local out_file=$3
+  local clean_file="${raw_file}.clean"
   if ! git show "${rev}:README.md" > "$raw_file" 2>/dev/null; then
     return 1
   fi
   local raw_bytes clean_bytes
-  raw_bytes=$(wc -c < "$raw_file")
-  clean_bytes=$(tr -d '\0' < "$raw_file" | wc -c)
-  if [[ "$raw_bytes" -ne "$clean_bytes" ]]; then
+  if ! raw_bytes=$(wc -c < "$raw_file"); then
     return 1
   fi
-  awk '
-    {
-      line = $0
-      sub(/\r$/, "", line)
-      if (!in_proof) {
-        if (line == "## Proof") {
-          in_proof = 1
-          print $0
-        }
-        next
-      }
-      if (line ~ /^## /) {
-        exit
-      }
-      print $0
-    }
-  ' "$raw_file" > "$out_file"
+  if ! tr -d '\0' < "$raw_file" > "$clean_file"; then
+    return 1
+  fi
+  if ! clean_bytes=$(wc -c < "$clean_file"); then
+    return 1
+  fi
+  raw_bytes=${raw_bytes//[[:space:]]/}
+  clean_bytes=${clean_bytes//[[:space:]]/}
+  if [[ ! "$raw_bytes" =~ ^[0-9]+$ || ! "$clean_bytes" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+  if [[ "$raw_bytes" != "$clean_bytes" ]]; then
+    return 1
+  fi
+  if ! (
+    LC_ALL=C
+    in_proof=0
+    while true; do
+      rc=0
+      IFS= read -r line || rc=$?
+      if [[ "$rc" -eq 0 ]]; then
+        ended_with_lf=1
+      elif [[ "$rc" -eq 1 ]]; then
+        ended_with_lf=0
+        if [[ -z "$line" ]]; then
+          break
+        fi
+      else
+        exit 1
+      fi
+
+      rust_line="$line"
+      if [[ "$ended_with_lf" -eq 1 && "$rust_line" == *$'\r' ]]; then
+        rust_line="${rust_line%$'\r'}"
+      fi
+
+      if [[ "$in_proof" -eq 0 ]]; then
+        if [[ "$rust_line" == "## Proof" ]]; then
+          in_proof=1
+          if [[ "$ended_with_lf" -eq 1 ]]; then
+            printf '%s\n' "$line" || exit 1
+          else
+            printf '%s' "$line" || exit 1
+          fi
+        fi
+        if [[ "$ended_with_lf" -eq 0 ]]; then
+          break
+        fi
+        continue
+      fi
+
+      if [[ "$rust_line" == "## "* ]]; then
+        break
+      fi
+
+      if [[ "$ended_with_lf" -eq 1 ]]; then
+        printf '%s\n' "$line" || exit 1
+      else
+        printf '%s' "$line" || exit 1
+      fi
+      if [[ "$ended_with_lf" -eq 0 ]]; then
+        break
+      fi
+    done
+  ) < "$raw_file" > "$out_file"; then
+    return 1
+  fi
 }
 
 check_diff_range() {

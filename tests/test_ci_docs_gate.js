@@ -202,12 +202,63 @@ test('README Proof section edits including trailing blank lines and embedded NUL
     'trailing blank line change inside Proof must fail closed',
   );
 
-  // Embedded NUL byte inside Proof section.
-  const nulHead = plumbingCommit(eofDir, proofBase, '100644', 'README.md', '# Puritanical\n\n## Proof\n\n- `npm test`\0extra\n');
+  // Unterminated lone CR at EOF inside Proof vs CRLF at EOF (S3): Rust str::lines()
+  // keeps the lone CR (preventing is_path match) but strips CR before LF (exposing
+  // `missing.md`), so appending LF at EOF must fail closed.
+  const crBase = plumbingCommit(
+    eofDir,
+    proofBase,
+    '100644',
+    'README.md',
+    '# Puritanical\n\n## Proof\n\n`missing.md\r',
+  );
+  const crlfHead = plumbingCommit(
+    eofDir,
+    crBase,
+    '100644',
+    'README.md',
+    '# Puritanical\n\n## Proof\n\n`missing.md\r\n',
+  );
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: crBase, HEAD_SHA: crlfHead }).output,
+    'docs_only=false',
+    'unterminated CR to CRLF transition inside Proof must fail closed',
+  );
+
+  // Embedded NUL byte outside Proof while Proof itself stays byte-identical (I5).
+  const nulHead = plumbingCommit(
+    eofDir,
+    proofBase,
+    '100644',
+    'README.md',
+    '# Puritanical\0\n\n## Proof\n\n- `npm test`\n',
+  );
   assert.equal(
     runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: nulHead }).output,
     'docs_only=false',
-    'embedded NUL byte in README.md must fail closed',
+    'embedded NUL byte outside Proof in README.md must fail closed',
+  );
+
+  // Failing wc inside conditional extractor must fail closed instead of comparing empty strings (S10).
+  const wcShim = under(eofDir, 'fail-wc.sh');
+  writeText(wcShim, 'wc() { return 1; }\n');
+  const wcShimArg = process.platform === 'win32' ? wcShim.replace(/\\/g, '/') : wcShim;
+  const docEditHead = plumbingCommit(
+    eofDir,
+    proofBase,
+    '100644',
+    'README.md',
+    '# Puritanical updated\n\n## Proof\n\n- `npm test`\n',
+  );
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: docEditHead }).output,
+    'docs_only=true',
+    'baseline doc edit outside Proof must pass before injecting failing wc',
+  );
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: docEditHead, BASH_ENV: wcShimArg }).output,
+    'docs_only=false',
+    'failing wc inside Proof extractor must fail closed',
   );
   assert.ok(eofBase.length === 40);
 });
