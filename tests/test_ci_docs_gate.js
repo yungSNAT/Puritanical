@@ -14,7 +14,7 @@ const {
 const SCRIPT = repoPath('.github', 'scripts', 'detect-docs-only.sh');
 
 function findBash() {
-  if (process.platform !== 'win32') return 'bash';
+  if (process.platform !== 'win32') return '/bin/bash';
   for (const candidate of [
     'C:\\Program Files\\Git\\bin\\bash.exe',
     'C:\\Program Files\\Git\\usr\\bin\\bash.exe',
@@ -26,9 +26,10 @@ function findBash() {
 
 const BASH = findBash();
 
-function git(cwd, args) {
-  const res = spawnSync('git', args, {
+function git(cwd, args, input) {
+  const res = spawnSync('git', args, { // NOSONAR -- test helper runs git in an isolated temporary repository
     cwd,
+    input,
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -50,11 +51,26 @@ function writeRel(repoDir, relPath, content) {
   writeText(full, content);
 }
 
+const SAMPLE_README = [
+  '# Puritanical',
+  '',
+  'Badges line.',
+  '',
+  '## Proof',
+  '',
+  '- `npm test` and `codecov.yml`',
+  '',
+  '## Licence',
+  '',
+  'MIT',
+  '',
+].join('\n');
+
 function initRepo(t) {
   const dir = tempRoot(t, 'puritanical-docs-gate-');
   git(dir, ['init', '-b', 'main']);
   git(dir, ['config', 'commit.gpgsign', 'false']);
-  writeRel(dir, 'README.md', '# Puritanical\n');
+  writeRel(dir, 'README.md', SAMPLE_README);
   writeRel(dir, 'docs/usage.md', 'usage\n');
   writeRel(dir, 'hooks/puritanical-run.js', 'module.exports = {};\n');
   git(dir, ['add', '.']);
@@ -68,7 +84,7 @@ function runGate(cwd, envVars) {
   writeText(outFile, '');
   const scriptArg = process.platform === 'win32' ? SCRIPT.replace(/\\/g, '/') : SCRIPT;
   const outArg = process.platform === 'win32' ? outFile.replace(/\\/g, '/') : outFile;
-  const res = spawnSync(BASH, [scriptArg], {
+  const res = spawnSync(BASH, [scriptArg], { // NOSONAR -- runs the repository's fixed bash classifier script via an absolute bash path
     cwd,
     encoding: 'utf8',
     env: { ...process.env, ...envVars, GITHUB_OUTPUT: outArg },
@@ -79,22 +95,68 @@ function runGate(cwd, envVars) {
   return { output, stdout: res.stdout.trim() };
 }
 
-test('workflows keep required check names without top-level pull_request path filters', () => {
+// Create a synthetic commit on top of parent using git plumbing so tests can
+// exercise symlinks (120000), executable modes (100755), gitlinks (160000) and
+// control/newline filenames identically on both Linux and Windows NTFS.
+function plumbingCommit(dir, parent, mode, entryPath, content) {
+  const oid = mode === '160000'
+    ? parent
+    : git(dir, ['hash-object', '-w', '--stdin'], content);
+  const existing = git(dir, ['ls-tree', '-r', '-z', parent]);
+  const index = under(dir, '.git', 'tmp-test-index');
+  const env = { ...process.env, GIT_INDEX_FILE: index };
+  const runGit = (args, stdin) => {
+    const r = spawnSync('git', ['-c', 'core.protectNTFS=false', ...args], { // NOSONAR -- test helper runs git plumbing in an isolated temporary repository
+      cwd: dir,
+      input: stdin,
+      encoding: 'utf8',
+      env: {
+        ...env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+        GIT_CONFIG_NOSYSTEM: '1',
+        GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+      },
+    });
+    assert.equal(r.status, 0, `git ${args.join(' ')} failed: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  remove(index, { force: true });
+  if (entryPath.includes('\n')) {
+    const type = mode === '160000' ? 'commit' : 'blob';
+    const baseEntries = runGit(['ls-tree', '-z', parent]);
+    const tree = runGit(['mktree', '-z'], `${baseEntries}${baseEntries.endsWith('\0') ? '' : '\0'}${mode} ${type} ${oid}\t${entryPath}\0`);
+    return runGit(['commit-tree', tree, '-p', parent, '-m', 'plumbing']);
+  }
+  runGit(['read-tree', parent]);
+  runGit(['update-index', '--add', '--cacheinfo', `${mode},${oid},${entryPath}`]);
+  const tree = runGit(['write-tree']);
+  remove(index, { force: true });
+  assert.ok(existing.length > 0);
+  return runGit(['commit-tree', tree, '-p', parent, '-m', 'plumbing']);
+}
+
+test('workflows keep required check names, failure guards, audit independence and classifier self-guard', () => {
   const testYml = readText(repoPath('.github', 'workflows', 'test.yml'));
   const rustYml = readText(repoPath('.github', 'workflows', 'rust.yml'));
   assert.match(testYml, /\n  changes:\r?\n/);
-  assert.match(testYml, /\n  test:\r?\n    needs: changes\r?\n/);
-  assert.match(testYml, /\n  windows-installer:\r?\n    needs: changes\r?\n/);
-  assert.match(testYml, /\n  coverage:\r?\n    needs: \[changes, test\]\r?\n/);
+  assert.match(testYml, /\n  test:\r?\n    needs: changes\r?\n    if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
+  assert.match(testYml, /\n  windows-installer:\r?\n    needs: changes\r?\n    if: \$\{\{ !cancelled\(\) && \(needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.docs_only != 'true'\) \}\}\r?\n/);
+  assert.match(testYml, /\n  coverage:\r?\n    needs: \[changes, test\]\r?\n    if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
   assert.match(testYml, /run_command: empty-upload/);
+  assert.match(testYml, /-- \.github\/scripts \.github\/workflows\/test\.yml \.github\/workflows\/rust\.yml codecov\.yml/);
   assert.doesNotMatch(testYml, /paths-ignore:/);
   assert.match(rustYml, /\n  changes:\r?\n/);
+  assert.match(rustYml, /-- \.github\/scripts \.github\/workflows\/test\.yml \.github\/workflows\/rust\.yml codecov\.yml/);
+  assert.match(rustYml, /\n  audit:\r?\n    timeout-minutes: 15\r?\n/);
   assert.doesNotMatch(rustYml, /paths-ignore:/);
 });
 
-test('docs-only pull_request changes return docs_only=true', { skip: !BASH }, (t) => {
+test('docs-only pull_request changes outside README Proof return docs_only=true', { skip: !BASH }, (t) => {
   const { dir, base } = initRepo(t);
-  writeRel(dir, 'README.md', '# Puritanical updated\n');
+  writeRel(dir, 'README.md', SAMPLE_README.replace('Badges line.', 'Badges updated.'));
   writeRel(dir, 'docs/sub/guide.md', 'guide\n');
   writeRel(dir, 'PORTING.md', 'porting notes\n');
   writeRel(dir, '.github/ISSUE_TEMPLATE/bug.yml', 'name: Bug\n');
@@ -110,6 +172,19 @@ test('docs-only pull_request changes return docs_only=true', { skip: !BASH }, (t
     HEAD_SHA: head,
   });
   assert.equal(output, 'docs_only=true');
+});
+
+test('README Proof section edits fail closed to docs_only=false', { skip: !BASH }, (t) => {
+  const { dir, base } = initRepo(t);
+  writeRel(dir, 'README.md', SAMPLE_README.replace('codecov.yml', 'missing-file.yml'));
+  git(dir, ['add', 'README.md']);
+  git(dir, ['commit', '-m', 'corrupt proof section']);
+  const head = git(dir, ['rev-parse', 'HEAD']);
+
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: head }).output,
+    'docs_only=false',
+  );
 });
 
 test('shipped rules, generated readme art, code and workflows return docs_only=false', { skip: !BASH }, (t) => {
@@ -128,7 +203,7 @@ test('shipped rules, generated readme art, code and workflows return docs_only=f
   ];
   for (const rel of nonDocPaths) {
     const { dir, base } = initRepo(t);
-    writeRel(dir, 'README.md', '# change alongside\n');
+    writeRel(dir, 'README.md', SAMPLE_README.replace('Badges line.', 'Badges changed.'));
     writeRel(dir, rel, 'changed\n');
     git(dir, ['add', '.']);
     git(dir, ['commit', '-m', `touch ${rel}`]);
@@ -143,7 +218,37 @@ test('shipped rules, generated readme art, code and workflows return docs_only=f
   }
 });
 
-test('deletions and code-to-doc renames fail closed to docs_only=false', { skip: !BASH }, (t) => {
+test('symlinks, executable modes, gitlinks, deletions and renames fail closed to docs_only=false', { skip: !BASH }, (t) => {
+  const { dir, base } = initRepo(t);
+
+  const symHead = plumbingCommit(dir, base, '120000', 'docs/link.md', '../README.md');
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: symHead }).output,
+    'docs_only=false',
+    'added symlink must run full CI',
+  );
+
+  const execAddHead = plumbingCommit(dir, base, '100755', 'docs/exec.md', '#!/bin/sh\n');
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: execAddHead }).output,
+    'docs_only=false',
+    'added executable doc must run full CI',
+  );
+
+  const chmodHead = plumbingCommit(dir, base, '100755', 'docs/usage.md', 'usage\n');
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: chmodHead }).output,
+    'docs_only=false',
+    'chmod +x on existing doc must run full CI',
+  );
+
+  const gitlinkHead = plumbingCommit(dir, base, '160000', 'docs/sub.md', '');
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: gitlinkHead }).output,
+    'docs_only=false',
+    'gitlink entry must run full CI',
+  );
+
   const { dir: delDir, base: delBase } = initRepo(t);
   git(delDir, ['rm', 'docs/usage.md']);
   git(delDir, ['commit', '-m', 'delete doc']);
@@ -163,39 +268,54 @@ test('deletions and code-to-doc renames fail closed to docs_only=false', { skip:
   );
 });
 
-test('push events, zero SHAs, missing commits, empty diffs and non-PR events fail closed safely', { skip: !BASH }, (t) => {
+test('criss-cross merge bases, unrelated histories and newline filenames fail closed without command injection', { skip: !BASH }, (t) => {
+  // Criss-cross merge with two merge bases:
+  // A -> B1, A -> B2, C1 = merge(B1, B2), C2 = merge(B2, B1), then docs edit on C2.
+  const { dir, base: a } = initRepo(t);
+  const b1 = plumbingCommit(dir, a, '100644', 'docs/b1.md', 'b1\n');
+  const b2 = plumbingCommit(dir, a, '100644', 'docs/b2.md', 'b2\n');
+  const treeBoth = git(dir, ['rev-parse', `${b1}^{tree}`]);
+  const c1 = git(dir, ['commit-tree', treeBoth, '-p', b1, '-p', b2, '-m', 'c1']);
+  const c2 = git(dir, ['commit-tree', treeBoth, '-p', b2, '-p', b1, '-m', 'c2']);
+  const c2Doc = plumbingCommit(dir, c2, '100644', 'docs/only.md', 'doc\n');
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: c1, HEAD_SHA: c2Doc }).output,
+    'docs_only=false',
+    'multiple merge bases must run full CI',
+  );
+
+  // Unrelated orphan history with valid SHAs (I1).
+  const orphanTree = git(dir, ['rev-parse', `${a}^{tree}`]);
+  const orphan = git(dir, ['commit-tree', orphanTree, '-m', 'orphan']);
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: a, HEAD_SHA: orphan }).output,
+    'docs_only=false',
+    'unrelated histories must run full CI',
+  );
+
+  // Filename containing a newline and GitHub workflow command syntax (S7).
+  const injectedHead = plumbingCommit(dir, a, '100644', 'evil\n::error::injected.md', 'x\n');
+  const injected = runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: a, HEAD_SHA: injectedHead });
+  assert.equal(injected.output, 'docs_only=false');
+  assert.doesNotMatch(injected.stdout, /::error::/);
+  assert.equal(injected.stdout.split('\n').length, 1);
+});
+
+test('non-PR events, missing commits, empty diffs and invalid SHAs fail closed', { skip: !BASH }, (t) => {
   const { dir, base } = initRepo(t);
-  writeRel(dir, 'README.md', '# push doc edit\n');
+  writeRel(dir, 'README.md', SAMPLE_README.replace('Badges line.', 'Push edit.'));
   git(dir, ['add', 'README.md']);
-  git(dir, ['commit', '-m', 'doc push']);
+  git(dir, ['commit', '-m', 'doc edit']);
   const head = git(dir, ['rev-parse', 'HEAD']);
 
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'push', BASE_SHA: base, HEAD_SHA: head }).output,
-    'docs_only=true',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'push', BASE_SHA: '0'.repeat(40), HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'schedule', BASE_SHA: base, HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'workflow_dispatch', BASE_SHA: base, HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: '1'.repeat(40), HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: head, HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
-  assert.equal(
-    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: 'not-a-sha', HEAD_SHA: head }).output,
-    'docs_only=false',
-  );
+  for (const [label, envVars] of [
+    ['push', { EVENT_NAME: 'push', BASE_SHA: base, HEAD_SHA: head }],
+    ['schedule', { EVENT_NAME: 'schedule', BASE_SHA: base, HEAD_SHA: head }],
+    ['workflow_dispatch', { EVENT_NAME: 'workflow_dispatch', BASE_SHA: base, HEAD_SHA: head }],
+    ['missing SHA', { EVENT_NAME: 'pull_request', BASE_SHA: '1'.repeat(40), HEAD_SHA: head }],
+    ['empty diff', { EVENT_NAME: 'pull_request', BASE_SHA: head, HEAD_SHA: head }],
+    ['non-SHA', { EVENT_NAME: 'pull_request', BASE_SHA: 'not-a-sha', HEAD_SHA: head }],
+  ]) {
+    assert.equal(runGate(dir, envVars).output, 'docs_only=false', label);
+  }
 });

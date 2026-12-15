@@ -20,29 +20,50 @@ jobs:
       docs_only: ${{ steps.detect.outputs.docs_only == 'true' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Classify changed paths
         id: detect
+        if: github.event_name == 'pull_request'
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: bash .github/scripts/detect-docs-only.sh
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Force full CI before invoking the classifier whenever the gate,
+          # workflows or Codecov config changed, or the diff range is unreadable.
+          if ! guard_hits=$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" -- .github/scripts .github/workflows/test.yml .github/workflows/rust.yml codecov.yml 2>/dev/null) || [ -n "$guard_hits" ]; then
+            echo "docs_only=false (gate or workflow changed, or range unreadable)"
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/detect-docs-only.sh
+      - name: Run full suite on push to main
+        if: github.event_name != 'pull_request'
+        run: echo "docs_only=false (non-pull_request event always runs full CI)"
 
   test:
     needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
         node: [18, 20, 22]
     steps:
-      - name: Skip full suite for docs-only change
+      - name: Fail if change classifier did not succeed
+        if: needs.changes.result != 'success'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          echo "::error::Change classifier did not succeed (changes=$CHANGES_RESULT)."
+          exit 1
+      - name: Skip full suite for docs-only pull request
         if: needs.changes.outputs.docs_only == 'true' && matrix.node != 22
         env:
           NODE_VERSION: ${{ matrix.node }}
-        run: echo "Docs-only change; skipping Node $NODE_VERSION suite."
+        run: echo "Docs-only pull request; skipping Node $NODE_VERSION suite."
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: needs.changes.outputs.docs_only != 'true' || matrix.node == 22
         with:
@@ -113,10 +134,17 @@ jobs:
 
   windows-installer:
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docs_only != 'true') }}
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
+      - name: Fail if change classifier did not succeed
+        if: needs.changes.result != 'success'
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+        run: |
+          echo "::error::Change classifier did not succeed (changes=$CHANGES_RESULT)."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -142,9 +170,9 @@ jobs:
         run: |
           echo "::error::Upstream job did not succeed (changes=$CHANGES_RESULT, test=$TEST_RESULT)."
           exit 1
-      - name: Skip coverage report for docs-only change
+      - name: Skip coverage report for docs-only pull request
         if: needs.changes.outputs.docs_only == 'true'
-        run: echo "Docs-only change; skipping production coverage artifact check."
+        run: echo "Docs-only pull request; skipping production coverage artifact check."
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.changes.outputs.docs_only != 'true'
         with:
@@ -158,9 +186,7 @@ jobs:
 
   upload:
     needs: [changes, coverage]
-    if: >-
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      && (needs.changes.outputs.docs_only != 'true' || github.event_name == 'pull_request')
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -191,8 +217,8 @@ jobs:
           fail_ci_if_error: true
 
   codacy-coverage:
-    needs: [changes, coverage]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.docs_only != 'true'
+    needs: coverage
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
