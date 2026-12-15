@@ -144,6 +144,9 @@ Covers `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`,
 - Opt-in, never part of plain `npx --allow-git=root github:yungSNAT/Puritanical`. Files with comments are reported and
   left alone; the first write keeps `<file>.puritanical-bak`.
 - Only stdio servers are wrapped; `url`/HTTP servers are untouched.
+- The proxy uses the absolute path to the Node executable that ran `mcp wrap`.
+  If you move Node or have an older wrapper that cannot find it, run `mcp unwrap`
+  and then `mcp wrap`. The server's own command still needs to work in the host.
 - Tools whose names suggest file content, source, LSP-style queries or edits
   (`read_file`, `get_file_contents`, `search_code`, `find_symbol`, `hover`,
   `edit_file`, …) are never compressed. The check is by name only. Claude
@@ -253,7 +256,7 @@ export PURITANICAL_DEFAULT_MODE=off
 ```
 
 ```json
-// ~/.config/puritanical/config.json
+// ~/.config/puritanical/config.json or %APPDATA%\puritanical\config.json on Windows
 { "defaultMode": "off" }
 ```
 

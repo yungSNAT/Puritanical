@@ -66,6 +66,10 @@ fn capped_bodies_keep_their_trailers() {
         "    Fourth body line.",
         "    Fifth body line.",
         "",
+        "    Fixes: #12",
+        "    BREAKING CHANGE: remove legacy flags",
+        "    Refs #9",
+        "    Tested_on: Windows",
         "    Signed-off-by: Blake Sample <blake@example.org>",
         "    Co-authored-by: Avery Example <avery@example.com>",
         "",
@@ -86,6 +90,10 @@ fn capped_bodies_keep_their_trailers() {
             "  Second body line.",
             "  Third body line.",
             "  [+2 lines]",
+            "  Fixes: #12",
+            "  BREAKING CHANGE: remove legacy flags",
+            "  Refs #9",
+            "  Tested_on: Windows",
             "  Signed-off-by: Blake Sample <blake@example.org>",
             "  Co-authored-by: Avery Example <avery@example.com>",
             "2222222222 Fix typo (2026-10-25 Avery Example)",
@@ -155,6 +163,19 @@ fn trailers_before_the_last_twelve_count_as_body_lines() {
     expected.extend(acks(2, 13).iter().map(|a| format!("  {a}")));
     expected.push("bbbbbbbbbb Fix typo (2026-11-17)".into());
     assert_eq!(log_with_trailers(13), expected);
+}
+
+#[test]
+fn incomplete_footers_stay_in_the_body() {
+    for line in [
+        "",
+        "Refs #",
+        "Fixes:  ",
+        "BREAKING CHANGES: typo",
+        "plain prose",
+    ] {
+        assert!(!super::is_trailer(&u16_from_str(line)), "{line}");
+    }
 }
 
 #[test]
