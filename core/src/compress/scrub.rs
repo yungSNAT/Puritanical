@@ -6,8 +6,8 @@ use super::json::{minify_json, strip_ansi};
 use super::salvage::has_raw_salvage;
 use super::{NOISE_MIN, REPEAT_MIN, is_ascii_digit};
 use crate::utf16::{
-    is_js_whitespace, is_js_word, is_line_terminator, join_u16, push_ascii, push_usize, split_lf,
-    starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
+    find_ascii, is_js_whitespace, is_js_word, is_line_terminator, join_u16, push_ascii, push_usize,
+    split_lf, starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
 };
 
 const NOISE_PREFIX_WORDS: &[&[u8]] = &[
@@ -74,8 +74,15 @@ fn is_ok_num_prefix(after_ws: &[u16]) -> bool {
     d > 3 && (d == after_ws.len() || !is_js_word(after_ws[d]))
 }
 
-/// A `# SKIP` or `# TODO` directive, in any case and spacing.
+/// Node prints a custom TODO reason after the duration. Keep ambiguous lines because the
+/// reason can itself contain a duration.
 pub(crate) fn has_tap_directive(line: &[u16]) -> bool {
+    if trim_start(line).first() == Some(&0x2714) {
+        let suffix = find_ascii(line, b"ms)").map_or(line, |i| &line[i + 3..]);
+        if find_ascii(suffix, b" # ").is_some() {
+            return true;
+        }
+    }
     line.iter().enumerate().any(|(i, &u)| {
         u == u16::from(b'#') && {
             let rest = trim_start(&line[i + 1..]);
@@ -243,6 +250,15 @@ mod rab_tests {
             ("ok 4 - exports a ledger # SKIP no fixture", false),
             ("ok 5 #todo", false),
             ("\u{2714} exports a ledger (0.08ms) # TODO", false),
+            (
+                "  \u{2714} exports a ledger (0.08ms) # needs a fixture",
+                false,
+            ),
+            ("\u{2714} exports issue #123 (0.08ms)", true),
+            ("\u{2714} parses # comments (0.08ms)", true),
+            ("\u{2714} delay (5ms) # comments (0.08ms)", false),
+            ("\u{2714} retry (0.08ms) # flaky (50ms) on Windows", false),
+            ("\u{2714} name # needs a fixture", false),
             ("PASS src/ledger.test.ts # SKIP", false),
             ("    Downloaded serde v1.0.210", true),
             (

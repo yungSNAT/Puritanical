@@ -3,6 +3,9 @@
 Puritanical works on Windows via Claude Code's `commandWindows` hook variant and a
 PowerShell statusline script. No WSL required.
 
+The default configuration file is `%APPDATA%\puritanical\config.json`.
+If you set `XDG_CONFIG_HOME`, use `%XDG_CONFIG_HOME%\puritanical\config.json` instead.
+
 ## Plugin
 
 Add to `%USERPROFILE%\.claude\settings.json`:

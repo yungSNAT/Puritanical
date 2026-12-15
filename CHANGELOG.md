@@ -5,6 +5,13 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [Unreleased]
+
+### Fixed
+
+- The Rust Git log filter keeps breaking changes and issue references such as `BREAKING CHANGE: remove legacy flags` and `Refs #9` beyond the body limit, within the existing 12-trailer cap.
+- New `mcp wrap` configurations launch the proxy with the installer's absolute Node path, so desktop hosts can start it without Node on their search path.
+
 ## [4.4.0] - 2026-12-15
 
 ### Added

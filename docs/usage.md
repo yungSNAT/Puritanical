@@ -159,6 +159,9 @@ export PURITANICAL_DEFAULT_MODE=off
 ~/.config/puritanical/config.json → { "defaultMode": "off" }
 ```
 
+On Windows the default file is `%APPDATA%\puritanical\config.json`.
+If you set `XDG_CONFIG_HOME`, use its `puritanical` subdirectory instead.
+
 Resolution: env var → config file → `on`. Valid: `off`, `on`.
 
 **Output styles are detected automatically.** Claude Code's output-style mechanism also governs

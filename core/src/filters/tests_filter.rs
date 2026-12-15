@@ -73,6 +73,14 @@ fn matches_pytest_drop(l: &[u16]) -> bool {
     has_pytest_node_pass(l)
 }
 
+fn is_cargo_test_count(l: &[u16]) -> bool {
+    if !starts_with_ascii(l, b"running ") {
+        return false;
+    }
+    let k = 8 + l[8..].iter().take_while(|&&u| is_ascii_digit(u)).count();
+    k > 8 && (eq_ascii(&l[k..], b" test") || eq_ascii(&l[k..], b" tests"))
+}
+
 fn matches_cargo_scaffold_drop(l: &[u16], ws: &[u16]) -> bool {
     if !l.is_empty() && is_js_whitespace(l[0]) {
         if starts_with_ascii(ws, b"Finished `") {
@@ -91,16 +99,8 @@ fn matches_cargo_scaffold_drop(l: &[u16], ws: &[u16]) -> bool {
             return true;
         }
     }
-    if starts_with_ascii(l, b"running ") {
-        let mut k = 8;
-        while k < l.len() && is_ascii_digit(l[k]) {
-            k += 1;
-        }
-        if k > 8 && (eq_ascii(&l[k..], b" test") || eq_ascii(&l[k..], b" tests")) {
-            return true;
-        }
-    }
-    starts_with_ascii(l, b"test result: ok. 0 passed; 0 failed;")
+    is_cargo_test_count(l)
+        || starts_with_ascii(l, b"test result: ok. 0 passed; 0 failed;")
         || starts_with_ascii(l, b"note: run with `RUST_BACKTRACE=1`")
 }
 
@@ -217,7 +217,7 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
             || starts_with_ascii(ws, b"--- SKIP: ")
         {
             hide = false;
-        } else if hide {
+        } else if hide && !has_tap_directive(ws) {
             continue;
         }
         out.push(l);
@@ -235,19 +235,20 @@ fn is_tap_test_line(body: &[u16]) -> bool {
     starts_with_ascii(rest, b"ok") && rest.get(2).is_none_or(|&u| is_js_whitespace(u))
 }
 
+fn is_tap_pass(ws: &[u16]) -> bool {
+    if !starts_with_ascii(ws, b"ok ") {
+        return false;
+    }
+    let k = 3 + ws[3..].iter().take_while(|&&u| is_ascii_digit(u)).count();
+    k > 3 && starts_with_ascii(&ws[k..], b" - ") && !has_tap_directive(ws)
+}
+
 pub(crate) fn drop_tap_passes(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     let mut out = Vec::with_capacity(lines.len());
     let mut i = 0;
     while i < lines.len() {
         let ws = trim_start(&lines[i]);
-        // A skipped or unfinished test is not a pass.
-        let is_ok = starts_with_ascii(ws, b"ok ")
-            && {
-                let k = 3 + ws[3..].iter().take_while(|&&u| is_ascii_digit(u)).count();
-                k > 3 && starts_with_ascii(&ws[k..], b" - ")
-            }
-            && !has_tap_directive(ws);
-        if is_ok {
+        if is_tap_pass(ws) {
             // TAP indents a test's diagnostics under its test line. A `---` at
             // the test's own depth gives no depth to tell them from other output.
             let same_depth = lines[i].len() - ws.len() + 3;

@@ -9,7 +9,7 @@
 //   - first write of each file keeps a `<file>.puritanical-bak` copy
 //   - only stdio entries (`command`) are wrapped; url/http servers untouched
 //   - wrapped form is reversible from the args alone, no extra keys a host
-//     schema might reject: { command: "node", args: [proxy, "--", cmd, ...args] }
+//     schema might reject: { command: <node path>, args: [proxy, "--", cmd, ...args] }
 //
 // Claude Code is never a target: its PostToolUse hook already compresses
 // mcp__* output, and wrapping would only add a process per server.
@@ -78,7 +78,7 @@ function isStdio(entry) {
 function wrapEntry(entry, proxy) {
   const args = Array.isArray(entry.args) ? entry.args : [];
   entry.args = [proxy, '--', entry.command, ...args];
-  entry.command = 'node';
+  entry.command = process.execPath; // Desktop hosts may start without Node on PATH.
 }
 
 function unwrapEntry(entry) {

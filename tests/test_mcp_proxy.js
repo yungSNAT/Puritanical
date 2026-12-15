@@ -134,7 +134,7 @@ test('mcp wrap routes stdio servers through the proxy; unwrap restores them exac
   cli(['mcp', 'wrap'], env);
   const wrapped = JSON.parse(fs.readFileSync('home/.cursor/mcp.json', 'utf8')).mcpServers;
   const proxyPath = path.join(xdg, 'puritanical', 'mcp-proxy', 'puritanical-mcp-proxy.js');
-  assert.deepEqual(wrapped.gh, { command: 'node', args: [proxyPath, '--', 'npx', '-y', '@modelcontextprotocol/server-github'], env: { TOKEN: 'x' } });
+  assert.deepEqual(wrapped.gh, { command: process.execPath, args: [proxyPath, '--', 'npx', '-y', '@modelcontextprotocol/server-github'], env: { TOKEN: 'x' } });
   assert.deepEqual(wrapped.bare.args, [proxyPath, '--', 'my-server']);
   assert.deepEqual(wrapped.remote, original.mcpServers.remote, 'url server untouched');
   assert.ok(fs.existsSync('config/puritanical/mcp-proxy/puritanical-mcp-proxy.js'));
@@ -150,6 +150,22 @@ test('mcp wrap routes stdio servers through the proxy; unwrap restores them exac
   cli(['mcp', 'unwrap'], env);
   assert.deepEqual(JSON.parse(fs.readFileSync('home/.cursor/mcp.json', 'utf8')), original);
   assert.equal(fs.readFileSync('home/.cursor/mcp.json.puritanical-bak', 'utf8'), originalText);
+});
+
+test('a desktop host can start the installed MCP proxy without Node on PATH', () => {
+  const { xdg, env } = isolated();
+  const file = 'home/mcp.json';
+  const server = { command: process.execPath, args: [SERVER] };
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { local: server } }));
+  assert.equal(cli(['mcp', 'wrap', '--file', file], env).status, 0);
+  const { command, args } = JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.local;
+  assert.deepEqual(args, [path.join(xdg, 'puritanical', 'mcp-proxy', 'puritanical-mcp-proxy.js'), '--', process.execPath, SERVER]);
+  const result = spawnSync(command, args, {
+    env: { ...env, PATH: path.resolve('home') },
+    input: rpc(1, 'initialize', {}) + '\n', encoding: 'utf8', timeout: 20000,
+  });
+  assert.equal(result.status, 0, result.error?.message || result.stderr);
+  assert.equal(JSON.parse(result.stdout).result.serverInfo.name, 'fake');
 });
 
 test('mcp wrap leaves JSONC files alone and never touches Claude config', () => {
@@ -255,7 +271,7 @@ test('mcp wrap covers Codex TOML: only command/args lines change, unwrap restore
   cli(['mcp', 'wrap', '--only', 'codex'], env);
   const proxyPath = path.join(xdg, 'puritanical', 'mcp-proxy', 'puritanical-mcp-proxy.js');
   const wrapped = fs.readFileSync('home/.codex/config.toml', 'utf8');
-  assert.ok(wrapped.includes(`command = "node"\nargs = [${JSON.stringify(proxyPath)}, "--", "npx", "-y", "@upstash/context7-mcp"]\nenv = { KEY = "x" }`));
+  assert.ok(wrapped.includes(`command = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(proxyPath)}, "--", "npx", "-y", "@upstash/context7-mcp"]\nenv = { KEY = "x" }`));
   assert.ok(wrapped.includes(`args = [${JSON.stringify(proxyPath)}, "--", "my-server"]`));
   assert.ok(wrapped.includes('url = "https://example.com/mcp"') && wrapped.includes('model = "gpt-5"  # keep me') && wrapped.includes('[profiles.fast]'));
   assert.match(cli(['mcp', 'status', '--only', 'codex'], env).out, /Codex: 3\/3 stdio server\(s\) wrapped/);

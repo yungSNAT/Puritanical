@@ -284,6 +284,36 @@ fn tap_skip_and_todo_lines_are_kept() {
 }
 
 #[test]
+fn node_custom_todo_reasons_survive_even_when_they_contain_a_duration() {
+    for (line, dropped) in [
+        ("  \u{2714} name (0.08ms) # needs a fixture", false),
+        ("\u{2714} delay (5ms) # comments (0.08ms)", false),
+        ("\u{2714} retry (0.08ms) # flaky (50ms) on Windows", false),
+        ("\u{2714} exports issue #123 (0.08ms)", true),
+        ("\u{2714} parses # comments (0.08ms)", true),
+        ("\u{2714} name # needs a fixture", false),
+    ] {
+        assert_eq!(matches_test_drop(&u16_from_str(line)), dropped, "{line:?}");
+    }
+}
+
+#[test]
+fn passing_go_frame_keeps_nested_test_directives() {
+    let input = [
+        "=== RUN   TestPartial",
+        "    ordinary log",
+        "    ok 3 - item # TODO integration",
+        "    ok 4 - second # SKIP unavailable",
+        "    more noise",
+        "--- PASS: TestPartial (0.00s)",
+    ];
+    assert_eq!(
+        text(&go_verbose(lines(&input))),
+        [input[2], input[3], input[5]]
+    );
+}
+
+#[test]
 fn go_verbose_leaves_non_verbose_output_alone() {
     let input = ["ok  \texample.com/widget\t0.012s", "=== RUN"];
     assert_eq!(text(&go_verbose(lines(&input))), input);

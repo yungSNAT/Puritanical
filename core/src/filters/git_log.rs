@@ -234,13 +234,24 @@ fn emit_commit_block(
     out.extend(trailers.iter().map(|&b| indent(b)));
 }
 
-/// `Token: value`, as git reads a trailer such as `Signed-off-by: A <a@b>`.
+/// Keep Git trailers and Conventional Commits footers such as `Refs #9`.
 fn is_trailer(l: &[u16]) -> bool {
-    let token = l
-        .iter()
-        .take_while(|&&u| is_ascii_alpha(u) || is_ascii_digit(u) || u == u16::from(b'-'))
-        .count();
-    token > 0 && l[0] != u16::from(b'-') && starts_with_ascii(&l[token..], b": ")
+    if !l
+        .first()
+        .is_some_and(|&u| is_ascii_alpha(u) || is_ascii_digit(u))
+    {
+        return false;
+    }
+    let token = if starts_with_ascii(l, b"BREAKING CHANGE") {
+        b"BREAKING CHANGE".len()
+    } else {
+        l.iter()
+            .take_while(|&&u| is_js_word(u) || u == u16::from(b'-'))
+            .count()
+    };
+    let rest = &l[token..];
+    (starts_with_ascii(rest, b": ") || starts_with_ascii(rest, b" #"))
+        && !trim(&rest[2..]).is_empty()
 }
 
 pub(crate) fn compact_git_log(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
