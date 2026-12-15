@@ -78,25 +78,45 @@ pub fn raw_process_env() -> Env {
 
 #[cfg(unix)]
 fn unix_passwd_for(uid: u32) -> Option<(String, PathBuf)> {
+    // SAFETY: lookup receives valid writable storage and delegates entirely to
+    // getpwuid_r, whose successful result references that storage.
+    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+    unsafe {
+        unix_passwd_from(|pwd, buf, result| {
+            libc::getpwuid_r(
+                uid,
+                pwd.as_mut_ptr(),
+                buf.as_mut_ptr().cast::<libc::c_char>(),
+                buf.len(),
+                result,
+            )
+        })
+    }
+}
+
+/// # Safety
+/// A successful lookup must follow `getpwuid_r`'s initialization and pointer
+/// lifetime contract for the supplied entry, buffer and result.
+#[cfg(unix)]
+unsafe fn unix_passwd_from(
+    lookup: impl FnOnce(
+        &mut std::mem::MaybeUninit<libc::passwd>,
+        &mut [u8],
+        &mut *mut libc::passwd,
+    ) -> libc::c_int,
+) -> Option<(String, PathBuf)> {
     use std::ffi::CStr;
     let mut pwd = std::mem::MaybeUninit::<libc::passwd>::zeroed();
     let mut buf = vec![0u8; 4096];
-    let mut result: *mut libc::passwd = std::ptr::null_mut();
-    // SAFETY: `pwd`, `buf`, and `result` are valid writable buffers for `getpwuid_r`.
-    // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-    let rc = unsafe {
-        libc::getpwuid_r(
-            uid,
-            pwd.as_mut_ptr(),
-            buf.as_mut_ptr().cast::<libc::c_char>(),
-            buf.len(),
-            &raw mut result,
-        )
-    };
-    // SAFETY: `pwd` was zero-initialized and populated by `getpwuid_r` on success.
+    let mut result = std::ptr::null_mut();
+    let rc = lookup(&mut pwd, &mut buf, &mut result);
+    if rc != 0 || result.is_null() {
+        return None;
+    }
+    // SAFETY: success with a non-null result guarantees an initialized entry.
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
     let entry = unsafe { pwd.assume_init() };
-    if rc != 0 || result.is_null() || entry.pw_name.is_null() || entry.pw_dir.is_null() {
+    if entry.pw_name.is_null() || entry.pw_dir.is_null() {
         return None;
     }
     // SAFETY: `getpwuid_r` succeeded with non-null `pw_name` and `pw_dir` pointing into `buf`.
@@ -213,11 +233,38 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn unix_passwd_lookup_handles_current_and_missing_uid() {
+    fn unix_passwd_lookup_returns_the_current_account() {
         let cur = unix_passwd_for(rustix::process::getuid().as_raw());
         assert!(cur.is_some());
         assert!(os_username().is_some());
-        assert_eq!(unix_passwd_for(u32::MAX - 1), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_passwd_lookup_handles_missing_and_failed_results() {
+        // SAFETY: a null result denotes no match. The other stubs use the
+        // preinitialised entry with either null fields or valid static strings.
+        // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
+        unsafe {
+            assert_eq!(unix_passwd_from(|_, _, _| 0), None);
+            assert_eq!(
+                unix_passwd_from(|pwd, _, result| {
+                    *result = pwd.as_mut_ptr();
+                    0
+                }),
+                None
+            );
+            assert_eq!(
+                unix_passwd_from(|pwd, _, result| {
+                    let entry = pwd.assume_init_mut();
+                    entry.pw_name = c"fixture".as_ptr().cast_mut();
+                    entry.pw_dir = c"/fixture".as_ptr().cast_mut();
+                    *result = pwd.as_mut_ptr();
+                    libc::ERANGE
+                }),
+                None
+            );
+        }
     }
 
     #[cfg(windows)]
