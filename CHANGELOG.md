@@ -5,6 +5,18 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.4.0] - 2026-12-15
+
+### Added
+
+- Native Rust hot-path hook commands (`puritanical-tools hook compress-output` and `puritanical-tools hook run`, including `--antigravity` and wrapped `--` execution) with shared config, symlink-safe and reparse-point-safe I/O and byte-for-byte differential parity against the JavaScript hooks (#96).
+- Cross-platform opt-in native hook wiring in the installer via `PURITANICAL_BIN` (with optional descriptor-bound `PURITANICAL_BIN_SHA256` verification, owner/permission/ACL and reparse-point checks across Linux, macOS and Windows, thin JavaScript fallback without retry and clean uninstall or `--force` rollback) plus porting notes in `PORTING.md` (#97).
+- Fail-closed docs-only workflow gate for `test` and `Rust` CI workflows (#95), and `deps.rs` plus npm badges in `README.md` (#94).
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.4.0; the Wasm core crate is 4.4.0.
+
 ## [4.3.0] - 2026-12-15
 
 ### Added
