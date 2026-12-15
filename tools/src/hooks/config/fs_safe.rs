@@ -174,6 +174,14 @@ pub fn replaceable_file(path: &Path) -> bool {
 pub fn secure_directory(dir: &Path, root: Option<&Path>) -> bool {
     let dir_abs = absolute_clean(dir);
     let root_abs = root.map_or_else(|| dir_abs.clone(), absolute_clean);
+    if !dir_abs.starts_with(&root_abs) {
+        return false;
+    }
+    #[cfg(unix)]
+    if !dir_abs.is_dir() {
+        return open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some();
+    }
+    #[cfg(not(unix))]
     if create_dir_private(&dir_abs).is_err() {
         return false;
     }
@@ -352,18 +360,24 @@ pub fn safe_atomic_write(path: &Path, content: &str, root: Option<&Path>) -> boo
 
 #[cfg(unix)]
 fn open_secure_dir_fd(dir: &Path, root: Option<&Path>) -> Option<rustix::fd::OwnedFd> {
-    use rustix::fs::{CWD, Mode, OFlags, openat};
+    use rustix::fs::{CWD, Mode, OFlags, mkdirat, openat};
     let dir_abs = absolute_clean(dir);
     let root_abs = root.map_or_else(|| dir_abs.clone(), absolute_clean);
-    create_dir_private(&dir_abs).ok()?;
-    let root_real = fs::canonicalize(&root_abs).ok()?;
-    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    let mut fd = openat(CWD, &root_real, flags, Mode::empty()).ok()?;
     let rel = dir_abs.strip_prefix(&root_abs).ok()?;
-    for comp in rel.components() {
-        if let std::path::Component::Normal(seg) = comp {
-            fd = openat(&fd, seg, flags | OFlags::NOFOLLOW, Mode::empty()).ok()?;
+    create_dir_private(&root_abs).ok()?;
+    let root_real = fs::canonicalize(&root_abs).ok()?;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+    let mut fd = openat(CWD, &root_real, flags, Mode::empty()).ok()?;
+    for seg in rel {
+        fd = match openat(&fd, seg, flags, Mode::empty()) {
+            Err(rustix::io::Errno::NOENT) => {
+                // A concurrent creator is harmless; accept only an opened directory.
+                let _ = mkdirat(&fd, seg, Mode::RWXU);
+                openat(&fd, seg, flags, Mode::empty())
+            }
+            result => result,
         }
+        .ok()?;
     }
     Some(fd)
 }
@@ -485,6 +499,35 @@ mod tests {
         assert!(write_private_in_dir(&dir_fd, "tmp.file", "dest.link", b"hi").is_err());
         assert!(!dir.path().join("tmp.file").exists());
         assert!(!safe_atomic_write(Path::new("/"), "x", Some(dir.path())));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rooted_writes_create_nested_directories_without_traversing_links() {
+        use std::os::unix::fs::symlink;
+
+        let root = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let link = root.path().join("linked");
+        symlink(other.path(), &link).unwrap();
+
+        assert!(!safe_atomic_write(
+            &link.join("child/data"),
+            "x",
+            Some(root.path())
+        ));
+        assert!(!secure_directory(&link.join("child"), Some(root.path())));
+        assert!(!secure_directory(
+            &other.path().join("outside"),
+            Some(root.path())
+        ));
+        assert!(fs::read_dir(other.path()).unwrap().next().is_none());
+
+        let root_link = other.path().join("root-link");
+        symlink(root.path(), &root_link).unwrap();
+        let allowed = root_link.join("nested/child/data");
+        assert!(safe_atomic_write(&allowed, "x", Some(&root_link)));
+        assert_eq!(fs::read_to_string(allowed).unwrap(), "x");
     }
 
     #[cfg(windows)]

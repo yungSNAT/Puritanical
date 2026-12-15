@@ -387,6 +387,31 @@ fn fs_safe_unix_symlinks_and_uid_checks() {
     let _ = flag_write_directory(&root_link.join("f"), dir.path(), true);
 }
 
+#[cfg(unix)]
+#[test]
+fn safe_write_flag_leaves_a_searchable_but_unreadable_directory_alone() {
+    use puritanical_tools::hooks::config::flag_write_directory;
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("flags");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o300)).unwrap();
+    let flag = dir.join("active");
+
+    let secure = secure_directory(&dir, Some(root.path()));
+    let validated = flag_write_directory(&flag, root.path(), false);
+    safe_write_flag(&flag, "on", root.path(), false);
+
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(secure);
+    assert_eq!(validated.as_deref(), Some(dir.as_path()));
+    assert!(fs::read_dir(&dir).unwrap().next().is_none());
+}
+
 #[test]
 fn win_launch_quoting_and_path_lookup() {
     assert_eq!(quote_win("plain"), "plain");

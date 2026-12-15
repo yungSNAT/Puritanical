@@ -81,6 +81,28 @@ mod unix_signals {
             }
         }
     }
+
+    #[test]
+    fn forwards_to_the_active_child_and_ignores_unregistered_signals() {
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::{Command, Stdio};
+
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        CHILD_PID.store(i32::try_from(child.id()).unwrap(), Ordering::SeqCst);
+        forward(libc::SIGTERM);
+        drop(child.stdin.take());
+
+        // Failed registrations have no previous handler to restore.
+        drop(Guard {
+            prev: SIGNALS.map(|sig| (sig, libc::SIG_ERR)),
+        });
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+        forward(libc::SIGTERM);
+    }
 }
 
 #[cfg(windows)]

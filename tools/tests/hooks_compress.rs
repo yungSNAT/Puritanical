@@ -151,6 +151,41 @@ fn dedup_single_session_and_legacy_formats() {
     assert_eq!(check(&big, Some("s1"), None, &env), None);
 }
 
+#[cfg(unix)]
+#[test]
+fn dedup_keeps_the_previous_record_if_the_update_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let text = "x".repeat(3000);
+    let env = Env::new();
+    let check = || {
+        dedup_check(
+            "Bash",
+            &text,
+            Some("session"),
+            None,
+            dir.path(),
+            false,
+            &env,
+        )
+    };
+    assert_eq!(check(), None);
+    let record = dir.path().join(".puritanical-compress-last.json");
+    let before = fs::read(&record).unwrap();
+
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
+    let result = check();
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(result, None);
+    assert_eq!(fs::read(&record).unwrap(), before);
+    assert!(check().is_some());
+}
+
 #[test]
 fn dedup_per_session_pruning_and_unsafe_paths() {
     let dir = tempfile::tempdir().unwrap();
