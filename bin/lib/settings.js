@@ -195,6 +195,14 @@ function hasHook(settings, event, marker) {
 function addCommandHook(settings, event, opts) {
   if (!settings.hooks) settings.hooks = {};
   if (!Array.isArray(eventHooks(settings, event))) Object.assign(settings.hooks, { [event]: [] });
+  if (opts.replaceCommand) {
+    for (const entry of eventHooks(settings, event)) {
+      if (!Array.isArray(entry?.hooks)) continue;
+      for (const hook of entry.hooks) {
+        if (hook?.type === 'command' && opts.replaceCommand(hook.command)) hook.command = opts.command;
+      }
+    }
+  }
   const marker = opts.marker || opts.command;
   if (hasHook(settings, event, marker)) return false;
   const hook = { type: 'command', command: opts.command };
