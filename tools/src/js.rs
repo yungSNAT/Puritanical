@@ -111,6 +111,22 @@ fn lone(c: char) -> Option<u32> {
     u32::from(c).checked_sub(LONE).map(|k| 0xD800 + k)
 }
 
+/// Decodes UTF-16 code units, preserving unpaired surrogates via [`LONE`] stand-ins.
+#[must_use]
+pub(crate) fn from_utf16_keep_lone(u: &[u16]) -> String {
+    decode_utf16_keep_lone(u.iter().copied())
+}
+
+fn decode_utf16_keep_lone(iter: impl Iterator<Item = u16>) -> String {
+    char::decode_utf16(iter)
+        .map(|r| {
+            r.unwrap_or_else(|e| {
+                char::from_u32(LONE + u32::from(e.unpaired_surrogate()) - 0xD800).expect("plane 16")
+            })
+        })
+        .collect()
+}
+
 /// `s.slice(0, n)` by UTF-16 code units. A cut through a surrogate pair
 /// leaves a lone surrogate, which a Rust string cannot hold, so a stand-in
 /// keeps it: `stringify` writes it as `\udXXX`, as `JSON.stringify` does,
@@ -120,13 +136,7 @@ fn lone(c: char) -> Option<u32> {
 /// Never: every surrogate's stand-in is a valid code point.
 #[must_use]
 pub fn slice(s: &str, n: usize) -> String {
-    char::decode_utf16(units(s).take(n))
-        .map(|r| {
-            r.unwrap_or_else(|e| {
-                char::from_u32(LONE + u32::from(e.unpaired_surrogate()) - 0xD800).expect("plane 16")
-            })
-        })
-        .collect()
+    decode_utf16_keep_lone(units(s).take(n))
 }
 
 /// A [`slice`] as Node prints it: a lone surrogate becomes U+FFFD.
@@ -370,6 +380,13 @@ pub fn read_json(p: &Path) -> Option<Value> {
     };
     let text = keep_lone(&text).unwrap_or_else(|| panic!("{}: {RESERVED}", p.display()));
     serde_json::from_str(&text).ok()
+}
+
+/// Parses JSON, preserving escaped lone surrogates (`\ud800`) via [`LONE`] stand-ins.
+#[must_use]
+pub(crate) fn parse_json_keep_lone(raw: &str) -> Option<Value> {
+    let prepared = keep_lone(raw)?;
+    serde_json::from_str(&prepared).ok()
 }
 
 /// JSON text with each escaped lone surrogate (`"\ud800"`, which `JSON.parse`
