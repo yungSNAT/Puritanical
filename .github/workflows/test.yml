@@ -49,11 +49,13 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         node: [18, 20, 22]
     steps:
       - name: Fail if change classifier did not succeed
         if: needs.changes.result != 'success'
+        shell: bash
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
         run: |
@@ -140,6 +142,7 @@ jobs:
     steps:
       - name: Fail if change classifier did not succeed
         if: needs.changes.result != 'success'
+        shell: bash
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
         run: |

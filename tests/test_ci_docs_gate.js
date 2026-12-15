@@ -174,17 +174,42 @@ test('docs-only pull_request changes outside README Proof return docs_only=true'
   assert.equal(output, 'docs_only=true');
 });
 
-test('README Proof section edits fail closed to docs_only=false', { skip: !BASH }, (t) => {
+test('README Proof section edits including trailing blank lines and embedded NULs fail closed', { skip: !BASH }, (t) => {
   const { dir, base } = initRepo(t);
   writeRel(dir, 'README.md', SAMPLE_README.replace('codecov.yml', 'missing-file.yml'));
   git(dir, ['add', 'README.md']);
   git(dir, ['commit', '-m', 'corrupt proof section']);
   const head = git(dir, ['rev-parse', 'HEAD']);
-
   assert.equal(
     runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: base, HEAD_SHA: head }).output,
     'docs_only=false',
   );
+
+  // Trailing blank line change at EOF inside Proof section (no following ## heading).
+  const { dir: eofDir, base: eofBase } = initRepo(t);
+  const eofReadme = '# Puritanical\n\n## Proof\n\n- `npm test`\n';
+  writeRel(eofDir, 'README.md', eofReadme);
+  git(eofDir, ['add', 'README.md']);
+  git(eofDir, ['commit', '-m', 'proof at eof']);
+  const proofBase = git(eofDir, ['rev-parse', 'HEAD']);
+  writeRel(eofDir, 'README.md', `${eofReadme}\n`);
+  git(eofDir, ['add', 'README.md']);
+  git(eofDir, ['commit', '-m', 'trailing blank line in proof']);
+  const proofTrail = git(eofDir, ['rev-parse', 'HEAD']);
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: proofTrail }).output,
+    'docs_only=false',
+    'trailing blank line change inside Proof must fail closed',
+  );
+
+  // Embedded NUL byte inside Proof section.
+  const nulHead = plumbingCommit(eofDir, proofBase, '100644', 'README.md', '# Puritanical\n\n## Proof\n\n- `npm test`\0extra\n');
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: nulHead }).output,
+    'docs_only=false',
+    'embedded NUL byte in README.md must fail closed',
+  );
+  assert.ok(eofBase.length === 40);
 });
 
 test('shipped rules, generated readme art, code and workflows return docs_only=false', { skip: !BASH }, (t) => {
@@ -268,13 +293,14 @@ test('symlinks, executable modes, gitlinks, deletions and renames fail closed to
   );
 });
 
-test('criss-cross merge bases, unrelated histories and newline filenames fail closed without command injection', { skip: !BASH }, (t) => {
-  // Criss-cross merge with two merge bases:
-  // A -> B1, A -> B2, C1 = merge(B1, B2), C2 = merge(B2, B1), then docs edit on C2.
+test('criss-cross merge bases, diverged merge mode change, unrelated histories and newline filenames fail closed', { skip: !BASH }, (t) => {
+  // Criss-cross merge with two merge bases (I3: treeBoth holds BOTH b1 and b2 so
+  // neither merge base triggers a deletion, exercising multiple-base rejection directly).
   const { dir, base: a } = initRepo(t);
   const b1 = plumbingCommit(dir, a, '100644', 'docs/b1.md', 'b1\n');
   const b2 = plumbingCommit(dir, a, '100644', 'docs/b2.md', 'b2\n');
-  const treeBoth = git(dir, ['rev-parse', `${b1}^{tree}`]);
+  const bothTmp = plumbingCommit(dir, b1, '100644', 'docs/b2.md', 'b2\n');
+  const treeBoth = git(dir, ['rev-parse', `${bothTmp}^{tree}`]);
   const c1 = git(dir, ['commit-tree', treeBoth, '-p', b1, '-p', b2, '-m', 'c1']);
   const c2 = git(dir, ['commit-tree', treeBoth, '-p', b2, '-p', b1, '-m', 'c2']);
   const c2Doc = plumbingCommit(dir, c2, '100644', 'docs/only.md', 'doc\n');
@@ -283,6 +309,21 @@ test('criss-cross merge bases, unrelated histories and newline filenames fail cl
     'docs_only=false',
     'multiple merge bases must run full CI',
   );
+
+  // S8: main makes docs/usage.md executable (100755) while a diverged PR edits its content
+  // as 100644; checked-out merge commit HEAD has 100755 and must fail closed.
+  const mainExec = plumbingCommit(dir, a, '100755', 'docs/usage.md', 'usage\n');
+  const prEdit = plumbingCommit(dir, a, '100644', 'docs/usage.md', 'usage updated\n');
+  const mergedExec = plumbingCommit(dir, mainExec, '100755', 'docs/usage.md', 'usage updated\n');
+  const mergedTree = git(dir, ['rev-parse', `${mergedExec}^{tree}`]);
+  const prMergeCommit = git(dir, ['commit-tree', mergedTree, '-p', mainExec, '-p', prEdit, '-m', 'pr merge']);
+  git(dir, ['checkout', '--detach', prMergeCommit]);
+  assert.equal(
+    runGate(dir, { EVENT_NAME: 'pull_request', BASE_SHA: mainExec, HEAD_SHA: prEdit }).output,
+    'docs_only=false',
+    'concurrent mode change on base branch in PR merge commit must fail closed',
+  );
+  git(dir, ['checkout', 'main']);
 
   // Unrelated orphan history with valid SHAs (I1).
   const orphanTree = git(dir, ['rev-parse', `${a}^{tree}`]);

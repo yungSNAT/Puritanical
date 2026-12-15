@@ -45,19 +45,107 @@ is_doc_path() {
   return 1
 }
 
-# Extract the "## Proof" section matching tools/src/readme_art/proof.rs:
-# from the "## Proof" heading through the line before the next "## " heading.
-extract_proof_section() {
+# Extract the "## Proof" section to a file matching tools/src/readme_art/proof.rs:
+# from the exact "## Proof" heading (allowing CRLF) through the line before the
+# next "## " heading, preserving raw bytes and trailing newlines. Rejects NUL bytes.
+extract_proof_to_file() {
   local rev=$1
-  local raw
-  if ! raw=$(git show "${rev}:README.md" 2>/dev/null); then
+  local raw_file=$2
+  local out_file=$3
+  if ! git show "${rev}:README.md" > "$raw_file" 2>/dev/null; then
     return 1
   fi
-  printf '%s\n' "$raw" | awk '
-    $0 == "## Proof" { in_proof = 1; print; next }
-    in_proof && /^## / { exit }
-    in_proof { print }
-  '
+  local raw_bytes clean_bytes
+  raw_bytes=$(wc -c < "$raw_file")
+  clean_bytes=$(tr -d '\0' < "$raw_file" | wc -c)
+  if [[ "$raw_bytes" -ne "$clean_bytes" ]]; then
+    return 1
+  fi
+  awk '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (!in_proof) {
+        if (line == "## Proof") {
+          in_proof = 1
+          print $0
+        }
+        next
+      }
+      if (line ~ /^## /) {
+        exit
+      }
+      print $0
+    }
+  ' "$raw_file" > "$out_file"
+}
+
+check_diff_range() {
+  local from_rev=$1
+  local to_rev=$2
+  local tmp_list="$tmp_dir/diff.raw"
+  if ! git diff -z --no-renames --raw "$from_rev" "$to_rev" > "$tmp_list"; then
+    emit false "git diff failed"
+  fi
+
+  local range_count=0
+  local readme_changed=0
+  while IFS= read -r -d '' meta; do
+    if ! IFS= read -r -d '' changed_path; then
+      emit false "malformed git diff output"
+    fi
+    range_count=$((range_count + 1))
+
+    if [[ ! "$meta" =~ ^:([0-7]{6})\ ([0-7]{6})\ [0-9a-fA-F]+\ [0-9a-fA-F]+\ ([A-Z])$ ]]; then
+      emit false "unexpected raw diff metadata"
+    fi
+    local old_mode="${BASH_REMATCH[1]}"
+    local new_mode="${BASH_REMATCH[2]}"
+    local status="${BASH_REMATCH[3]}"
+
+    case "$status" in
+      A)
+        if [[ "$old_mode" != "000000" || "$new_mode" != "100644" ]]; then
+          emit false "added entry is not a regular non-executable file"
+        fi
+        ;;
+      M)
+        if [[ "$old_mode" != "100644" || "$new_mode" != "100644" ]]; then
+          emit false "modified entry changed mode or is not a regular non-executable file"
+        fi
+        ;;
+      *)
+        emit false "diff status $status runs full CI"
+        ;;
+    esac
+
+    if ! is_doc_path "$changed_path"; then
+      emit false "non-doc path changed"
+    fi
+
+    if [[ "$changed_path" == "README.md" ]]; then
+      if [[ "$status" != "M" ]]; then
+        emit false "README.md added or replaced; running full CI"
+      fi
+      readme_changed=1
+    fi
+  done < "$tmp_list"
+
+  if [[ "$range_count" -eq 0 ]]; then
+    emit false "empty diff"
+  fi
+
+  if [[ "$readme_changed" -eq 1 ]]; then
+    if ! extract_proof_to_file "$from_rev" "$tmp_dir/base.readme" "$tmp_dir/base.proof" || \
+       ! extract_proof_to_file "$to_rev" "$tmp_dir/head.readme" "$tmp_dir/head.proof"; then
+      emit false "could not read or verify README.md Proof section"
+    fi
+    if ! cmp -s "$tmp_dir/base.proof" "$tmp_dir/head.proof"; then
+      emit false "README.md Proof section changed; running full CI"
+    fi
+  fi
+
+  last_count="$range_count"
 }
 
 event_name="${EVENT_NAME:-}"
@@ -75,77 +163,26 @@ if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null || ! git cat-file -e "${
   emit false "base or head commit missing from checkout"
 fi
 
-merge_bases=()
-while IFS= read -r mb; do
-  [[ -n "$mb" ]] && merge_bases+=("$mb")
-done < <(git merge-base --all "$base_sha" "$head_sha" 2>/dev/null || true)
-
-if [[ "${#merge_bases[@]}" -ne 1 ]] || ! is_hex_sha "${merge_bases[0]}"; then
-  emit false "expected one merge base (found ${#merge_bases[@]})"
-fi
-merge_base="${merge_bases[0]}"
-
-tmp_list=$(mktemp)
-trap 'rm -f "$tmp_list"' EXIT
-
-if ! git diff -z --no-renames --raw "$merge_base" "$head_sha" > "$tmp_list"; then
-  emit false "git diff failed"
+if ! merge_base=$(git merge-base --all "$base_sha" "$head_sha" 2>/dev/null) || ! is_hex_sha "$merge_base"; then
+  emit false "expected exactly one merge base"
 fi
 
-count=0
-readme_changed=0
-while IFS= read -r -d '' meta; do
-  if ! IFS= read -r -d '' changed_path; then
-    emit false "malformed git diff output"
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+last_count=0
+check_diff_range "$merge_base" "$head_sha"
+
+# When checked out on a PR merge commit (refs/pull/<n>/merge), also validate
+# HEAD^1..HEAD so concurrent mode/type changes on the base branch fail closed.
+if head_p2=$(git rev-parse --verify -q "HEAD^2" 2>/dev/null); then
+  if [[ "$head_p2" != "$head_sha" ]]; then
+    emit false "checked-out merge commit does not match PR head"
   fi
-  count=$((count + 1))
-
-  if [[ ! "$meta" =~ ^:([0-7]{6})\ ([0-7]{6})\ [0-9a-fA-F]+\ [0-9a-fA-F]+\ ([A-Z])$ ]]; then
-    emit false "unexpected raw diff metadata"
+  if ! head_p1=$(git rev-parse --verify -q "HEAD^1" 2>/dev/null) || ! is_hex_sha "$head_p1"; then
+    emit false "checked-out merge commit missing first parent"
   fi
-  old_mode="${BASH_REMATCH[1]}"
-  new_mode="${BASH_REMATCH[2]}"
-  status="${BASH_REMATCH[3]}"
-
-  case "$status" in
-    A)
-      if [[ "$old_mode" != "000000" || "$new_mode" != "100644" ]]; then
-        emit false "added entry is not a regular non-executable file"
-      fi
-      ;;
-    M)
-      if [[ "$old_mode" != "100644" || "$new_mode" != "100644" ]]; then
-        emit false "modified entry changed mode or is not a regular non-executable file"
-      fi
-      ;;
-    *)
-      emit false "diff status $status runs full CI"
-      ;;
-  esac
-
-  if ! is_doc_path "$changed_path"; then
-    emit false "non-doc path changed"
-  fi
-
-  if [[ "$changed_path" == "README.md" ]]; then
-    if [[ "$status" != "M" ]]; then
-      emit false "README.md added or replaced; running full CI"
-    fi
-    readme_changed=1
-  fi
-done < "$tmp_list"
-
-if [[ "$count" -eq 0 ]]; then
-  emit false "empty diff"
+  check_diff_range "$head_p1" "HEAD"
 fi
 
-if [[ "$readme_changed" -eq 1 ]]; then
-  if ! base_proof=$(extract_proof_section "$merge_base") || ! head_proof=$(extract_proof_section "$head_sha"); then
-    emit false "could not read README.md Proof section"
-  fi
-  if [[ "$base_proof" != "$head_proof" ]]; then
-    emit false "README.md Proof section changed; running full CI"
-  fi
-fi
-
-emit true "all $count changed file(s) are docs-only"
+emit true "all $last_count changed file(s) are docs-only"
