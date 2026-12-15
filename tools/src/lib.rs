@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0 AND MIT
 
-//! Maintainer tooling for Puritanical: the generated files CI checks and the
-//! benchmark runners and analysis. Hooks and host plugins stay in their
-//! hosts' languages.
+//! Tooling and native hook runtime for Puritanical: hot-path hooks,
+//! generated files CI checks, and benchmark runners and analysis.
 
 pub mod ablation;
 pub mod agentic;
@@ -10,6 +9,7 @@ pub mod aggregate;
 pub mod answers;
 pub mod bench;
 pub mod grade;
+pub mod hooks;
 pub mod js;
 pub mod live;
 pub mod mcp;
@@ -44,6 +44,7 @@ pub const USAGE: &str = "usage: puritanical-tools <command>
   replay [claude|pi] [dir]    savings from replaying your own session transcripts through the compressor
   report [options] [file...]  measured before-and-after report (Markdown; --svg card)
   mcp                      stdio MCP server with read-only tools, rooted at the current directory
+  hook <compress-output|run> [args...]  native hot-path hook runtime
   prune [--apply -- <check>]  cut the dead Rust code the compiler finds, keeping each cut only if <check> passes
   prune undo | prune keep  restore the last run's files, or accept its cuts";
 

@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: Apache-2.0 AND MIT
+
+//! Tests for `puritanical_tools::hooks::run`, `hooks::dispatch`, and `puritanical-tools hook run`.
+
+use puritanical_tools::hooks::config::Env;
+use puritanical_tools::hooks::dispatch;
+use puritanical_tools::hooks::run::{
+    added_packages, antigravity_answer, antigravity_guarded, claude_hook, guard_denial,
+    guard_words, guarded_programs, quote_posix, rewrite_command, run_wrapped, segments,
+};
+use serde_json::json;
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::Cursor;
+use std::path::Path;
+use std::process::Command;
+
+fn make_env(pairs: &[(&str, &str)]) -> Env {
+    pairs
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect()
+}
+
+#[test]
+fn quoting_and_segments() {
+    assert_eq!(quote_posix("a/b-c_1.txt"), "a/b-c_1.txt");
+    assert_eq!(quote_posix("a 'b'"), "'a '\\''b'\\'''");
+
+    assert_eq!(
+        segments("echo 'a && b' && npm test"),
+        Some(vec![(0, 14), (16, 25)])
+    );
+    assert_eq!(
+        segments("echo \"a;b\" || echo \\; && echo ${X}"),
+        Some(vec![(0, 11), (13, 22), (24, 34)])
+    );
+    assert_eq!(
+        segments("cmd 2>&1; cmd2\ncmd3"),
+        Some(vec![(0, 8), (9, 14), (15, 19)])
+    );
+    for bad in [
+        "echo ${UNCLOSED",
+        "echo `id`",
+        "echo $(id)",
+        "(npm test)",
+        "cat <<EOF",
+        "npm test # c",
+        "npm test &",
+        "npm test |& cat",
+        "echo 'unclosed",
+    ] {
+        assert_eq!(segments(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn rewrite_command_cases() {
+    assert_eq!(
+        guard_words("FOO=1 \"npm\" | tee"),
+        vec!["FOO=1", "npm", "tee"]
+    );
+    let empty = BTreeSet::new();
+    let pfx = "/bin/pt hook run -- ";
+    let rw = |c: &str, g: &BTreeSet<String>| rewrite_command(c, pfx, g);
+    assert_eq!(
+        rw("cd app && npm test", &empty).as_deref(),
+        Some("cd app && /bin/pt hook run -- npm test")
+    );
+    assert_eq!(rw("FOO=1", &empty), None);
+    assert_eq!(
+        rw("FOO=1 npm test", &empty).as_deref(),
+        Some("FOO=1 /bin/pt hook run -- npm test")
+    );
+    for skip in [
+        "   ",
+        "/bin/pt hook run -- npm test",
+        "echo $'hi' && npm test",
+        "sudo npm test",
+    ] {
+        assert_eq!(rw(skip, &empty), None, "{skip}");
+    }
+    assert_eq!(rw("npm test", &BTreeSet::from(["*".into()])), None);
+    assert_eq!(rw("npm test", &BTreeSet::from(["npm".into()])), None);
+    assert_eq!(rw("\"npm\" test", &BTreeSet::from(["git".into()])), None);
+}
+
+#[test]
+fn guarded_programs_and_antigravity_rules() {
+    let dir = tempfile::tempdir().unwrap();
+    let (claude, proj) = (dir.path().join("claude"), dir.path().join("proj"));
+    fs::create_dir_all(&claude).unwrap();
+    fs::create_dir_all(proj.join(".claude")).unwrap();
+    let rules = r#"{"permissions":{"deny":["Bash(rm:*)","Read(*)"],"ask":["Bash(git push)"]}}"#;
+    fs::write(claude.join("settings.json"), rules).unwrap();
+    fs::write(proj.join(".claude").join("settings.json"), "{bad").unwrap();
+    fs::write(
+        proj.join(".claude").join("settings.local.json"),
+        r#"{"other":1}"#,
+    )
+    .unwrap();
+    let _ = guarded_programs(Some(&proj), &claude);
+    assert!(guarded_programs(None, &claude).contains("rm"));
+    fs::write(
+        proj.join(".claude").join("settings.local.json"),
+        r#"{"permissions":{"deny":["Bash"]}}"#,
+    )
+    .unwrap();
+    let g = guarded_programs(Some(&proj), &claude);
+    assert!(g.contains("rm") && g.contains("git") && g.contains("*"));
+
+    assert!(antigravity_guarded(None).is_empty());
+    for v in [
+        json!(null),
+        json!({"deny": "bad"}),
+        json!({"deny": [123]}),
+        json!({"deny": ["Unknown(x)"]}),
+        json!({"deny": ["command(regex:^npm)"]}),
+    ] {
+        assert!(antigravity_guarded(Some(&v)).contains("*"));
+    }
+    assert!(antigravity_guarded(Some(&json!({"deny": ["read_file(/etc)"]}))).is_empty());
+    let ag = antigravity_guarded(Some(&json!({"ask": ["unsandboxed(cargo test)"]})));
+    assert!(ag.contains("cargo") && ag.contains("test"));
+}
+
+#[test]
+fn dep_guard_detection_and_denial() {
+    assert_eq!(
+        added_packages("FOO=1 npm install lod\\ash@^4.0 --prefix dir &>err.log /abs/path"),
+        vec!["lodash"]
+    );
+    assert_eq!(
+        added_packages("npm install -g typescript"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        added_packages(
+            "yarn add -C pkg-y && pnpm add -w pkg-a && cargo add serde --features derive"
+        ),
+        vec!["pkg-y", "pkg-a", "serde"]
+    );
+    assert_eq!(
+        added_packages("uv add --editable ./local && go get -t example.com/a"),
+        vec!["example.com/a"]
+    );
+    assert_eq!(
+        added_packages("pip3 install 'requests>=2' \\\n flask"),
+        vec!["requests", "flask"]
+    );
+    assert_eq!(added_packages("echo 'unclosed"), Vec::<String>::new());
+
+    let allow = make_env(&[("PURITANICAL_GUARD_DEPS_ALLOW", "lodash")]);
+    assert_eq!(guard_denial("npm install lodash", &allow), None);
+    let denied = guard_denial("npm install lodash axios", &allow).unwrap();
+    assert!(denied.contains("axios") && !denied.contains("lodash"));
+}
+
+#[test]
+fn claude_hook_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let claude = dir.path().join("claude");
+    fs::create_dir_all(&claude).unwrap();
+    fs::write(claude.join(".puritanical-active"), "on").unwrap();
+    let env = make_env(&[
+        ("CLAUDE_CONFIG_DIR", claude.to_str().unwrap()),
+        ("PURITANICAL_GUARD_DEPS", "1"),
+    ]);
+    let exe = Path::new("/usr/local/bin/puritanical-tools");
+
+    let deny_in =
+        json!({"tool_name": "Bash", "tool_input": {"command": "npm install left-pad"}}).to_string();
+    assert!(
+        claude_hook(&deny_in, exe, &env, false)
+            .unwrap()
+            .contains("deny")
+    );
+    let wrap_in = json!({"tool_name": "Bash", "permission_mode": "bypassPermissions", "cwd": dir.path(), "tool_input": {"command": "npm test"}}).to_string();
+    assert!(
+        claude_hook(&wrap_in, exe, &env, false)
+            .unwrap()
+            .contains("hook run -- npm test")
+    );
+    assert_eq!(claude_hook(&wrap_in, exe, &env, true), None);
+    let plain = json!({"tool_name": "Bash", "tool_input": {"command": "npm test"}}).to_string();
+    assert_eq!(claude_hook(&plain, exe, &env, false), None);
+    fs::write(claude.join(".puritanical-active"), "off").unwrap();
+    assert_eq!(claude_hook(&wrap_in, exe, &env, false), None);
+}
+
+#[test]
+fn hook_dispatch_exit_codes() {
+    let env = make_env(&[("PURITANICAL_GUARD_DEPS", "1")]);
+    let exe = Path::new("/usr/local/bin/puritanical-tools");
+    let deny_in =
+        json!({"tool_name": "Bash", "tool_input": {"command": "npm install left-pad"}}).to_string();
+    let run_d = |args: &[&str], input: &[u8]| {
+        let a: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        dispatch(&a, exe, &env, Cursor::new(input), &mut out, &mut err)
+    };
+    assert_eq!(run_d(&[], b""), 2);
+    assert_eq!(run_d(&["bogus"], b""), 2);
+    assert_eq!(run_d(&["compress-output"], b"{}"), 0);
+    assert_eq!(run_d(&["run", "--antigravity"], b"{}"), 0);
+    assert_eq!(run_d(&["run"], b"{}"), 0);
+    assert_eq!(run_d(&["run"], deny_in.as_bytes()), 0);
+}
+
+#[test]
+fn antigravity_hook_opt_in_and_settings_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    fs::create_dir_all(home.join(".gemini").join("antigravity-cli")).unwrap();
+    let exe = Path::new("/usr/local/bin/puritanical-tools");
+    let allow = r#"{"decision":"allow"}"#;
+    let t_rel = "~/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl";
+    let ag_in = json!({"conversationId": "conv-1", "transcriptPath": t_rel, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test", "IsDaemon": false}}}).to_string();
+    let chisle = make_env(&[("CHISLE_ANTIGRAVITY_WRAP", "1")]);
+    assert_eq!(antigravity_answer(&ag_in, exe, &chisle, false), allow);
+
+    let ag_env = make_env(&[
+        ("HOME", home.to_str().unwrap()),
+        ("USERPROFILE", home.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", dir.path().join("xdg").to_str().unwrap()),
+        ("PURITANICAL_ANTIGRAVITY_WRAP", "1"),
+    ]);
+    assert!(antigravity_answer(&ag_in, exe, &ag_env, false).contains("--state-dir"));
+    let t_abs = format!(
+        "{}/.gemini/antigravity-cli/brain/conv-2/.system_generated/logs/transcript.jsonl",
+        home.to_string_lossy()
+    );
+    let abs_ag = json!({"conversationId": "conv-2", "transcriptPath": t_abs, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test"}}}).to_string();
+    assert!(antigravity_answer(&abs_ag, exe, &ag_env, false).contains("overwrite"));
+
+    for raw in [
+        json!({"conversationId": "other", "transcriptPath": t_rel, "toolCall": {"name": "run_command", "args": {"CommandLine": "npm test"}}}).to_string(),
+        json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "npm test", "IsDaemon": true}}}).to_string(),
+        json!({"toolCall": {"name": "read_file", "args": {}}}).to_string(),
+    ] {
+        assert_eq!(antigravity_answer(&raw, exe, &ag_env, false), allow);
+    }
+    let settings = home
+        .join(".gemini")
+        .join("antigravity-cli")
+        .join("settings.json");
+    fs::write(&settings, "{bad").unwrap();
+    assert_eq!(antigravity_answer(&ag_in, exe, &ag_env, false), allow);
+    fs::write(&settings, r#"{"permissions":{"deny":["command(npm)"]}}"#).unwrap();
+    assert_eq!(antigravity_answer(&ag_in, exe, &ag_env, false), allow);
+    fs::remove_file(&settings).unwrap();
+    fs::create_dir(&settings).unwrap();
+    assert_eq!(antigravity_answer(&ag_in, exe, &ag_env, false), allow);
+}
+
+#[test]
+fn run_wrapped_executes_filters_and_reports_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let dstr = dir.path().to_str().unwrap();
+    let env = make_env(&[("CLAUDE_CONFIG_DIR", dstr)]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(
+        run_wrapped(&[], Some(dir.path()), &env, &mut out, &mut err),
+        2
+    );
+    let missing = ["definitely-not-a-real-binary-xyz".to_string()];
+    assert_eq!(
+        run_wrapped(&missing, Some(dir.path()), &env, &mut out, &mut err),
+        127
+    );
+    assert!(String::from_utf8_lossy(&err).contains("command not found"));
+
+    let bin = env!("CARGO_BIN_EXE_puritanical-tools");
+    let res = Command::new(bin)
+        .args(["hook", "run", "--state-dir", dstr, "--", bin, "--version"])
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&res.stdout).starts_with("puritanical-tools "));
+
+    let res = Command::new(bin)
+        .args(["hook", "run", "--state-dir", dstr, "--", bin, "--help"])
+        .env("PURITANICAL_COMPRESS_MAX_CHARS", "200")
+        .env("PURITANICAL_COMPRESS_HEAD_LINES", "2")
+        .env("PURITANICAL_COMPRESS_TAIL_LINES", "2")
+        .output()
+        .unwrap();
+    assert_eq!(res.status.code(), Some(0));
+    assert!(res.stdout.len() < 1200 && res.stdout.ends_with(b"\n"));
+    assert!(
+        dir.path()
+            .join(".puritanical-compress-stats.json")
+            .is_file()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = env!("CARGO_BIN_EXE_puritanical-tools");
+    let nonexec = dir.path().join("noexec.sh");
+    fs::write(&nonexec, "#!/bin/sh\necho hi\n").unwrap();
+    let r1 = Command::new(bin)
+        .args(["hook", "run", "--", nonexec.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(r1.status.code(), Some(126));
+
+    let cmd = format!(
+        "{} hook run -- sh -c 'printf out; printf err >&2' 2>&1",
+        quote_posix(bin)
+    );
+    let r2 = Command::new("sh").args(["-c", &cmd]).output().unwrap();
+    assert_eq!(r2.status.code(), Some(0));
+    let s = String::from_utf8_lossy(&r2.stdout);
+    assert!(s.contains("out") && s.contains("err"));
+
+    let r3 = Command::new(bin)
+        .args(["hook", "run", "--", "sh", "-c", "kill -TERM $$"])
+        .output()
+        .unwrap();
+    assert_eq!(r3.status.code(), Some(128 + 15));
+
+    let mut child = Command::new(bin)
+        .args(["hook", "run", "--", "sleep", "30"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let _ = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status();
+    assert_eq!(child.wait().unwrap().code(), Some(128 + 15));
+}

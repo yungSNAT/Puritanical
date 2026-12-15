@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use puritanical_tools::{Ctx, js, mcp, run, stream};
+use puritanical_tools::{Ctx, hooks, js, mcp, run, stream};
 use std::io::{ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,6 +19,19 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
+    if args.first().is_some_and(|a| a == "hook") {
+        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("puritanical-tools"));
+        let env = hooks::config::raw_process_env();
+        let (stdin, stdout, stderr) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
+        return ExitCode::from(hooks::dispatch(
+            &args[1..],
+            &exe,
+            &env,
+            stdin.lock(),
+            &mut stdout.lock(),
+            &mut stderr.lock(),
+        ));
+    }
     if args.first().is_some_and(|a| a == "mcp") {
         let (stdin, stdout) = (std::io::stdin(), std::io::stdout());
         return ExitCode::from(mcp::main(

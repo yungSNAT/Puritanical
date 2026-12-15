@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 puritanical-core = { path = "../core" }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+fastrand = "2"
+sha2 = "0.11"
 # prune: a Rust parser for each dead item's full extent, with byte offsets.
 syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "printing", "visit"] }
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["span-locations"] }
@@ -18,8 +20,12 @@ proc-macro2 = { version = "1.0.107", default-features = false, features = ["span
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
-# SIGTERM for a runner's child past its deadline, as Node sends.
-rustix = { version = "1.1.6", features = ["process"] }
+libc = "0.2"
+# SIGTERM for a runner's child past its deadline, and hook stream fstat.
+rustix = { version = "1.1.6", features = ["fs", "process", "stdio"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }
