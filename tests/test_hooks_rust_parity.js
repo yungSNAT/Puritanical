@@ -194,11 +194,13 @@ test('parity: hook run dependency guard, Antigravity no-op and wrapped runner ma
   // Wrapped command runner parity: exit codes, filtered output, ENOENT 127, savings stats.
   const nodeRoot = tempRoot(t, 'pur-par-wrap-node-');
   const rustRoot = tempRoot(t, 'pur-par-wrap-rust-');
-  const script = "for (let i = 0; i < 300; i++) console.log('line ' + i + ' ' + 'x'.repeat(80)); process.exit(3);";
+  // Drain the child's stdout pipe before exiting so both wrappers see all 300 lines.
+  const script = "for (let i = 0; i < 300; i++) console.log('line ' + i + ' ' + 'x'.repeat(80)); process.exitCode = 3;";
   const nr = invoke(process.execPath, [NODE_RUN, '--state-dir', nodeRoot, '--', process.execPath, '-e', script], '', baseEnv(nodeRoot));
   const rr = invoke(RUST_BIN, ['hook', 'run', '--state-dir', rustRoot, '--', process.execPath, '-e', script], '', baseEnv(rustRoot));
   assert.equal(rr.status, 3);
   assert.equal(rr.status, nr.status);
+  assert.match(nr.stdout, /line 299 /);
   assert.equal(normalizeRoot(rr.stdout, rustRoot), normalizeRoot(nr.stdout, nodeRoot));
   assert.equal(rr.stderr, nr.stderr);
   assert.deepEqual(
