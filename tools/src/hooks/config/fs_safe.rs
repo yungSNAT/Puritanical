@@ -174,27 +174,44 @@ pub fn replaceable_file(path: &Path) -> bool {
 pub fn secure_directory(dir: &Path, root: Option<&Path>) -> bool {
     let dir_abs = absolute_clean(dir);
     let root_abs = root.map_or_else(|| dir_abs.clone(), absolute_clean);
-    if !dir_abs.starts_with(&root_abs) {
-        return false;
-    }
     #[cfg(unix)]
-    if !dir_abs.is_dir() {
-        return open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some();
+    {
+        let Ok(rel) = dir_abs.strip_prefix(&root_abs) else {
+            return false;
+        };
+        let mut current = root_abs.clone();
+        for seg in rel {
+            current.push(seg);
+            match fs::symlink_metadata(&current) {
+                Ok(st) if st.is_dir() => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    return open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some();
+                }
+                _ => return false,
+            }
+        }
+        if root_abs.is_dir() {
+            return true;
+        }
+        open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some()
     }
     #[cfg(not(unix))]
-    if create_dir_private(&dir_abs).is_err() {
-        return false;
-    }
-    let mut cur = dir_abs.as_path();
-    while cur != root_abs.as_path()
-        && let Some(parent) = cur.parent().filter(|p| *p != cur)
     {
-        if !fs::symlink_metadata(cur).is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st)) {
+        if !dir_abs.starts_with(&root_abs) || create_dir_private(&dir_abs).is_err() {
             return false;
         }
-        cur = parent;
+        let mut cur = dir_abs.as_path();
+        while cur != root_abs.as_path()
+            && let Some(parent) = cur.parent().filter(|p| *p != cur)
+        {
+            if !fs::symlink_metadata(cur).is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st))
+            {
+                return false;
+            }
+            cur = parent;
+        }
+        fs::metadata(&root_abs).is_ok_and(|st| st.is_dir())
     }
-    fs::metadata(&root_abs).is_ok_and(|st| st.is_dir())
 }
 
 pub(crate) fn absolute_clean(path: &Path) -> PathBuf {
@@ -522,6 +539,10 @@ mod tests {
             Some(root.path())
         ));
         assert!(fs::read_dir(other.path()).unwrap().next().is_none());
+
+        let fresh = other.path().join("new-root");
+        assert!(secure_directory(&fresh, Some(&fresh)));
+        assert!(fresh.is_dir());
 
         let root_link = other.path().join("root-link");
         symlink(root.path(), &root_link).unwrap();
