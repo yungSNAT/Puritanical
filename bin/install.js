@@ -14,6 +14,7 @@ const TOOLS = require('./lib/tools');
 const ENV = require('./lib/env');
 const FENCE = require('./lib/fence');
 const CLAUDE = require('./lib/claude');
+const NATIVE = require('./lib/native-hooks');
 const { INSTALLERS, installProjectRule } = require('./lib/agents');
 const { uninstall, piSources } = require('./lib/uninstall');
 const { readStats, askStar } = require('./lib/star');
@@ -338,6 +339,11 @@ function main() {
   if (opts.help) return printHelp(c);
   if (opts.list) return printList(c);
   if (opts.stats) return printStats(c, opts);
+  const hookTargets = ['claude', 'copilot-cli', 'antigravity'];
+  if (!opts.dryRun && !opts.uninstall && (!opts.only.length || opts.only.some(id => hookTargets.includes(id)))) {
+    try { opts.nativeBin = NATIVE.selectedBinary(); }
+    catch (error) { return ENV.die(error.message); }
+  }
   if (!opts.dryRun) migrateOld(opts);
 
   const results = { detected: 0, installed: [], skipped: [], failed: [] };

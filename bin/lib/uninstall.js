@@ -11,6 +11,7 @@ const MCP = require('./mcp');
 const TOOLS = require('./tools');
 const ENV = require('./env');
 const FENCE = require('./fence');
+const NATIVE = require('./native-hooks');
 const CLAUDE = require('./claude');
 const { NAME, OLD_NAME, isOwnedStatusLine } = require('../../hooks/puritanical-config');
 
@@ -160,8 +161,10 @@ function uninstallCopilotCli(ctx) {
 // The group the installer writes to Antigravity's hooks.json: a PreToolUse
 // hook running the runner copy under root, its path single-quoted for the
 // hook's shell.
-function antigravityHook(root) {
-  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: `node ${quotedRunner(root)} --antigravity`, timeout: 10 }] }] };
+function antigravityHook(root, nativeBin) {
+  const fallback = `node ${quotedRunner(root)} --antigravity`;
+  const command = nativeBin ? NATIVE.nativeOrJs(nativeBin, ['run', '--antigravity'], fallback) : fallback;
+  return { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command, timeout: 10 }] }] };
 }
 
 function quotedRunner(root) {

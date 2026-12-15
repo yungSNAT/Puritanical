@@ -1,4 +1,4 @@
-/* global Buffer, module, process, require -- Node.js runtime */
+/* global module, process, require -- Node.js runtime */
 // puritanical installer: Claude Code. Plugin (marketplace add + install) first,
 // standalone hooks + settings.json merge + statusline badge as the fallback.
 // Every path is under the Claude config dir (--config-dir, CLAUDE_CONFIG_DIR
@@ -11,6 +11,7 @@ const path = require('path');
 const SETTINGS = require('./settings');
 const ENV = require('./env');
 const FENCE = require('./fence');
+const NATIVE = require('./native-hooks');
 const { OLD_NAME, isOldStatusLine } = require('../../hooks/puritanical-config');
 
 const HOOK_FILES = ['package.json', 'puritanical-config.js', 'puritanical-activate.js',
@@ -186,21 +187,19 @@ function backupSettings(settingsPath) {
   if (FENCE.exists(settingsPath) && !FENCE.exists(bak)) { try { FENCE.copyFile(settingsPath, bak); } catch {} }
 }
 
-function wireHooks(settings, hooksDst) {
+function wireHooks(settings, hooksDst, nativeBin, force = false) {
   const node = process.execPath;
   const hook = name => `"${node}" "${path.join(hooksDst, name)}"`; // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   SETTINGS.addCommandHook(settings, 'SessionStart',
     { command: hook('puritanical-activate.js'), marker: 'puritanical-activate', timeout: 30, statusMessage: 'Loading puritanical mode...' });
   SETTINGS.addCommandHook(settings, 'UserPromptSubmit',
     { command: hook('puritanical-mode-tracker.js'), marker: 'puritanical-mode-tracker', timeout: 30, statusMessage: 'Tracking puritanical mode...' });
-  const ps1Path = path.join(hooksDst, 'puritanical-run.ps1'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  const preCmd = ENV.IS_WIN
-    ? `${ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell'} -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(`& '${ps1Path.replace(/'/g, "''")}'`, 'utf16le').toString('base64')}`
-    : hook('puritanical-run.js');
+  const psHost = ENV.IS_WIN && ENV.hasCmd('pwsh') ? 'pwsh' : 'powershell';
+  const spec = kind => NATIVE.claudeCommandSpec(kind, { nativeBin, hooksDst, node, isWin: ENV.IS_WIN, psHost, force });
   SETTINGS.addCommandHook(settings, 'PreToolUse',
-    { command: preCmd, marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
+    { ...spec('run'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
   SETTINGS.addCommandHook(settings, 'PostToolUse',
-    { command: hook('puritanical-compress-output.js'), marker: 'puritanical-compress-output', timeout: 30,
+    { ...spec('compress-output'), marker: 'puritanical-compress-output', timeout: 30,
       matcher: 'Bash|PowerShell|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
 }
 
@@ -241,7 +240,7 @@ function installClaudeHooks(ctx) {
   backupSettings(settingsPath);
   noteOldStatusLine(note, settings.statusLine, settingsPath);
   dropOldStandalone(ctx, settings);
-  wireHooks(settings, hooksDst);
+  wireHooks(settings, hooksDst, opts.nativeBin, !!opts.force);
   configureStatusLine(settings, hooksDst);
   SETTINGS.validateHookFields(settings);
   SETTINGS.writeSettings(settingsPath, settings);

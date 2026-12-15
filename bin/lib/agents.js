@@ -9,6 +9,7 @@
 const path = require('path');
 const ENV = require('./env');
 const FENCE = require('./fence');
+const NATIVE = require('./native-hooks');
 const { piSources, antigravityHook, ourAntigravityGroup } = require('./uninstall');
 const crypto = require('crypto');
 const { NAME, OLD_NAME, isLink, moveIfAbsent } = require('../../hooks/puritanical-config');
@@ -153,14 +154,15 @@ function installOpencode(ctx) {
 // answers with modifiedResult. Verified live on Copilot CLI 1.0.95: a
 // 13.9k-char shell result reached the model at ~100 lines with the mid-log
 // error line and the `<shellId: 0 completed with exit code 0>` tail intact.
-function copilotHookConfig(hookPath) {
+function copilotHookConfig(hookPath, nativeBin) {
+  const { bash, powershell } = NATIVE.copilotCommands(hookPath, nativeBin);
   return JSON.stringify({
     version: 1,
     hooks: {
       postToolUse: [{
         type: 'command',
-        bash: 'node "' + hookPath + '"',
-        powershell: 'node "' + hookPath + '"',
+        bash,
+        powershell,
         timeoutSec: 10,
       }],
     },
@@ -197,9 +199,9 @@ function installCopilotCli(ctx) {
     for (const old of [path.join('hooks', OLD_NAME + '.json'), OLD_NAME + '-hooks']) FENCE.removeTree(path.join(root, old));
     copyCompressor(hooksDir);
     const hookExisted = FENCE.exists(hookFile);
-    if (!hookExisted || opts.force) {
+    if (!hookExisted || opts.force || opts.nativeBin) {
       FENCE.mkdirp(path.dirname(hookFile));
-      FENCE.writeText(hookFile, copilotHookConfig(path.join(hooksDir, 'puritanical-compress-output.js')));
+      FENCE.writeText(hookFile, copilotHookConfig(path.join(hooksDir, 'puritanical-compress-output.js'), opts.nativeBin));
       process.stdout.write('  installed: ' + hookFile + '\n');
     }
     if (st === 'installed' || !hookExisted) results.installed.push('copilot-cli');
@@ -305,8 +307,9 @@ function installAntigravity(ctx, prov) {
       } else {
         copyCompressor(hooksDir);
         FENCE.copyFile(path.join(ENV.REPO_ROOT, 'hooks', 'puritanical-run.js'), path.join(hooksDir, 'puritanical-run.js'));
-        if (JSON.stringify(group) !== JSON.stringify(antigravityHook(root))) {
-          FENCE.writeText(file, JSON.stringify({ ...others, [NAME]: antigravityHook(root) }, null, 2) + '\n');
+        const hook = antigravityHook(root, opts.nativeBin);
+        if (JSON.stringify(group) !== JSON.stringify(hook)) {
+          FENCE.writeText(file, JSON.stringify({ ...others, [NAME]: hook }, null, 2) + '\n');
           process.stdout.write('  installed: PreToolUse hook in ' + file + '\n');
         }
       }
