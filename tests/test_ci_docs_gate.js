@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global process, require -- Node.js runtime */
+/* global Buffer, process, require -- Node.js runtime */
 // Tests the internal docs-only change-detection gate used by CI workflows.
 // Run: node --test tests/test_ci_docs_gate.js
 
@@ -30,7 +30,7 @@ function git(cwd, args, input) {
   const res = spawnSync('git', args, { // NOSONAR -- test helper runs git in an isolated temporary repository
     cwd,
     input,
-    encoding: 'utf8',
+    encoding: Buffer.isBuffer(input) ? undefined : 'utf8',
     env: {
       ...process.env,
       GIT_AUTHOR_NAME: 'Test',
@@ -41,8 +41,10 @@ function git(cwd, args, input) {
       GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
     },
   });
-  assert.equal(res.status, 0, `git ${args.join(' ')} failed: ${res.stderr}`);
-  return res.stdout.trim();
+  const stderr = Buffer.isBuffer(res.stderr) ? res.stderr.toString('utf8') : res.stderr;
+  const stdout = Buffer.isBuffer(res.stdout) ? res.stdout.toString('utf8') : res.stdout;
+  assert.equal(res.status, 0, `git ${args.join(' ')} failed: ${stderr}`);
+  return stdout.trim();
 }
 
 function writeRel(repoDir, relPath, content) {
@@ -141,16 +143,16 @@ function plumbingCommit(dir, parent, mode, entryPath, content) {
 test('workflows keep required check names, failure guards, audit independence and classifier self-guard', () => {
   const testYml = readText(repoPath('.github', 'workflows', 'test.yml'));
   const rustYml = readText(repoPath('.github', 'workflows', 'rust.yml'));
-  assert.match(testYml, /\n  changes:\r?\n/);
-  assert.match(testYml, /\n  test:\r?\n    needs: changes\r?\n    if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
-  assert.match(testYml, /\n  windows-installer:\r?\n    needs: changes\r?\n    if: \$\{\{ !cancelled\(\) && \(needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.docs_only != 'true'\) \}\}\r?\n/);
-  assert.match(testYml, /\n  coverage:\r?\n    needs: \[changes, test\]\r?\n    if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
+  assert.match(testYml, /\n {2}changes:\r?\n/);
+  assert.match(testYml, /\n {2}test:\r?\n {4}needs: changes\r?\n {4}if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
+  assert.match(testYml, /\n {2}windows-installer:\r?\n {4}needs: changes\r?\n {4}if: \$\{\{ !cancelled\(\) && \(needs\.changes\.result != 'success' \|\| needs\.changes\.outputs\.docs_only != 'true'\) \}\}\r?\n/);
+  assert.match(testYml, /\n {2}coverage:\r?\n {4}needs: \[changes, test\]\r?\n {4}if: \$\{\{ !cancelled\(\) \}\}\r?\n/);
   assert.match(testYml, /run_command: empty-upload/);
   assert.match(testYml, /-- \.github\/scripts \.github\/workflows\/test\.yml \.github\/workflows\/rust\.yml codecov\.yml/);
   assert.doesNotMatch(testYml, /paths-ignore:/);
-  assert.match(rustYml, /\n  changes:\r?\n/);
+  assert.match(rustYml, /\n {2}changes:\r?\n/);
   assert.match(rustYml, /-- \.github\/scripts \.github\/workflows\/test\.yml \.github\/workflows\/rust\.yml codecov\.yml/);
-  assert.match(rustYml, /\n  audit:\r?\n    timeout-minutes: 15\r?\n/);
+  assert.match(rustYml, /\n {2}audit:\r?\n {4}timeout-minutes: 15\r?\n/);
   assert.doesNotMatch(rustYml, /paths-ignore:/);
 });
 
@@ -239,10 +241,9 @@ test('README Proof section edits including trailing blank lines and embedded NUL
     'embedded NUL byte outside Proof in README.md must fail closed',
   );
 
-  // Failing wc inside conditional extractor must fail closed instead of comparing empty strings (S10).
-  const wcShim = under(eofDir, 'fail-wc.sh');
-  writeText(wcShim, 'wc() { return 1; }\n');
-  const wcShimArg = process.platform === 'win32' ? wcShim.replace(/\\/g, '/') : wcShim;
+  // Failing wc, non-numeric wc, failing tr -d, premature read status 1, and invalid UTF-8
+  // outside Proof must all fail closed (S10, S11, S12, I6).
+  const toBashPath = p => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
   const docEditHead = plumbingCommit(
     eofDir,
     proofBase,
@@ -253,12 +254,70 @@ test('README Proof section edits including trailing blank lines and embedded NUL
   assert.equal(
     runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: docEditHead }).output,
     'docs_only=true',
-    'baseline doc edit outside Proof must pass before injecting failing wc',
+    'baseline doc edit outside Proof must pass before fault injection',
+  );
+
+  for (const [label, name, body] of [
+    ['failing wc', 'fail-wc.sh', 'wc() { return 1; }\n'],
+    ['non-numeric wc output', 'bad-wc.sh', 'wc() { printf "not-a-number\\n"; }\n'],
+    ['failing tr -d', 'fail-tr.sh', 'tr() { if [[ "$1" == "-d" ]]; then return 1; fi; command tr "$@"; }\n'],
+  ]) {
+    const shim = under(eofDir, name);
+    writeText(shim, body);
+    assert.equal(
+      runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: docEditHead, BASH_ENV: toBashPath(shim) }).output,
+      'docs_only=false',
+      `${label} inside Proof extractor must fail closed`,
+    );
+  }
+
+  // S11: premature read status 1 truncating differing Proof sections identically must fail closed.
+  const proofDiffHead = plumbingCommit(
+    eofDir,
+    proofBase,
+    '100644',
+    'README.md',
+    '# Puritanical\n\n## Proof\n\n- `missing-file.yml`\n',
+  );
+  const readShim = under(eofDir, 'fail-read.sh');
+  writeText(
+    readShim,
+    'read() {\n'
+      + '  if [[ "${!#}" == "line" ]]; then\n'
+      + '    _rcnt=$(( ${_rcnt:-0} + 1 ))\n'
+      + '    if [[ "$_rcnt" -gt 3 ]]; then\n'
+      + '      line=""\n'
+      + '      return 1\n'
+      + '    fi\n'
+      + '  fi\n'
+      + '  builtin read "$@"\n'
+      + '}\n',
   );
   assert.equal(
-    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: docEditHead, BASH_ENV: wcShimArg }).output,
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: proofBase, HEAD_SHA: proofDiffHead, BASH_ENV: toBashPath(readShim) }).output,
     'docs_only=false',
-    'failing wc inside Proof extractor must fail closed',
+    'premature read status 1 truncating differing Proof sections must fail closed',
+  );
+
+  // S12: repairing invalid UTF-8 outside an unchanged Proof containing a broken path must fail closed.
+  const invalidUtf8Base = plumbingCommit(
+    eofDir,
+    proofBase,
+    '100644',
+    'README.md',
+    Buffer.concat([Buffer.from('# Puritanical '), Buffer.from([0xff, 0xfe]), Buffer.from('\n\n## Proof\n\n- `missing.md`\n')]),
+  );
+  const validUtf8Head = plumbingCommit(
+    eofDir,
+    invalidUtf8Base,
+    '100644',
+    'README.md',
+    '# Puritanical fixed\n\n## Proof\n\n- `missing.md`\n',
+  );
+  assert.equal(
+    runGate(eofDir, { EVENT_NAME: 'pull_request', BASE_SHA: invalidUtf8Base, HEAD_SHA: validUtf8Head }).output,
+    'docs_only=false',
+    'invalid UTF-8 transition outside unchanged Proof must fail closed',
   );
   assert.ok(eofBase.length === 40);
 });

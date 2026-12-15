@@ -77,16 +77,25 @@ extract_proof_to_file() {
   if [[ "$raw_bytes" != "$clean_bytes" ]]; then
     return 1
   fi
+  if ! iconv -f UTF-8 -t UTF-16BE < "$raw_file" > /dev/null 2>&1; then
+    return 1
+  fi
   if ! (
     LC_ALL=C
     in_proof=0
+    consumed=0
     while true; do
       rc=0
       IFS= read -r line || rc=$?
       if [[ "$rc" -eq 0 ]]; then
         ended_with_lf=1
+        consumed=$((consumed + ${#line} + 1))
       elif [[ "$rc" -eq 1 ]]; then
         ended_with_lf=0
+        consumed=$((consumed + ${#line}))
+        if [[ "$consumed" -ne "$raw_bytes" ]]; then
+          exit 1
+        fi
         if [[ -z "$line" ]]; then
           break
         fi
