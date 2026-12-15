@@ -171,6 +171,9 @@ fn default_mode_and_legacy_settings() {
     let xdg = dir.path().join("xdg");
     let cfg_dir = xdg.join("puritanical");
     fs::create_dir_all(&cfg_dir).unwrap();
+    let bom_flag = dir.path().join(".puritanical-bom");
+    fs::write(&bom_flag, "\u{FEFF}on\n").unwrap();
+    assert_eq!(read_flag(&bom_flag), Some("on"));
     let env = make_env(&[("XDG_CONFIG_HOME", xdg.to_str().unwrap())]);
     assert_eq!(default_mode(&env), "on");
     assert_eq!(legacy_setting(&env), None);

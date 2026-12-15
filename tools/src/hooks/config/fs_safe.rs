@@ -225,7 +225,11 @@ fn secure_directory_non_unix(dir_abs: &Path, root_abs: &Path) -> bool {
         match fs::symlink_metadata(&current) {
             Ok(st) if st.is_dir() && !is_reparse_or_symlink(&st) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                if fs::create_dir(&current).is_err()
+                let ok = match fs::create_dir(&current) {
+                    Ok(()) => true,
+                    Err(err) => err.kind() == io::ErrorKind::AlreadyExists,
+                };
+                if !ok
                     || !fs::symlink_metadata(&current)
                         .is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st))
                 {
@@ -399,6 +403,27 @@ pub fn safe_atomic_write(path: &Path, content: &str, root: Option<&Path>) -> boo
     }
 }
 
+/// Removes entries named `names` inside `dir` beneath `root`, binding removals
+/// to an open `O_NOFOLLOW` directory descriptor on Unix so a swapped directory
+/// symlink cannot redirect deletions outside `root`.
+pub fn remove_files_in_secure_dir(dir: &Path, root: &Path, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    #[cfg(unix)]
+    if let Some(dir_fd) = open_secure_dir_fd(dir, Some(root)) {
+        for name in names {
+            let _ = rustix::fs::unlinkat(&dir_fd, name.as_str(), rustix::fs::AtFlags::empty());
+        }
+    }
+    #[cfg(not(unix))]
+    if secure_directory(dir, Some(root)) {
+        for name in names {
+            let _ = fs::remove_file(dir.join(name));
+        }
+    }
+}
+
 #[cfg(unix)]
 fn open_secure_dir_fd(dir: &Path, root: Option<&Path>) -> Option<rustix::fd::OwnedFd> {
     use rustix::fs::{CWD, Mode, OFlags, mkdirat, openat};
@@ -563,6 +588,12 @@ mod tests {
             Some(root.path())
         ));
         assert!(fs::read_dir(other.path()).unwrap().next().is_none());
+
+        let victim = other.path().join("keep.txt");
+        fs::write(&victim, "stay").unwrap();
+        remove_files_in_secure_dir(&link, root.path(), &["keep.txt".to_string()]);
+        assert!(victim.is_file());
+        fs::remove_file(&victim).unwrap();
 
         let fresh = other.path().join("new-root");
         assert!(secure_directory(&fresh, Some(&fresh)));

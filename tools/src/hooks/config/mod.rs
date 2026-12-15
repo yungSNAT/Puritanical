@@ -12,8 +12,8 @@ pub use env::{
 };
 pub use fs_safe::{
     MAX_CONFIG_BYTES, MAX_FLAG_BYTES, MAX_STATE_BYTES, SafeRead, flag_write_directory, is_link,
-    read_regular_file, read_settings_text, replaceable_file, safe_atomic_write, safe_read_text,
-    safe_write_flag, secure_directory,
+    read_regular_file, read_settings_text, remove_files_in_secure_dir, replaceable_file,
+    safe_atomic_write, safe_read_text, safe_write_flag, secure_directory,
 };
 #[cfg(windows)]
 pub use win_launch::find_on_path;
@@ -329,7 +329,7 @@ pub fn read_flag(flag_path: &Path) -> Option<&'static str> {
     let text = read_regular_file(flag_path, MAX_FLAG_BYTES)
         .ok()
         .flatten()?;
-    match_valid_mode(text.trim())
+    match_valid_mode(text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}'))
 }
 
 /// Reads `sections` (`{ prose, code }`) from user `config.json`, defaulting to true.

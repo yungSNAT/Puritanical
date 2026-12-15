@@ -4,8 +4,8 @@
 //! recovery spill files and savings ledger.
 
 use crate::hooks::config::{
-    Env, MAX_STATE_BYTES, SafeRead, env_get, is_link, safe_atomic_write, safe_read_text,
-    secure_directory,
+    Env, MAX_STATE_BYTES, SafeRead, env_get, is_link, remove_files_in_secure_dir,
+    safe_atomic_write, safe_read_text, secure_directory,
 };
 use crate::js;
 use puritanical_core::compress::{
@@ -41,11 +41,11 @@ fn mtime_nanos(meta: &fs::Metadata) -> u128 {
         .map_or(0, |d| d.as_nanos())
 }
 
-fn prune_dedup_sessions(dir: &Path) {
+fn prune_dedup_sessions(dir: &Path, root: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(PathBuf, u128)> = entries
+    let mut files: Vec<(String, u128)> = entries
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
@@ -53,15 +53,17 @@ fn prune_dedup_sessions(dir: &Path) {
             if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
                 return None;
             }
-            let p = e.path();
-            let st = fs::symlink_metadata(&p).ok()?;
-            (st.is_file() || st.file_type().is_symlink()).then(|| (p, mtime_nanos(&st)))
+            let st = fs::symlink_metadata(e.path()).ok()?;
+            (st.is_file() || st.file_type().is_symlink()).then(|| (name, mtime_nanos(&st)))
         })
         .collect();
     files.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    for (p, _) in files.into_iter().skip(DEDUP_SESSION_KEEP) {
-        let _ = fs::remove_file(p);
-    }
+    let drop_names: Vec<String> = files
+        .into_iter()
+        .skip(DEDUP_SESSION_KEEP)
+        .map(|(n, _)| n)
+        .collect();
+    remove_files_in_secure_dir(dir, root, &drop_names);
 }
 
 fn record_tool_hash(
@@ -154,32 +156,32 @@ pub fn dedup_check(
         return None;
     }
     if per_session {
-        prune_dedup_sessions(&dir);
+        prune_dedup_sessions(&dir, state_dir);
     }
     let tool_u16: Vec<u16> = js::units(tool_name).collect();
     dup.then(|| js::from_utf16_keep_lone(&core_duplicate_marker(&tool_u16, &text_u16, false)))
 }
 
-fn prune_spill(dir: &Path) {
+fn prune_spill(dir: &Path, root: &Path, keep: Option<&str>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(PathBuf, u128)> = entries
+    let mut files: Vec<(String, u128)> = entries
         .filter_map(Result::ok)
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            if !name.ends_with(".txt") {
+            if !name.ends_with(".txt") || keep == Some(name.as_str()) {
                 return None;
             }
             let p = e.path();
             let st = fs::symlink_metadata(&p).ok()?;
-            (!is_link(&p) && st.is_file()).then(|| (p, mtime_nanos(&st)))
+            (!is_link(&p) && st.is_file()).then(|| (name, mtime_nanos(&st)))
         })
         .collect();
     files.sort_by_key(|a| std::cmp::Reverse(a.1));
-    for (p, _) in files.into_iter().skip(SPILL_KEEP) {
-        let _ = fs::remove_file(p);
-    }
+    let retain = SPILL_KEEP.saturating_sub(usize::from(keep.is_some()));
+    let drop_names: Vec<String> = files.into_iter().skip(retain).map(|(n, _)| n).collect();
+    remove_files_in_secure_dir(dir, root, &drop_names);
 }
 
 /// Spills `text` to `<state_dir>/puritanical-spill/<tool>-<hash12>.txt` unless
@@ -210,7 +212,8 @@ pub fn spill(
     } else {
         &safe_tool
     };
-    let file = dir.join(format!("{safe_tool}-{}.txt", &hash[..12]));
+    let file_name = format!("{safe_tool}-{}.txt", &hash[..12]);
+    let file = dir.join(&file_name);
     let lossy = js::lossy(text);
     match fs::symlink_metadata(&file) {
         Ok(st) if !is_link(&file) && st.is_file() => {}
@@ -219,7 +222,7 @@ pub fn spill(
                 && safe_atomic_write(&file, &lossy, Some(state_dir)) => {}
         _ => return None,
     }
-    prune_spill(&dir);
+    prune_spill(&dir, state_dir, Some(&file_name));
     Some(file)
 }
 
@@ -259,7 +262,7 @@ mod tests {
     fn prune_helpers_ignore_missing_directories() {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope");
-        prune_dedup_sessions(&missing);
-        prune_spill(&missing);
+        prune_dedup_sessions(&missing, dir.path());
+        prune_spill(&missing, dir.path(), None);
     }
 }

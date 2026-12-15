@@ -421,20 +421,17 @@ fn run_wrapped_unix_preserves_non_utf8_args() {
     use std::os::unix::ffi::OsStringExt;
 
     let dir = tempfile::tempdir().unwrap();
-    let raw_name = OsString::from_vec(vec![b'f', 0xff, b'o']);
-    let target = dir.path().join(&raw_name);
-    fs::write(&target, "raw-bytes-ok").unwrap();
-
+    let raw = OsString::from_vec(vec![b'f', 0xff, b'o']);
     let bin = env!("CARGO_BIN_EXE_puritanical-tools");
     let res = isolated_cmd(bin, dir.path())
         .args(["hook", "run", "--state-dir"])
         .arg(dir.path())
-        .args(["--", "cat"])
-        .arg(&target)
+        .args(["--", "sh", "-c", "printf '%s' \"$1\"", "_"])
+        .arg(&raw)
         .output()
         .unwrap();
     assert_eq!(res.status.code(), Some(0));
-    assert_eq!(res.stdout, b"raw-bytes-ok");
+    assert_eq!(res.stdout, b"f\xffo");
 }
 
 #[cfg(unix)]

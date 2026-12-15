@@ -253,7 +253,13 @@ fn spill_and_pruning() {
     for i in 0..42 {
         fs::write(spill_folder.join(format!("old-{i}.txt")), "x").unwrap();
     }
-    assert!(spill(&big, &u16_big, "Bash", dir.path(), &env).is_some());
+    let kept = spill(&big, &u16_big, "Bash", dir.path(), &env).unwrap();
+    assert!(kept.is_file());
+    assert!(
+        spill(&big, &u16_big, "!!!", dir.path(), &env)
+            .unwrap()
+            .is_file()
+    );
 }
 
 #[test]
