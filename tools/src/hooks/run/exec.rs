@@ -5,6 +5,7 @@
 use crate::hooks::compress::{limits_for, record_savings, transform, utf16_len};
 use crate::hooks::config::{Env, alias_old_env, claude_dir};
 use crate::hooks::run::shell::quote_posix;
+use std::ffi::OsStr;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -178,9 +179,9 @@ fn attach_merged_pipe(cmd: &mut Command) -> io::Result<io::PipeReader> {
     Ok(rx)
 }
 
-fn spawn_child(
-    prog: &str,
-    rest: &[String],
+fn spawn_child<S: AsRef<OsStr>>(
+    prog: &OsStr,
+    rest: &[S],
     merged: bool,
 ) -> io::Result<(Child, Option<io::PipeReader>)> {
     let mut cmd = Command::new(prog);
@@ -226,8 +227,8 @@ fn filter_stream(
 }
 
 /// Runs `argv` without a shell, filtering stdout/stderr and preserving exit code.
-pub fn run_wrapped(
-    argv: &[String],
+pub fn run_wrapped<S: AsRef<OsStr>>(
+    argv: &[S],
     state_dir: Option<&Path>,
     raw_env: &Env,
     stdout: &mut impl Write,
@@ -236,20 +237,22 @@ pub fn run_wrapped(
     let Some((prog, rest)) = argv.split_first() else {
         return 2;
     };
+    let prog_os = prog.as_ref();
     let command = argv
         .iter()
-        .map(|a| quote_posix(a))
+        .map(|a| quote_posix(&a.as_ref().to_string_lossy()))
         .collect::<Vec<_>>()
         .join(" ");
     let merged = streams_merged();
-    let (mut child, merged_rx) = match spawn_child(prog, rest, merged) {
+    let (mut child, merged_rx) = match spawn_child(prog_os, rest, merged) {
         Ok(pair) => pair,
         Err(e) => {
+            let name = prog_os.to_string_lossy();
             if e.kind() == io::ErrorKind::NotFound {
-                let _ = writeln!(stderr, "{prog}: command not found");
+                let _ = writeln!(stderr, "{name}: command not found");
                 return 127;
             }
-            let _ = writeln!(stderr, "{prog}: {e}");
+            let _ = writeln!(stderr, "{name}: {e}");
             return 126;
         }
     };

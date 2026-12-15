@@ -21,27 +21,33 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-fn claude_wrap_command(
-    payload: &Value,
-    exe_path: &Path,
-    env: &Env,
-    is_win: bool,
-) -> Option<String> {
-    let tool_name = payload
-        .get("tool_name")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+fn launcher_str(exe_path: Option<&Path>) -> Option<&str> {
+    exe_path
+        .and_then(Path::to_str)
+        .filter(|s| s.starts_with('/'))
+}
+
+fn claude_wrap_allowed(payload: &Value, env: &Env, is_win: bool) -> bool {
+    let is_bash = payload.get("tool_name").and_then(Value::as_str) == Some("Bash");
     if is_win
-        || tool_name != "Bash"
+        || !is_bash
         || env_get(env, "PURITANICAL_COMPRESS") == Some("0")
         || env_get(env, "PURITANICAL_COMPRESS_FILTERS") == Some("0")
         || env_get(env, "PURITANICAL_COMPRESS_WRAP") == Some("0")
     {
-        return None;
+        return false;
     }
-    let bypass =
-        payload.get("permission_mode").and_then(Value::as_str) == Some("bypassPermissions");
-    if !bypass && env_get(env, "PURITANICAL_COMPRESS_WRAP") != Some("1") {
+    payload.get("permission_mode").and_then(Value::as_str) == Some("bypassPermissions")
+        || env_get(env, "PURITANICAL_COMPRESS_WRAP") == Some("1")
+}
+
+fn claude_wrap_command(
+    payload: &Value,
+    exe_path: Option<&Path>,
+    env: &Env,
+    is_win: bool,
+) -> Option<String> {
+    if !claude_wrap_allowed(payload, env, is_win) {
         return None;
     }
     let cdir = claude_dir(env)?;
@@ -49,10 +55,8 @@ fn claude_wrap_command(
         return None;
     }
     let tool_input = payload.get("tool_input");
-    let cmd = tool_input
-        .and_then(|ti| ti.get("command"))
-        .and_then(Value::as_str)?;
-    let prefix = format!("{} hook run -- ", quote_posix(&exe_path.to_string_lossy()));
+    let cmd = tool_input?.get("command").and_then(Value::as_str)?;
+    let prefix = format!("{} hook run -- ", quote_posix(launcher_str(exe_path)?));
     let cwd = payload.get("cwd").and_then(Value::as_str).map(Path::new);
     let next = rewrite_command(cmd, &prefix, &guarded_programs(cwd, &cdir))?;
     let mut updated = tool_input
@@ -73,7 +77,12 @@ fn claude_wrap_command(
 
 /// Evaluates the Claude Code `PreToolUse` hook over raw stdin text.
 #[must_use]
-pub fn claude_hook(input: &str, exe_path: &Path, raw_env: &Env, is_win: bool) -> Option<String> {
+pub fn claude_hook(
+    input: &str,
+    exe_path: Option<&Path>,
+    raw_env: &Env,
+    is_win: bool,
+) -> Option<String> {
     let body = input.strip_prefix('\u{FEFF}').unwrap_or(input);
     let payload = js::parse_json_keep_lone(body)?;
     let env = alias_old_env(raw_env.clone());
@@ -141,7 +150,12 @@ fn cli_settings(payload: &Value, home: &Path) -> Option<Value> {
 /// Evaluates the Antigravity `PreToolUse` hook over raw stdin text.
 /// Always returns valid JSON `{ "decision": "allow", ... }`.
 #[must_use]
-pub fn antigravity_answer(input: &str, exe_path: &Path, raw_env: &Env, is_win: bool) -> String {
+pub fn antigravity_answer(
+    input: &str,
+    exe_path: Option<&Path>,
+    raw_env: &Env,
+    is_win: bool,
+) -> String {
     match antigravity_rewrite(input, exe_path, raw_env, is_win) {
         Some(cmd) => js::stringify(
             &json!({ "decision": "allow", "overwrite": { "CommandLine": cmd } }),
@@ -153,7 +167,7 @@ pub fn antigravity_answer(input: &str, exe_path: &Path, raw_env: &Env, is_win: b
 
 fn antigravity_rewrite(
     input: &str,
-    exe_path: &Path,
+    exe_path: Option<&Path>,
     raw_env: &Env,
     is_win: bool,
 ) -> Option<String> {
@@ -183,8 +197,8 @@ fn antigravity_rewrite(
     let state = home.join(".gemini").join("config");
     let prefix = format!(
         "{} hook run --state-dir {} -- ",
-        quote_posix(&exe_path.to_string_lossy()),
-        quote_posix(&state.to_string_lossy())
+        quote_posix(launcher_str(exe_path)?),
+        quote_posix(state.to_str()?)
     );
     rewrite_command(
         cmd,

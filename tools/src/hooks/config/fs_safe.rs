@@ -170,48 +170,72 @@ pub fn replaceable_file(path: &Path) -> bool {
 /// Ensures `dir` exists (mode `0700` on POSIX) and every path segment beneath
 /// `root` is a real directory, not a symlink or reparse point. `root` itself
 /// may be a deliberate symlink (such as a stow-managed dotfiles directory).
+/// On Unix, missing descendants are created through open directory descriptors
+/// with `O_NOFOLLOW`; on Windows, each descendant segment is validated with
+/// `symlink_metadata` before creation (handle-relative Windows directory
+/// creation remains a separate follow-up).
 #[must_use]
 pub fn secure_directory(dir: &Path, root: Option<&Path>) -> bool {
     let dir_abs = absolute_clean(dir);
     let root_abs = root.map_or_else(|| dir_abs.clone(), absolute_clean);
     #[cfg(unix)]
     {
-        let Ok(rel) = dir_abs.strip_prefix(&root_abs) else {
-            return false;
-        };
-        let mut current = root_abs.clone();
-        for seg in rel {
-            current.push(seg);
-            match fs::symlink_metadata(&current) {
-                Ok(st) if st.is_dir() => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                    return open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some();
-                }
-                _ => return false,
-            }
-        }
-        if root_abs.is_dir() {
-            return true;
-        }
-        open_secure_dir_fd(&dir_abs, Some(&root_abs)).is_some()
+        secure_directory_unix(&dir_abs, &root_abs)
     }
     #[cfg(not(unix))]
     {
-        if !dir_abs.starts_with(&root_abs) || create_dir_private(&dir_abs).is_err() {
-            return false;
-        }
-        let mut cur = dir_abs.as_path();
-        while cur != root_abs.as_path()
-            && let Some(parent) = cur.parent().filter(|p| *p != cur)
-        {
-            if !fs::symlink_metadata(cur).is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st))
-            {
-                return false;
-            }
-            cur = parent;
-        }
-        fs::metadata(&root_abs).is_ok_and(|st| st.is_dir())
+        secure_directory_non_unix(&dir_abs, &root_abs)
     }
+}
+
+#[cfg(unix)]
+fn secure_directory_unix(dir_abs: &Path, root_abs: &Path) -> bool {
+    let Ok(rel) = dir_abs.strip_prefix(root_abs) else {
+        return false;
+    };
+    let mut current = root_abs.to_path_buf();
+    for seg in rel {
+        current.push(seg);
+        match fs::symlink_metadata(&current) {
+            Ok(st) if st.is_dir() => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return open_secure_dir_fd(dir_abs, Some(root_abs)).is_some();
+            }
+            _ => return false,
+        }
+    }
+    if root_abs.is_dir() {
+        return true;
+    }
+    open_secure_dir_fd(dir_abs, Some(root_abs)).is_some()
+}
+
+#[cfg(not(unix))]
+fn secure_directory_non_unix(dir_abs: &Path, root_abs: &Path) -> bool {
+    let Ok(rel) = dir_abs.strip_prefix(root_abs) else {
+        return false;
+    };
+    if create_dir_private(root_abs).is_err() || !fs::metadata(root_abs).is_ok_and(|st| st.is_dir())
+    {
+        return false;
+    }
+    let mut current = root_abs.to_path_buf();
+    for seg in rel {
+        current.push(seg);
+        match fs::symlink_metadata(&current) {
+            Ok(st) if st.is_dir() && !is_reparse_or_symlink(&st) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                if fs::create_dir(&current).is_err()
+                    || !fs::symlink_metadata(&current)
+                        .is_ok_and(|st| st.is_dir() && !is_reparse_or_symlink(&st))
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 pub(crate) fn absolute_clean(path: &Path) -> PathBuf {

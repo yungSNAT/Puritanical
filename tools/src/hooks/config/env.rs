@@ -242,13 +242,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn unix_passwd_lookup_handles_missing_and_failed_results() {
-        // SAFETY: a null result denotes no match. The other stubs use the
-        // preinitialised entry with either null fields or valid static strings.
+        // SAFETY: each stub populates `pwd` with static C strings or null
+        // pointers and sets `*result` according to the `getpwuid_r` contract.
         // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
         unsafe {
-            assert_eq!(unix_passwd_from(|_, _, _| 0), None);
+            assert_eq!(
+                unix_passwd_from(|pwd, _, _| {
+                    let entry = pwd.assume_init_mut();
+                    entry.pw_name = c"fixture".as_ptr().cast_mut();
+                    entry.pw_dir = c"/fixture".as_ptr().cast_mut();
+                    0
+                }),
+                None
+            );
             assert_eq!(
                 unix_passwd_from(|pwd, _, result| {
+                    pwd.assume_init_mut().pw_dir = c"/fixture".as_ptr().cast_mut();
+                    *result = pwd.as_mut_ptr();
+                    0
+                }),
+                None
+            );
+            assert_eq!(
+                unix_passwd_from(|pwd, _, result| {
+                    pwd.assume_init_mut().pw_name = c"fixture".as_ptr().cast_mut();
                     *result = pwd.as_mut_ptr();
                     0
                 }),

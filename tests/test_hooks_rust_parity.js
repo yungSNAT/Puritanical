@@ -34,8 +34,11 @@ function findRustBin() {
 const RUST_BIN = findRustBin();
 
 function baseEnv(root, extra = {}) {
-  const env = {
-    ...process.env,
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !/^(?:PURITANICAL|CHISLE)_/i.test(k)),
+  );
+  return {
+    ...inherited,
     HOME: root,
     USERPROFILE: root,
     CLAUDE_CONFIG_DIR: under(root, 'claude'),
@@ -43,16 +46,8 @@ function baseEnv(root, extra = {}) {
     XDG_CONFIG_HOME: under(root, 'xdg'),
     PURITANICAL_DEFAULT_MODE: 'on',
     PURITANICAL_COMPRESS_MAX_CHARS: '8000',
+    ...extra,
   };
-  for (const key of [
-    'PURITANICAL_COMPRESS', 'PURITANICAL_COMPRESS_SCRUB', 'PURITANICAL_COMPRESS_DEDUP',
-    'PURITANICAL_COMPRESS_SPILL', 'PURITANICAL_COMPRESS_FILTERS', 'PURITANICAL_COMPRESS_TOOLS',
-    'PURITANICAL_COMPRESS_WRAP', 'PURITANICAL_ANTIGRAVITY_WRAP', 'PURITANICAL_GUARD_DEPS',
-    'PURITANICAL_GUARD_DEPS_ALLOW', 'CHISLE_DEFAULT_MODE', 'CHISLE_COMPRESS', 'CHISLE_ANTIGRAVITY_WRAP',
-  ]) {
-    delete env[key]; // eslint-disable-line security/detect-object-injection -- Fixed list of Puritanical hook env keys reset per fixture.
-  }
-  return { ...env, ...extra };
 }
 
 function invoke(cmd, args, input, env) {

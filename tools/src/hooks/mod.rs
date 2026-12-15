@@ -8,10 +8,22 @@ pub mod config;
 pub mod run;
 
 use crate::hooks::config::Env;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const HOOK_USAGE: &str = "usage: puritanical-tools hook <compress-output|run> [args...]";
+
+/// Picks an absolute UTF-8 launcher path from `current_exe`, falling back to
+/// an absolute UTF-8 `argv[0]`. Returns `None` rather than a bare PATH name or
+/// a lossily converted path.
+#[must_use]
+pub fn resolve_launcher(current: Option<PathBuf>, argv0: Option<OsString>) -> Option<PathBuf> {
+    current
+        .into_iter()
+        .chain(argv0.map(PathBuf::from))
+        .find(|p| p.is_absolute() && p.to_str().is_some())
+}
 
 fn read_stdin_lossy(mut stdin: impl Read) -> String {
     let mut bytes = Vec::new();
@@ -20,9 +32,9 @@ fn read_stdin_lossy(mut stdin: impl Read) -> String {
 }
 
 /// Dispatches `puritanical-tools hook <subcommand> ...`.
-pub fn dispatch(
-    args: &[String],
-    exe_path: &Path,
+pub fn dispatch<S: AsRef<OsStr>>(
+    args: &[S],
+    exe_path: Option<&Path>,
     raw_env: &Env,
     stdin: impl Read,
     stdout: &mut impl Write,
@@ -32,8 +44,8 @@ pub fn dispatch(
         let _ = writeln!(stderr, "{HOOK_USAGE}");
         return 2;
     };
-    match sub.as_str() {
-        "compress-output" => {
+    match sub.as_ref().to_str() {
+        Some("compress-output") => {
             let input = read_stdin_lossy(stdin);
             let env = config::alias_old_env(raw_env.clone());
             if let Some(out) = compress::handle_hook_stdin(&input, &env) {
@@ -43,7 +55,7 @@ pub fn dispatch(
             }
             0
         }
-        "run" => dispatch_run(rest, exe_path, raw_env, stdin, stdout, stderr),
+        Some("run") => dispatch_run(rest, exe_path, raw_env, stdin, stdout, stderr),
         _ => {
             let _ = writeln!(stderr, "{HOOK_USAGE}");
             2
@@ -51,23 +63,23 @@ pub fn dispatch(
     }
 }
 
-fn dispatch_run(
-    rest: &[String],
-    exe_path: &Path,
+fn dispatch_run<S: AsRef<OsStr>>(
+    rest: &[S],
+    exe_path: Option<&Path>,
     raw_env: &Env,
     stdin: impl Read,
     stdout: &mut impl Write,
     stderr: &mut impl Write,
 ) -> i32 {
-    if let Some(dash) = rest.iter().position(|a| a == "--")
+    if let Some(dash) = rest.iter().position(|a| a.as_ref() == "--")
         && rest.len() > dash + 1
     {
         let state_dir =
-            (dash >= 2 && rest[0] == "--state-dir").then(|| Path::new(rest[1].as_str()));
+            (dash >= 2 && rest[0].as_ref() == "--state-dir").then(|| Path::new(rest[1].as_ref()));
         return run::run_wrapped(&rest[dash + 1..], state_dir, raw_env, stdout, stderr);
     }
     let input = read_stdin_lossy(stdin);
-    if rest.first().map(String::as_str) == Some("--antigravity") {
+    if rest.first().is_some_and(|a| a.as_ref() == "--antigravity") {
         let ans = run::antigravity_answer(&input, exe_path, raw_env, cfg!(windows));
         let _ = stdout
             .write_all(ans.as_bytes())
