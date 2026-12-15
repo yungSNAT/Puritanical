@@ -58,6 +58,13 @@ fn runner_progress_lines_are_dropped_and_failures_kept() {
         ("    --- PASS: TestParse/empty (0.00s)", true),
         ("\u{2714} parses config (0.08ms)", true),
         ("\u{2714} exports a ledger (0.08ms) # TODO", false),
+        (
+            "  \u{2714} exports a ledger (0.08ms) # needs a fixture",
+            false,
+        ),
+        ("\u{2714} exports issue #123 (0.08ms)", true),
+        ("\u{2714} parses # comments (0.08ms)", true),
+        ("\u{2714} name # needs a fixture", false),
         ("PASS src/ledger.test.ts", true),
         ("PASS src/ledger.test.ts # SKIP", false),
         ("# Subtest: parses config", true),
@@ -281,6 +288,22 @@ fn tap_skip_and_todo_lines_are_kept() {
         "  ...",
     ];
     assert_eq!(text(&drop_tap_passes(lines(&input))), input[1..]);
+}
+
+#[test]
+fn passing_go_frame_keeps_nested_test_directives() {
+    let input = [
+        "=== RUN   TestPartial",
+        "    ordinary log",
+        "    ok 3 - item # TODO integration",
+        "    ok 4 - second # SKIP unavailable",
+        "    more noise",
+        "--- PASS: TestPartial (0.00s)",
+    ];
+    assert_eq!(
+        text(&go_verbose(lines(&input))),
+        [input[2], input[3], input[5]]
+    );
 }
 
 #[test]

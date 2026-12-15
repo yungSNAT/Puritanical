@@ -217,7 +217,7 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
             || starts_with_ascii(ws, b"--- SKIP: ")
         {
             hide = false;
-        } else if hide {
+        } else if hide && !has_tap_directive(ws) {
             continue;
         }
         out.push(l);
