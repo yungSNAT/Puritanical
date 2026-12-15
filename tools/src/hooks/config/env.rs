@@ -43,7 +43,8 @@ pub fn alias_old_env(mut env: Env) -> Env {
         .filter_map(|(k, v)| {
             #[cfg(windows)]
             let new_key = {
-                if k.len() < 7 || !k[..7].eq_ignore_ascii_case("CHISLE_") {
+                let head = k.as_bytes().get(..7)?;
+                if !head.eq_ignore_ascii_case(b"CHISLE_") {
                     return None;
                 }
                 format!("PURITANICAL_{}", k[7..].to_ascii_uppercase())
@@ -99,8 +100,12 @@ fn unix_passwd_for(uid: u32) -> Option<(String, PathBuf)> {
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
     let (name, dir) = unsafe {
         let entry = pwd.assume_init();
-        let n = CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned();
-        let d = CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned();
+        let n = (!entry.pw_name.is_null())
+            .then(|| CStr::from_ptr(entry.pw_name).to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let d = (!entry.pw_dir.is_null())
+            .then(|| CStr::from_ptr(entry.pw_dir).to_string_lossy().into_owned())
+            .unwrap_or_default();
         (n, d)
     };
     (!dir.is_empty()).then(|| (name, PathBuf::from(dir)))

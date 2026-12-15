@@ -324,9 +324,11 @@ fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
         .unwrap();
     assert_eq!(r1.status.code(), Some(126));
 
+    let inner = "printf 'first\\n'; printf 'second\\n' >&2; printf 'third\\n'";
     let cmd = format!(
-        "{} hook run -- sh -c 'printf first\\n; printf second\\n >&2; printf third\\n' 2>&1",
-        quote_posix(bin)
+        "{} hook run -- sh -c {} 2>&1",
+        quote_posix(bin),
+        quote_posix(inner)
     );
     let r2 = Command::new("sh").args(["-c", &cmd]).output().unwrap();
     assert_eq!(r2.status.code(), Some(0));

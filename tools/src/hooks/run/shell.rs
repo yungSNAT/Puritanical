@@ -182,14 +182,11 @@ fn separator_at(bytes: &[u8], i: usize) -> Sep {
 pub fn segments(cmd: &str) -> Option<Vec<(usize, usize)>> {
     let bytes = cmd.as_bytes();
     let mut segs = Vec::new();
-    let (mut start, mut i) = (0usize, 0usize);
-    let mut quote: Option<u8> = None;
+    let (mut start, mut i, mut quote) = (0usize, 0usize, None::<u8>);
     while i < bytes.len() {
         let c = bytes[i];
         if quote == Some(b'\'') {
-            if c == b'\'' {
-                quote = None;
-            }
+            quote = (c != b'\'').then_some(b'\'');
             i += 1;
             continue;
         }
@@ -202,9 +199,7 @@ pub fn segments(cmd: &str) -> Option<Vec<(usize, usize)>> {
             Expansion::None => {}
         }
         if quote == Some(b'"') {
-            if c == b'"' {
-                quote = None;
-            }
+            quote = (c != b'"').then_some(b'"');
             i += 1;
             continue;
         }
@@ -322,7 +317,14 @@ fn insert_claude_bash_rule(rule: &str, out: &mut BTreeSet<String>) {
 fn collect_claude_bash_rules(file: &Path, out: &mut BTreeSet<String>) {
     let raw = match read_settings_text(file) {
         Ok(Some(raw)) => raw,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return,
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return;
+        }
         Ok(None) | Err(_) => {
             out.insert("*".to_string());
             return;

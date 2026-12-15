@@ -288,32 +288,43 @@ fn opencode_scrub_and_elide(
     cur
 }
 
+/// Input parameters for [`compress_for_opencode`].
+#[derive(Debug, Clone, Copy)]
+pub struct OpenCodeInput<'a> {
+    pub tool_name: &'a str,
+    pub text: &'a str,
+    pub mode: &'a str,
+    pub session_id: Option<&'a str>,
+    pub call_id: Option<&'a str>,
+    pub command: Option<&'a str>,
+    pub state_dir_override: Option<&'a Path>,
+}
+
 /// Runs the `OpenCode` compression pipeline with final bounding to `max_chars`.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
-pub fn compress_for_opencode(
-    tool_name: &str,
-    text: &str,
-    mode: &str,
-    session_id: Option<&str>,
-    call_id: Option<&str>,
-    command: Option<&str>,
-    state_dir_override: Option<&Path>,
-    env: &Env,
-) -> Option<String> {
-    if mode == "off"
+pub fn compress_for_opencode(req: &OpenCodeInput<'_>, env: &Env) -> Option<String> {
+    if req.mode == "off"
         || env_get(env, "PURITANICAL_COMPRESS") == Some("0")
-        || !opencode_tool_allowed(tool_name, env)
-        || text.is_empty()
+        || !opencode_tool_allowed(req.tool_name, env)
+        || req.text.is_empty()
     {
         return None;
     }
-    let state_dir = state_dir_override
+    let state_dir = req
+        .state_dir_override
         .map(Path::to_path_buf)
         .or_else(|| opencode_state_dir(env, None))?;
     let limits = limits_for(env);
-    let orig_u16 = to_u16(text);
-    if let Some(dup) = dedup_check(tool_name, text, session_id, call_id, &state_dir, true, env) {
+    let orig_u16 = to_u16(req.text);
+    if let Some(dup) = dedup_check(
+        req.tool_name,
+        req.text,
+        req.session_id,
+        req.call_id,
+        &state_dir,
+        true,
+        env,
+    ) {
         let dup_u16 = to_u16(&dup);
         if dup_u16.len() < orig_u16.len() {
             return Some(
@@ -322,24 +333,22 @@ pub fn compress_for_opencode(
             );
         }
     }
-    opencode_filter_and_bound(tool_name, text, &orig_u16, command, &state_dir, limits, env)
+    opencode_filter_and_bound(req, &orig_u16, &state_dir, limits, env)
 }
 
 fn opencode_filter_and_bound(
-    tool_name: &str,
-    text: &str,
+    req: &OpenCodeInput<'_>,
     orig_u16: &[u16],
-    command: Option<&str>,
     state_dir: &Path,
     limits: Limits,
     env: &Env,
 ) -> Option<String> {
-    let filtered = command_filter(command, orig_u16, env).filter(|f| !f.is_empty());
+    let filtered = command_filter(req.command, orig_u16, env).filter(|f| !f.is_empty());
     if filtered.is_none() && orig_u16.len() <= SCRUB_MIN && orig_u16.len() <= limits.max_chars {
         return None;
     }
-    let spill_u16 = (orig_u16.len() > limits.max_chars && !tool_name.is_empty())
-        .then(|| spill(text, orig_u16, tool_name, state_dir, env))
+    let spill_u16 = (orig_u16.len() > limits.max_chars && !req.tool_name.is_empty())
+        .then(|| spill(req.text, orig_u16, req.tool_name, state_dir, env))
         .flatten()
         .map(|p| to_u16(&p.to_string_lossy()));
     let cur = opencode_scrub_and_elide(

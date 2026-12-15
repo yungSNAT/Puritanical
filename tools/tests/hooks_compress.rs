@@ -3,7 +3,7 @@
 //! Tests for `puritanical_tools::hooks::compress` and `puritanical-tools hook compress-output`.
 
 use puritanical_tools::hooks::compress::{
-    DEFAULT_HEAD_LINES, DEFAULT_MAX_CHARS, DEFAULT_TAIL_LINES, Limits, command_of,
+    DEFAULT_HEAD_LINES, DEFAULT_MAX_CHARS, DEFAULT_TAIL_LINES, Limits, OpenCodeInput, command_of,
     compress_for_opencode, copilot_tool_allowed, dedup_check, env_tool_list, extract_text,
     handle_hook_stdin, is_copilot_payload, limits_for, opencode_tool_allowed, powershell_command,
     process_payload, rebuild_response, record_savings, sha256_hex, spill, tool_allowed, transform,
@@ -302,7 +302,16 @@ fn opencode_compression_pipeline() {
     let env = make_env(&[("XDG_CONFIG_HOME", dir.path().join("xdg").to_str().unwrap())]);
     let big = big_lines(300);
     let run_oc = |txt: &str, mode: &str, sid: Option<&str>, cid: Option<&str>| {
-        compress_for_opencode("bash", txt, mode, sid, cid, None, Some(dir.path()), &env)
+        let req = OpenCodeInput {
+            tool_name: "bash",
+            text: txt,
+            mode,
+            session_id: sid,
+            call_id: cid,
+            command: None,
+            state_dir_override: Some(dir.path()),
+        };
+        compress_for_opencode(&req, &env)
     };
     assert_eq!(run_oc(&big, "off", None, None), None);
     assert_eq!(run_oc("tiny", "on", None, None), None);
@@ -317,22 +326,25 @@ fn opencode_compression_pipeline() {
         ("PURITANICAL_COMPRESS_SCRUB", "0"),
         ("PURITANICAL_STATE_DIR", dir.path().to_str().unwrap()),
     ]);
-    assert!(compress_for_opencode("bash", &big, "on", None, None, None, None, &no_scrub).is_some());
+    let req_no_scrub = OpenCodeInput {
+        tool_name: "bash",
+        text: &big,
+        mode: "on",
+        session_id: None,
+        call_id: None,
+        command: None,
+        state_dir_override: None,
+    };
+    assert!(compress_for_opencode(&req_no_scrub, &no_scrub).is_some());
     let huge_lim = make_env(&[
         ("PURITANICAL_COMPRESS_HEAD_LINES", &usize::MAX.to_string()),
         ("PURITANICAL_COMPRESS_TAIL_LINES", &usize::MAX.to_string()),
     ]);
-    let bounded = compress_for_opencode(
-        "bash",
-        &big,
-        "on",
-        None,
-        None,
-        None,
-        Some(dir.path()),
-        &huge_lim,
-    )
-    .unwrap();
+    let req_huge = OpenCodeInput {
+        state_dir_override: Some(dir.path()),
+        ..req_no_scrub
+    };
+    let bounded = compress_for_opencode(&req_huge, &huge_lim).unwrap();
     assert!(utf16_len(&bounded) <= DEFAULT_MAX_CHARS);
 }
 
@@ -343,16 +355,16 @@ fn opencode_dedup_oversized_marker_falls_through() {
     let env = make_env(&[("PURITANICAL_COMPRESS_TOOLS", &long_tool)]);
     let med = "m".repeat(2100);
     let run = |cid: &str| {
-        compress_for_opencode(
-            &long_tool,
-            &med,
-            "on",
-            Some("lt"),
-            Some(cid),
-            None,
-            Some(dir.path()),
-            &env,
-        )
+        let req = OpenCodeInput {
+            tool_name: &long_tool,
+            text: &med,
+            mode: "on",
+            session_id: Some("lt"),
+            call_id: Some(cid),
+            command: None,
+            state_dir_override: Some(dir.path()),
+        };
+        compress_for_opencode(&req, &env)
     };
     assert_eq!(run("c1"), None);
     assert_eq!(run("c2"), None);

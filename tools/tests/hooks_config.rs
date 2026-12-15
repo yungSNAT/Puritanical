@@ -33,14 +33,8 @@ fn env_aliasing_and_home_resolution() {
         ("PURITANICAL_COMPRESS", ""),
         ("OTHER", "1"),
     ]));
-    assert_eq!(
-        env.get("PURITANICAL_DEFAULT_MODE").map(String::as_str),
-        Some("off")
-    );
-    assert_eq!(
-        env.get("PURITANICAL_COMPRESS").map(String::as_str),
-        Some("")
-    );
+    assert_eq!(env_get(&env, "PURITANICAL_DEFAULT_MODE"), Some("off"));
+    assert_eq!(env_get(&env, "PURITANICAL_COMPRESS"), Some(""));
     assert_eq!(env_non_empty(&env, "PURITANICAL_COMPRESS"), None);
     assert_eq!(env_non_empty(&env, "PURITANICAL_DEFAULT_MODE"), Some("off"));
     assert!(!raw_process_env().is_empty());
@@ -67,6 +61,8 @@ fn windows_env_lookup_is_case_insensitive() {
         ("chisle_default_mode", "off"),
         ("chisle_compress", "0"),
         ("Puritanical_Compress", ""),
+        ("éééé", "1"),
+        ("ABCDEFé_VAR", "1"),
     ]));
     assert_eq!(env_get(&env, "PURITANICAL_DEFAULT_MODE"), Some("off"));
     assert_eq!(env_get(&env, "PURITANICAL_COMPRESS"), Some(""));

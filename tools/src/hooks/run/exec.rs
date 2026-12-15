@@ -87,15 +87,15 @@ mod unix_signals {
 mod win_signals {
     use std::os::windows::io::AsRawHandle;
     use std::process::Child;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::Mutex;
     use windows_sys::Win32::System::Console::{
         CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, SetConsoleCtrlHandler,
     };
     use windows_sys::Win32::System::Threading::TerminateProcess;
 
-    static CHILD_HANDLE: AtomicIsize = AtomicIsize::new(0);
+    static CHILD_HANDLE: Mutex<isize> = Mutex::new(0);
 
-    // SAFETY: invoked by Windows console control dispatcher with a valid `ctrl_type`.
+    // SAFETY: invoked by Windows console control dispatcher on a dedicated Win32 thread.
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
     unsafe extern "system" fn handler(ctrl_type: u32) -> i32 {
         if !matches!(
@@ -104,9 +104,12 @@ mod win_signals {
         ) {
             return 0;
         }
-        let raw = CHILD_HANDLE.load(Ordering::SeqCst);
+        let guard = CHILD_HANDLE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let raw = *guard;
         if raw != 0 {
-            // SAFETY: `raw` is our live child process handle until `Guard::drop`.
+            // SAFETY: `CHILD_HANDLE` mutex prevents `Guard::drop` and child `CloseHandle` while held.
             // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
             unsafe {
                 TerminateProcess(raw as *mut std::ffi::c_void, 0xC000_013A);
@@ -119,7 +122,9 @@ mod win_signals {
     pub struct Guard;
 
     pub fn install(child: &Child) -> Guard {
-        CHILD_HANDLE.store(child.as_raw_handle() as isize, Ordering::SeqCst);
+        *CHILD_HANDLE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = child.as_raw_handle() as isize;
         // SAFETY: `handler` is a valid Windows console control callback.
         // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
         unsafe {
@@ -130,7 +135,10 @@ mod win_signals {
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            CHILD_HANDLE.store(0, Ordering::SeqCst);
+            // Clear under lock first so any in-flight `handler` finishes before `child` closes its handle.
+            *CHILD_HANDLE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = 0;
             // SAFETY: unregisters the previously installed console control handler.
             // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
             unsafe {
@@ -227,24 +235,20 @@ pub fn run_wrapped(
     #[cfg(windows)]
     let sig_guard = win_signals::install(&child);
 
-    let (raw_out, raw_err) = collect_streams(child.stdout.take(), child.stderr.take(), merged_rx);
+    let raw = collect_streams(child.stdout.take(), child.stderr.take(), merged_rx);
     let status = child.wait();
     drop(sig_guard);
 
-    emit_filtered(
-        raw_out, raw_err, &command, state_dir, raw_env, stdout, stderr,
-    );
+    emit_filtered(raw, &command, state_dir, raw_env, (stdout, stderr));
     exit_code_from_status(status.ok())
 }
 
 fn emit_filtered(
-    raw_out: Vec<u8>,
-    raw_err: Vec<u8>,
+    (raw_out, raw_err): (Vec<u8>, Vec<u8>),
     command: &str,
     state_dir: Option<&Path>,
     raw_env: &Env,
-    stdout: &mut impl Write,
-    stderr: &mut impl Write,
+    (stdout, stderr): (&mut impl Write, &mut impl Write),
 ) {
     let env = alias_old_env(raw_env.clone());
     let dir = state_dir
