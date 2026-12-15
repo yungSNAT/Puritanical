@@ -236,27 +236,20 @@ fn sections_filtering_cases() {
 }
 
 #[test]
-fn output_style_and_resolve_sections_cases() {
+fn output_style_precedence_cases() {
     let dir = tempfile::tempdir().unwrap();
-    let (xdg, claude, proj) = (
-        dir.path().join("xdg"),
-        dir.path().join("claude"),
-        dir.path().join("proj"),
-    );
+    let (claude, proj) = (dir.path().join("claude"), dir.path().join("proj"));
     fs::create_dir_all(proj.join(".claude")).unwrap();
     fs::create_dir_all(&claude).unwrap();
-    let env = make_env(&[("XDG_CONFIG_HOME", xdg.to_str().unwrap())]);
-    assert_eq!(active_output_style(&proj, &claude), None);
-    assert!(resolve_sections(&env, &proj, &claude).prose);
-
     let style = || active_output_style(&proj, &claude);
+    assert_eq!(style(), None);
+
     fs::write(
         claude.join("settings.json"),
         "// u\n{\"outputStyle\":\"Explanatory\"}",
     )
     .unwrap();
-    let r = resolve_sections(&env, &proj, &claude);
-    assert!(!r.prose && r.output_style.as_deref() == Some("Explanatory"));
+    assert_eq!(style().as_deref(), Some("Explanatory"));
     fs::write(
         proj.join(".claude").join("settings.json"),
         r#"{"outputStyle":123}"#,
@@ -275,6 +268,28 @@ fn output_style_and_resolve_sections_cases() {
     )
     .unwrap();
     assert_eq!(style(), None);
+}
+
+#[test]
+fn resolve_sections_output_style_and_override_cases() {
+    let dir = tempfile::tempdir().unwrap();
+    let (xdg, claude, proj) = (
+        dir.path().join("xdg"),
+        dir.path().join("claude"),
+        dir.path().join("proj"),
+    );
+    fs::create_dir_all(proj.join(".claude")).unwrap();
+    fs::create_dir_all(&claude).unwrap();
+    let env = make_env(&[("XDG_CONFIG_HOME", xdg.to_str().unwrap())]);
+    assert!(resolve_sections(&env, &proj, &claude).prose);
+
+    fs::write(
+        claude.join("settings.json"),
+        "// u\n{\"outputStyle\":\"Explanatory\"}",
+    )
+    .unwrap();
+    let r = resolve_sections(&env, &proj, &claude);
+    assert!(!r.prose && r.output_style.as_deref() == Some("Explanatory"));
 
     fs::create_dir_all(xdg.join("puritanical")).unwrap();
     fs::write(

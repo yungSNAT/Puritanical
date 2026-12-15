@@ -13,6 +13,25 @@ fn root() -> PathBuf {
     )
 }
 
+fn run_hook(args: &[String]) -> ExitCode {
+    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("puritanical-tools"));
+    let env = hooks::config::raw_process_env();
+    let (stdin, stdout, stderr) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
+    let code = hooks::dispatch(
+        args,
+        &exe,
+        &env,
+        stdin.lock(),
+        &mut stdout.lock(),
+        &mut stderr.lock(),
+    );
+    #[cfg(windows)]
+    if code != 0 {
+        std::process::exit(code);
+    }
+    ExitCode::from(u8::try_from(code.rem_euclid(256)).unwrap_or(1))
+}
+
 fn main() -> ExitCode {
     // nosemgrep: rust.lang.security.args-os.args-os -- names a command and its paths; nothing trusts them
     let args: Vec<String> = std::env::args_os()
@@ -20,22 +39,7 @@ fn main() -> ExitCode {
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
     if args.first().is_some_and(|a| a == "hook") {
-        let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("puritanical-tools"));
-        let env = hooks::config::raw_process_env();
-        let (stdin, stdout, stderr) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
-        let code = hooks::dispatch(
-            &args[1..],
-            &exe,
-            &env,
-            stdin.lock(),
-            &mut stdout.lock(),
-            &mut stderr.lock(),
-        );
-        #[cfg(windows)]
-        if code != 0 {
-            std::process::exit(code);
-        }
-        return ExitCode::from(u8::try_from(code.rem_euclid(256)).unwrap_or(1));
+        return run_hook(&args[1..]);
     }
     if args.first().is_some_and(|a| a == "mcp") {
         let (stdin, stdout) = (std::io::stdin(), std::io::stdout());

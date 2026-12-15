@@ -312,8 +312,7 @@ fn run_wrapped_executes_filters_and_reports_errors() {
 
 #[cfg(unix)]
 #[test]
-fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
-    use std::process::Stdio;
+fn run_wrapped_unix_merged_streams_and_nonexec() {
     let dir = tempfile::tempdir().unwrap();
     let bin = env!("CARGO_BIN_EXE_puritanical-tools");
     let nonexec = dir.path().join("noexec.sh");
@@ -342,7 +341,14 @@ fn run_wrapped_unix_merged_streams_nonexec_and_signals() {
         .output()
         .unwrap();
     assert_eq!(r3.status.code(), Some(128 + 15));
+}
 
+#[cfg(unix)]
+#[test]
+fn run_wrapped_unix_signals_and_logical_cwd() {
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let bin = env!("CARGO_BIN_EXE_puritanical-tools");
     let ready = dir.path().join("ready");
     let mut child = Command::new(bin)
         .args([
