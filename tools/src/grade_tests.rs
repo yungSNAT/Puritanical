@@ -1,5 +1,5 @@
 use super::*;
-use crate::bench::tests::ctx;
+use crate::bench::tests::{ctx, unavailable_tool};
 use std::fs;
 
 #[test]
@@ -190,7 +190,7 @@ fn no_cells_and_no_sandbox_stop_the_run() {
         dir.path(),
         false,
         Some("/bin/true".into()),
-        &[("PATH", "/no/such/dir")],
+        &[("PATH", &unavailable_tool(dir.path(), "node"))],
     );
     assert!(out.stderr.contains("put node on PATH"), "{}", out.stderr);
     assert_eq!(

@@ -11,6 +11,15 @@ pub fn ctx(root: &Path, env: &[(&str, &str)]) -> Ctx {
     }
 }
 
+/// A test PATH where the requested tool cannot run.
+pub fn unavailable_tool(dir: &Path, name: &str) -> String {
+    // Windows also searches the parent's PATH. Stop at an empty file first.
+    if cfg!(windows) {
+        std::fs::write(dir.join(format!("{name}.exe")), []).unwrap();
+    }
+    dir.to_string_lossy().into_owned()
+}
+
 #[test]
 fn limit_hits_match_the_old_pattern() {
     assert!(limit_hit("Usage LIMIT"));
