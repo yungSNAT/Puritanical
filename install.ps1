@@ -1,4 +1,4 @@
-# puritanical — PowerShell shim. Delegates to the Node installer via npx.
+# puritanical - PowerShell shim. Delegates to the Node installer via npx.
 #
 #   irm https://raw.githubusercontent.com/yungSNAT/Puritanical/main/install.ps1 | iex
 #
