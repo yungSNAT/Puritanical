@@ -485,6 +485,21 @@ test('--update --dry-run says it would keep an edited project rule, and --force 
   assert.equal(readText(cline), 'my own rule\n');
 });
 
+test('--dry-run skips an existing project rule unless --force is given', () => {
+  const cline = '.clinerules/puritanical.md';
+  const home = path.resolve('home');
+  const env = { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home };
+  makeDir('.clinerules', { recursive: true });
+  writeText(cline, 'my own rule\n');
+  const skip = runCLI(['--only', 'cline', '--dry-run'], env);
+  assert.match(skip.out, /already in this project \(--force to overwrite\)/);
+  assert.doesNotMatch(skip.out, /would write/);
+  assert.match(skip.out, /skipped:\s+cline/);
+  const overwrite = runCLI(['--only', 'cline', '--force', '--dry-run'], env);
+  assert.match(overwrite.out, /would write/);
+  assert.equal(readText(cline), 'my own rule\n');
+});
+
 test('--update replaces a project rule that matches a released copy', () => {
   const stale = 'a released rule\r\n';
   SHIPPED.add(crypto.createHash('sha256').update(stale.replace(/\r/g, '')).digest('hex'));
