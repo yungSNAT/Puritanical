@@ -209,17 +209,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-audit@0.22.2
           fallback: none
+      # Use the runner's Cargo for the registry index. The audit job builds no code.
       - name: Audit Cargo.lock
         env:
           SCHEDULED: ${{ github.event_name == 'schedule' }}
         run: |
           if [ "$SCHEDULED" = true ]; then
-            cargo audit --deny warnings
+            cargo +stable audit --deny warnings
           else
-            cargo audit --deny unsound --deny yanked
+            cargo +stable audit --deny unsound --deny yanked
           fi
