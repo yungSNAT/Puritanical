@@ -5,12 +5,20 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
-## [Unreleased]
+## [4.4.1] - 2026-12-18
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.4.1; the Wasm core crate is 4.4.1. The committed Wasm file reflects the filter fixes below and is unchanged by the version bump.
+- Refreshed `windows-sys` to 0.101 (#101), Rust lockfile dependencies, the Codacy CLI and pinned GitHub Actions (#100).
+- Updated CI and maintainer tests: added measured SonarCloud coverage verification (#105), restricted automated PR reviews to ready pull requests (#102), switched the pinned lockfile audit to the runner's `cargo +stable` (#103) and isolated checks for unavailable tools from the Windows search path (#104).
 
 ### Fixed
 
-- The Rust Git log filter keeps breaking changes and issue references such as `BREAKING CHANGE: remove legacy flags` and `Refs #9` beyond the body limit, within the existing 12-trailer cap.
-- New `mcp wrap` configurations launch the proxy with the installer's absolute Node path, so desktop hosts can start it without Node on their search path.
+- Kept shipped Windows PowerShell scripts (`install.ps1` and `hooks/puritanical-statusline.ps1`) pure ASCII so Windows PowerShell 5.1 reads them cleanly without a UTF-8 BOM (#106).
+- `bin/install.js --dry-run` now reports existing project rule files as skipped when `--force` is absent instead of printing `would write` (#107).
+- The Rust Git log filter keeps breaking changes and issue references such as `BREAKING CHANGE: remove legacy flags` and `Refs #9` beyond the body limit, within the existing 12-trailer cap, and the test filter retains custom Node TODO reasons and nested Go test directives (#99).
+- New `mcp wrap` configurations launch the proxy with the installer's absolute Node path, so desktop hosts can start it without Node on their search path, and Windows documentation lists `%APPDATA%\puritanical\config.json` as the default config path (#99).
 
 ## [4.4.0] - 2026-12-15
 
