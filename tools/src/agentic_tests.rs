@@ -1,5 +1,5 @@
 use super::*;
-use crate::bench::tests::{ctx, streamed};
+use crate::bench::tests::{ctx, streamed, unavailable_tool};
 
 fn repo() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -54,7 +54,8 @@ fn setup_failures_stop_the_run() {
         "unknown fixture in FIXTURES=fx,nope\n"
     );
     assert!(go(&[("CHISLE_SKILL", "/none")]).starts_with("/none: "));
-    assert!(go(&[("ARMS", "rtk"), ("PATH", "/none")]).starts_with("rtk arms need rtk on PATH"));
+    let path = unavailable_tool(d, "rtk");
+    assert!(go(&[("ARMS", "rtk"), ("PATH", &path)]).starts_with("rtk arms need rtk on PATH"));
     assert!(go(&[("RAW_DIR", &d.join("pony.md/x").to_string_lossy())]).contains("pony.md"));
     std::fs::remove_file(d.join(".claude-plugin/plugin.json")).unwrap();
     assert!(go(&[]).ends_with("plugin.json: not readable JSON\n"));
