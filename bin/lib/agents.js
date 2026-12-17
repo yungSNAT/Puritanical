@@ -253,16 +253,26 @@ function writeProjectRule(ctx, prov) {
 
   if (!FENCE.exists(src)) { warn(`  missing source rule ${prov.rule} (run npm run build:rules)`); results.failed.push([prov.id, 'source rule missing']); return; }
 
+  const exists = FENCE.exists(dst);
   // --update must not overwrite a rule the user has edited: only a copy some release shipped is replaced, unless --force was given too.
-  const keeps = opts.update && !opts.forced && FENCE.exists(dst) && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)));
+  const keeps = opts.update && !opts.forced && exists && !SHIPPED_RULES.has(digestOf(FENCE.readText(dst)));
   const why = prov.rule + ': it differs from every released copy, so it holds your edits (--force replaces it)';
   if (opts.dryRun) {
-    if (keeps) { note('  would keep ' + why); results.skipped.push([prov.id, 'edited']); } else { note(`  would write ${dst} (project-scoped)`); results.installed.push(prov.id); }
+    if (exists && !opts.force) {
+      note(`  ${prov.rule} already in this project (--force to overwrite)`);
+      results.skipped.push([prov.id, 'already in project']);
+    } else if (keeps) {
+      note('  would keep ' + why);
+      results.skipped.push([prov.id, 'edited']);
+    } else {
+      note(`  would write ${dst} (project-scoped)`);
+      results.installed.push(prov.id);
+    }
     return;
   }
 
   removeOldRule(note, prov.rule);
-  if (FENCE.exists(dst) && !opts.force) {
+  if (exists && !opts.force) {
     note(`  ${prov.rule} already in this project (--force to overwrite)`);
     results.skipped.push([prov.id, 'already in project']); return;
   }
