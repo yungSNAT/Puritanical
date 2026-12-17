@@ -6,12 +6,9 @@ on:
     types: [completed]
   schedule:
     - cron: '49 8 * * *'
+  # For a manual replay, set SONAR_REPLAY_RUN_ID to a successful Rust build
+  # in this repository. Clear it once the run has started.
   workflow_dispatch:
-    inputs:
-      run_id:
-        description: Successful coverage build run ID
-        required: true
-        type: string
 
 permissions: {}
 
@@ -25,4 +22,4 @@ jobs:
       id-token: write
     uses: ryanduguid/.github/.github/workflows/import-coverage.yml@de8028efcde7c93f2ae6c952c5477d6a75d9bd3a
     with:
-      run_id: ${{ inputs.run_id || format('{0}', github.event.workflow_run.id) }}
+      run_id: ${{ github.event_name == 'workflow_dispatch' && vars.SONAR_REPLAY_RUN_ID || format('{0}', github.event.workflow_run.id) }}
