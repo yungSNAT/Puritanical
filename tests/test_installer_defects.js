@@ -505,9 +505,8 @@ test('every project rule the repository ships is in the released list', () => {
 
 test('shipped PowerShell scripts stay pure ASCII without requiring a UTF-8 BOM', () => {
   for (const rel of ['install.ps1', 'hooks/puritanical-run.ps1', 'hooks/puritanical-statusline.ps1']) {
-    const buf = fs.readFileSync(repoPath(rel));
-    for (let i = 0; i < buf.length; i++) {
-      assert.ok(buf[i] <= 0x7f, `${rel} contains non-ASCII byte 0x${buf[i].toString(16)} at offset ${i}`);
-    }
+    const content = readText(repoPath(rel));
+    const bad = Array.from(content).find((ch) => ch.codePointAt(0) > 0x7f);
+    assert.equal(bad, undefined, `${rel} contains non-ASCII character ${bad ? `U+${bad.codePointAt(0).toString(16)}` : ''}`);
   }
 });
