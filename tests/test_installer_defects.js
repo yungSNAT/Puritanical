@@ -502,3 +502,11 @@ test('every project rule the repository ships is in the released list', () => {
     assert.ok(SHIPPED.has(digest), `${rel} is missing from bin/lib/shipped-rules.js (${digest})`);
   }
 });
+
+test('shipped PowerShell scripts stay pure ASCII without requiring a UTF-8 BOM', () => {
+  for (const rel of ['install.ps1', 'hooks/puritanical-run.ps1', 'hooks/puritanical-statusline.ps1']) {
+    const content = readText(repoPath(rel));
+    const bad = Array.from(content).find((ch) => ch.codePointAt(0) > 0x7f);
+    assert.equal(bad, undefined, `${rel} contains non-ASCII character ${bad ? `U+${bad.codePointAt(0).toString(16)}` : ''}`);
+  }
+});
