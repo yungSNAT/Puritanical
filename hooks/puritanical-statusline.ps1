@@ -1,4 +1,4 @@
-# puritanical — statusline badge for Claude Code (Windows / PowerShell)
+# puritanical - statusline badge for Claude Code (Windows / PowerShell)
 # Mirrors puritanical-statusline.sh. Reads the mode flag and savings suffix, renders an orange badge.
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -8,13 +8,13 @@ $flag = Join-Path $configDir '.puritanical-active'
 
 if (-not (Test-Path -LiteralPath $flag -PathType Leaf)) { exit 0 }
 
-# Refuse symlinks/reparse points — mirrors the .sh guard against pointing the
+# Refuse symlinks/reparse points - mirrors the .sh guard against pointing the
 # flag at an arbitrary file and rendering its bytes every keystroke.
 $item = Get-Item -LiteralPath $flag -Force
 if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { exit 0 }
 
 # Hard-cap at 64 chars, lowercase, strip anything outside [a-z0-9-].
-# NB: -Raw and -TotalCount are mutually exclusive — cap the string instead.
+# NB: -Raw and -TotalCount are mutually exclusive - cap the string instead.
 $raw = Get-Content -LiteralPath $flag -Raw
 if (-not $raw) { exit 0 }
 $mode = $raw.Substring(0, [Math]::Min(64, $raw.Length)).ToLower()
