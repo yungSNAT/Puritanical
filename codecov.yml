@@ -19,6 +19,7 @@ ignore:
   - "^\\.github/FUNDING\\.yml$"
   - "^\\.github/assets/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.(svg|png|txt)$"
   - "^assets/(badge\\.svg|logo\\.png|logo\\.svg|thumbnail\\.png)$"
+  - "^fuzz/"
 
 coverage:
   status:

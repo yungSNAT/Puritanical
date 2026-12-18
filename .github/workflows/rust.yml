@@ -112,6 +112,12 @@ jobs:
       - name: Verify committed Wasm binary matches Linux build
         if: runner.os == 'Linux'
         run: cmp -s target/wasm32-unknown-unknown/release/puritanical_core.wasm ../hooks/puritanical-core.wasm
+      - name: Check the fuzz target compiles
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --check --manifest-path ../fuzz/Cargo.toml
+          cargo check --locked --manifest-path ../fuzz/Cargo.toml
+          cargo clippy --locked --manifest-path ../fuzz/Cargo.toml --all-targets -- -D warnings
 
   check:
     name: tools (${{ matrix.os }})
