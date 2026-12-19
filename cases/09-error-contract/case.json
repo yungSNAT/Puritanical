@@ -1,0 +1,16 @@
+{
+  "rule": "Preserve the caller’s error contract.",
+  "shows": "An atomic update that logs and returns false, so the caller never rolls back.",
+  "expect": {
+    "bad": {
+      "lines": 13,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 7,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

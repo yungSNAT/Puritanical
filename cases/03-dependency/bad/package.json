@@ -1,0 +1,7 @@
+{
+  "name": "ticket-desk",
+  "private": true,
+  "dependencies": {
+    "@example/pad-start": "^1.0.0"
+  }
+}

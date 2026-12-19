@@ -1,0 +1,16 @@
+{
+  "rule": "Stdlib does it?",
+  "shows": "A hand-written de-duplicating loop where a Set does the job.",
+  "expect": {
+    "bad": {
+      "lines": 14,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 2,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "rule": "Choose the shortest diff that preserves the contract.",
+  "shows": "A paging bug ('+ 1' in the start index) fixed by rewriting the function as a cached class instead of deleting the '+ 1'.",
+  "expect": {
+    "bad": {
+      "lines": 18,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 5,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

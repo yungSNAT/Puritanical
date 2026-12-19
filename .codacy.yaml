@@ -1,11 +1,12 @@
 ---
 # Mirrors the global exclude in .codacy/codacy.config.json, which the codacy.yml
 # analyze job uses: the agentic fixtures are deliberately messy repositories the
-# benchmark asks agents to fix, and the test fixtures are helper processes the
-# tests spawn.
+# benchmark asks agents to fix, the test fixtures are helper processes the
+# tests spawn and each cases/ bad side breaks a rule on purpose.
 exclude_paths:
   - "benchmarks/agentic/fixtures/**"
   - "tests/fixtures/**"
+  - "cases/**"
 engines:
   lizard:
     # npm generates these files. OSV and Trivy scan their dependencies.
