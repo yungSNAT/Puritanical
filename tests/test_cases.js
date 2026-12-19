@@ -2,8 +2,8 @@
 /* global require -- Node.js runtime */
 // The cases/ suite: each invented bad/good pair cites a rule that
 // skills/puritanical/SKILL.md states word for word, and its good side is
-// smaller by the measures the agentic benchmark records (non-blank lines,
-// files, package.json dependencies). It does not judge the code itself.
+// smaller in non-blank lines, with no more files or package.json
+// dependencies. It neither runs nor judges the code itself.
 // Run: node --test tests/test_cases.js
 
 const { test } = require('node:test');
@@ -24,15 +24,18 @@ function measure(dir) {
   return { lines, files: files.length, deps };
 }
 
-test('the suite holds 10 cases', () => {
+test('the suite holds 10 cases, each citing a different rule', () => {
   assert.equal(NAMES.length, 10);
+  const rules = NAMES.map((name) => readJson(under(CASES, name, 'case.json')).rule);
+  assert.equal(new Set(rules).size, 10);
 });
 
 for (const name of NAMES) {
   test(`${name}: cites a stated rule and its good side is smaller`, () => {
     const dir = under(CASES, name);
+    assert.deepEqual(listDir(dir).sort(), ['bad', 'case.json', 'good']);
     const meta = readJson(under(dir, 'case.json'));
-    assert.ok(SKILL.includes(meta.rule), `rule not in SKILL.md: ${meta.rule}`);
+    assert.ok(meta.rule.length > 10 && SKILL.includes(meta.rule), `rule too short or not in SKILL.md: ${meta.rule}`);
     const measured = { bad: measure(under(dir, 'bad')), good: measure(under(dir, 'good')) };
     assert.deepEqual(measured, meta.expect);
     const { bad, good } = measured;

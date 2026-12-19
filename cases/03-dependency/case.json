@@ -8,8 +8,8 @@
       "deps": 1
     },
     "good": {
-      "lines": 2,
-      "files": 1,
+      "lines": 6,
+      "files": 2,
       "deps": 0
     }
   }

@@ -1,4 +1,4 @@
-// Applies every stock change or none: callers rely on the throw to roll back.
+// Runs inside the caller's transaction: a throw makes the caller roll back every change.
 async function applyStockChanges(tx, changes) {
   try {
     for (const change of changes) {
