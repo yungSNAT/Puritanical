@@ -3082,6 +3082,7 @@
   "exclude": [
     "benchmarks/agentic/fixtures/**",
     "tests/fixtures/**",
+    "cases/**",
     "**/Cargo.lock"
   ]
 }

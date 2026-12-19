@@ -1,0 +1,16 @@
+{
+  "rule": "No unrequested abstractions",
+  "shows": "A formatter base class and registry for the one price format the task asked for.",
+  "expect": {
+    "bad": {
+      "lines": 17,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 2,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "rule": "CSS over JS",
+  "shows": "Event listeners that show a submenu which :hover and :focus-within can show.",
+  "expect": {
+    "bad": {
+      "lines": 14,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 3,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

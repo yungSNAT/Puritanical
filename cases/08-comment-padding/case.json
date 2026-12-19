@@ -1,0 +1,16 @@
+{
+  "rule": "Cut filler, staged contrasts and repetitive summaries.",
+  "shows": "A doc comment that says one thing 5 ways.",
+  "expect": {
+    "bad": {
+      "lines": 11,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 5,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

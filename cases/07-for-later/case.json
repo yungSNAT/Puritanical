@@ -1,0 +1,16 @@
+{
+  "rule": "no boilerplate \"for later\"",
+  "shows": "Empty hook lists and a registration function kept for a later feature.",
+  "expect": {
+    "bad": {
+      "lines": 12,
+      "files": 1,
+      "deps": 0
+    },
+    "good": {
+      "lines": 2,
+      "files": 1,
+      "deps": 0
+    }
+  }
+}

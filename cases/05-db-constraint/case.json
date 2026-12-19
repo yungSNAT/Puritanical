@@ -1,0 +1,16 @@
+{
+  "rule": "DB constraint over app code",
+  "shows": "A check-then-insert for unique emails, which also races, where a UNIQUE constraint holds.",
+  "expect": {
+    "bad": {
+      "lines": 12,
+      "files": 2,
+      "deps": 0
+    },
+    "good": {
+      "lines": 6,
+      "files": 2,
+      "deps": 0
+    }
+  }
+}
