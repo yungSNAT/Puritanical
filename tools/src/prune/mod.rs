@@ -334,17 +334,29 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
             cuts.len() + held.len(),
             held.len()
         ));
-        if o.score {
-            out.say(score("would cut", &found.texts, cuts.iter()));
-        }
-        return Ok(out);
+        return Ok(scored(out, o, "would cut", &found.texts, &cuts));
     }
     if cuts.is_empty() {
         out.say("nothing to cut");
         return Ok(out);
     }
     clean(root, env, "after the finder's build")?;
-    session::apply(root, env, o, (&cuts, &found), out)
+    let (out, kept) = session::apply(root, env, o, (&cuts, &found), out)?;
+    Ok(scored(out, o, "cut", &found.texts, kept))
+}
+
+/// `out`, ending with the `--score` line when `o` asks for it.
+fn scored<'a>(
+    mut out: Out,
+    o: &Opts,
+    verb: &str,
+    texts: &BTreeMap<String, String>,
+    cuts: impl IntoIterator<Item = &'a Cut>,
+) -> Out {
+    if o.score {
+        out.say(score(verb, texts, cuts));
+    }
+    out
 }
 
 /// The `--score` line: the whole lines `cuts` remove from `texts` and the
@@ -352,9 +364,9 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
 fn score<'a>(
     verb: &str,
     texts: &BTreeMap<String, String>,
-    cuts: impl Iterator<Item = &'a Cut>,
+    cuts: impl IntoIterator<Item = &'a Cut>,
 ) -> String {
-    let cuts: Vec<&Cut> = cuts.collect();
+    let cuts: Vec<&Cut> = cuts.into_iter().collect();
     let (mut lines, mut files) = (0, 0);
     for (path, text) in texts {
         let ranges: Vec<Range> = cuts
@@ -484,7 +496,7 @@ mod tests {
         };
         // a.rs keeps 1 of its 3 lines; b.rs is untouched.
         assert_eq!(
-            score("cut", &texts, [&dead].into_iter()),
+            score("cut", &texts, [&dead]),
             "score: cut 2 line(s) in 1 file(s)"
         );
         assert_eq!(

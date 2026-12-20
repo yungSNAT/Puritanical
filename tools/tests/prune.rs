@@ -106,11 +106,6 @@ fn cuts_exactly_the_dead_items_the_tests_allow_and_undo_restores_every_byte() {
          src/util.rs:5 function `used`\nsrc/util.rs:9 function `dead`\n\
          5 candidate(s), 0 risky. Dry run: nothing changed. To cut: puritanical-tools prune --apply -- <check command>\n"
     );
-    // `--score` only adds its line: 21 lines of src/lib.rs and 8 of src/util.rs.
-    assert_eq!(
-        prune(dir, &["--score"]).stdout,
-        dry.stdout + "score: would cut 29 line(s) in 2 file(s)\n"
-    );
     clean(dir);
     assert!(!dir.join(journal::DIR).exists());
 
@@ -268,14 +263,12 @@ fn count_less_checks_need_uncounted(dir: &Path) {
         refused.stderr
     );
     clean(dir);
-    let before = read(dir, "src/lib.rs");
     let out = prune(
         dir,
         &[
             "--apply",
             "--risky",
             "--uncounted",
-            "--score",
             "--",
             "git",
             "status",
@@ -293,15 +286,41 @@ fn count_less_checks_need_uncounted(dir: &Path) {
         "{}",
         out.stdout
     );
-    let after = read(dir, "src/lib.rs");
-    assert!(!after.contains("Ffi") && !after.contains("counted"));
-    // The score matches a recount of the file it cut.
-    assert_eq!(before.lines().count() - after.lines().count(), 8);
     assert!(
-        out.stdout.ends_with("score: cut 8 line(s) in 1 file(s)\n"),
+        !read(dir, "src/lib.rs").contains("Ffi") && !read(dir, "src/lib.rs").contains("counted")
+    );
+}
+
+#[test]
+fn score_adds_one_line_that_a_recount_matches() {
+    let d = repo(&[
+        ("Cargo.toml", MANIFEST),
+        (".gitignore", IGNORE),
+        ("src/lib.rs", LIB_A),
+        ("src/util.rs", UTIL_A),
+    ]);
+    let dir = d.path();
+    // `--score` only adds its line: 21 lines of src/lib.rs and 8 of src/util.rs.
+    assert_eq!(
+        prune(dir, &["--score"]).stdout,
+        prune(dir, &[]).stdout + "score: would cut 29 line(s) in 2 file(s)\n"
+    );
+    clean(dir);
+
+    // A check that always passes keeps every cut, so the run cuts what the dry run counted.
+    let all = ["--apply", "--uncounted", "--score", "--", "git", "status"];
+    let out = prune(dir, &all);
+    assert!(
+        out.stdout
+            .ends_with("5 of 5 cut after 1 check run(s); review with `git diff`; `prune undo` restores, `prune keep` accepts\nscore: cut 29 line(s) in 2 file(s)\n"),
         "{}",
         out.stdout
     );
+    let recount: usize = [("src/lib.rs", LIB_A), ("src/util.rs", UTIL_A)]
+        .iter()
+        .map(|(path, before)| before.lines().count() - read(dir, path).lines().count())
+        .sum();
+    assert_eq!(recount, 29);
 }
 
 /// A check that prints one libtest count line per marker comment in the sources.
