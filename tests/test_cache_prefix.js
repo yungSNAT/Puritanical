@@ -28,7 +28,7 @@ const WRITERS = [
 ];
 const ROOTS = ['bin', 'hooks', 'pi-extension', '.opencode', 'tools/src'];
 const CALL = /(?<!function |fn )\b(?:recordSavings|record_savings)\(/g;
-const UNIT = /(?:^|\n)\s*(?:async\s+)?(?:pub\s+)?(?:function|fn)\s+(\w+)|'((?:tool\.)?execute\.after|experimental\.chat\.messages\.transform)'/g;
+const UNIT = /^[ \t]*(?:pub )?(?:function|fn) (\w+)|'((?:tool\.)?execute\.after|experimental\.chat\.messages\.transform)'/gm;
 
 function sources(rel) {
   const abs = repoPath(...rel.split('/'));
@@ -41,9 +41,8 @@ function writers(rel) {
   const src = readText(repoPath(...rel.split('/')));
   const units = [...src.matchAll(UNIT)].map(m => ({ at: m.index, name: m[1] || m[2] }));
   return [...src.matchAll(CALL)].map(call => {
-    const i = units.findLastIndex(u => u.at < call.index);
-    const end = i + 1 < units.length ? units[i + 1].at : src.length;
-    return { rel, name: units[i].name, body: src.slice(units[i].at, end) };
+    const [unit, next] = units.slice(units.findLastIndex(u => u.at < call.index));
+    return { rel, name: unit.name, body: src.slice(unit.at, next ? next.at : src.length) };
   });
 }
 
@@ -58,7 +57,7 @@ test('every savings-ledger writer replaces a tool result before it is first sent
 
 test('the compressor and the command wrapper run before the model sees the result', () => {
   const hooks = readJson(repoPath('.claude-plugin', 'plugin.json')).hooks;
-  const events = script => Object.keys(hooks).filter(e => JSON.stringify(hooks[e]).includes(script));
+  const events = script => Object.entries(hooks).filter(([, v]) => JSON.stringify(v).includes(script)).map(([e]) => e);
   assert.deepEqual(events('puritanical-compress-output'), ['PostToolUse']);
   assert.deepEqual(events('puritanical-run'), ['PreToolUse']);
   const claude = readText(repoPath('bin', 'lib', 'claude.js'));
