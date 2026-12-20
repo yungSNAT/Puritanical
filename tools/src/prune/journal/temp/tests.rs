@@ -100,6 +100,16 @@ fn a_temporary_name_is_distinct_from_the_destination() {
     assert_eq!(tmp, Path::new(&leftover(1)));
 }
 
+/// Only collisions justify trying another name. Preserve all other errors.
+#[test]
+fn a_failed_create_reports_the_first_error() {
+    let err = super::fresh(Path::new("a.rs"), |_| {
+        Err::<(), _>(std::io::Error::other("disk full"))
+    })
+    .expect_err("create failed");
+    assert_eq!(err, format!("{}: disk full", leftover(0)));
+}
+
 /// Neither a write nor undo owns any file that was already there.
 #[test]
 fn a_leftover_file_survives_the_write_and_undo() {
@@ -130,11 +140,9 @@ fn a_leftover_file_survives_the_write_and_undo() {
         assert_eq!(fs::read(root.join(&n)).expect(&n), b"partial");
     }
     assert_eq!(temps(root).len(), 4);
-    assert!(
-        others
-            .iter()
-            .all(|n| fs::read(root.join(n)).expect(n) == b"user")
-    );
+    for n in others {
+        assert_eq!(fs::read(root.join(n)).expect(n), b"user", "{n}");
+    }
 }
 
 /// Safety property: a leftover sibling that is a link is never followed, by
@@ -178,7 +186,7 @@ fn a_leftover_folder_is_passed_over_and_kept() {
     let mut j = Journal::create(root).expect("create");
     j.write("a.rs", b"cut").expect("write");
     assert_eq!(undo(root), Ok(1));
-    assert!(root.join(leftover(0)).is_dir());
+    assert!(root.join(leftover(0)).is_dir(), "undo removed the folder");
     assert_eq!(temps(root), [leftover(0)]);
 }
 
@@ -197,9 +205,7 @@ fn every_name_taken_refuses_the_write_and_changes_nothing() {
     assert!(err.contains("no free temporary name"), "{err}");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
     assert_eq!(temps(root).len(), TRIES);
-    assert!(
-        temps(root)
-            .iter()
-            .all(|n| fs::read(root.join(n)).expect("n") == b"partial")
-    );
+    for n in temps(root) {
+        assert_eq!(fs::read(root.join(&n)).expect(&n), b"partial", "{n}");
+    }
 }

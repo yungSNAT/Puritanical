@@ -262,16 +262,21 @@ fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
     let root = d.path();
     j.record("l", Some((b"target".as_slice(), true)), None)
         .expect("record");
-    std::os::unix::fs::symlink("stale", root.join(".l.puritanical-prune.tmp")).expect("tmp");
+    let siblings = [".l.puritanical-prune.tmp", ".0.puritanical-prune.tmp"];
+    for name in siblings {
+        std::os::unix::fs::symlink("stale", root.join(name)).expect(name);
+    }
     assert_eq!(undo(root), Ok(1));
     assert_eq!(
         fs::read_link(root.join("l")).expect("link"),
         Path::new("target")
     );
-    assert_eq!(
-        fs::read_link(root.join(".l.puritanical-prune.tmp")).expect("existing link"),
-        Path::new("stale")
-    );
+    for name in siblings {
+        assert_eq!(
+            fs::read_link(root.join(name)).expect(name),
+            Path::new("stale")
+        );
+    }
 }
 
 /// Safety property: undo never writes through a link, even one the journal
