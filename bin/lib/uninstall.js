@@ -93,8 +93,9 @@ function uninstallPi(ctx) {
   return n;
 }
 
-// Codex keeps its original removal: the block and its surrounding newlines
-// become one newline.
+// Codex keeps its original removal for a block with text after it: the block
+// and its surrounding newlines become one newline. A block that ends the file
+// goes as install added it.
 function uninstallCodex(ctx) {
   const codexMd = path.join(ENV.homeDir(), '.codex', 'AGENTS.md');
   if (!FENCE.exists(codexMd)) return 0;
@@ -102,7 +103,8 @@ function uninstallCodex(ctx) {
   const { b, e, end: after } = FENCE.fenceSpan(txt);
   if (b === -1) return 0;
   let stripped = txt;
-  if (e !== -1) {
+  if (e !== -1 && /^\n?$/.test(txt.slice(after))) stripped = FENCE.withoutFence(txt);
+  else if (e !== -1) {
     const start = b > 0 && txt.charAt(b - 1) === '\n' ? b - 1 : b;
     let end = after;
     if (txt.charAt(end) === '\n') end++;

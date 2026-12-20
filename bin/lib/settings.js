@@ -133,8 +133,16 @@ function publishNew(tmp, p) {
   }
 }
 
+// Keeps the file's own indent, line ends and final newline (2 spaces, LF and a
+// final newline for a new file), so taking out what install added gives back
+// the bytes it found.
 function writeSettings(p, obj) {
-  writeAtomically(p, JSON.stringify(obj, null, 2) + '\n');
+  let raw = '';
+  try { raw = readSettingsText(p) || ''; } catch {}
+  const indent = raw.match(/\n([ \t]+)\S/);
+  let text = JSON.stringify(obj, null, indent ? indent[1] : 2);
+  if (!raw || raw.endsWith('\n')) text += '\n';
+  writeAtomically(p, raw.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
 }
 
 // ── validateHookFields ─────────────────────────────────────────────────────
