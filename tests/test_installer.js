@@ -441,6 +441,7 @@ test('--stats reports the ledger and changes nothing', () => {
   assert.match(r.out, /88,967 chars/);
   assert.match(r.out, /22,241 tokens/);   // chars / 4, floored
   assert.match(r.out, /18 compressed/);
+  assert.match(r.out, /Trims happen before the text is first sent, so they cannot invalidate a cached prefix\./);
   assert.equal(readText(ledger), before, '--stats must be read-only');
   assert.equal(listDir(cfg).length, 1, '--stats must not create files');
 });

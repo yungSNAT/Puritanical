@@ -247,7 +247,8 @@ function printStats(c, opts) {
   process.stdout.write(`  saved:      ${c.green(fmt(chars) + ' chars')}  (~${fmt(tokens)} tokens)\n`);
   process.stdout.write(`  outputs:    ${fmt(stats.events)} compressed, ${fmt(per)} chars each on average\n\n`);
   process.stdout.write(c.dim('  A floor, not an estimate: every saved byte also stops being re-sent\n'));
-  process.stdout.write(c.dim('  on every later request in that session.\n\n'));
+  process.stdout.write(c.dim('  on every later request in that session.\n'));
+  process.stdout.write(c.dim('  Trims happen before the text is first sent, so they cannot invalidate a cached prefix.\n\n'));
   process.stdout.write(c.dim(`  ledger: ${p}\n`));
   process.stdout.write(c.dim('  per-transcript detail: cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay (in a repo clone)\n'));
 }
