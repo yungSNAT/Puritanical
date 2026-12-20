@@ -76,7 +76,7 @@ Every check below is public and you can run it yourself.
 - **Releases.** Each prebuilt `puritanical-tools` binary on the [releases page](https://github.com/yungSNAT/Puritanical/releases) has a `SHA256SUMS` entry and a signed provenance attestation: `gh attestation verify <binary> --repo yungSNAT/Puritanical`. [Steps](INSTALL.md)
 - **Scans.** CodeQL, OSV-Scanner, Codacy, SonarQube Cloud, OpenSSF Scorecard and OpenSSF Best Practices results are behind the badges at the top.
 
-These checks show the code works as written. They do not measure token or cost savings; see [the usage notes](docs/usage.md) for what has and has not been measured.
+These checks show the code works as written. They do not measure token or cost savings; see [the usage notes](docs/usage.md) for what has and has not been measured. The savings that `--stats` counts are trims made before a tool result is first sent to the model, so they cannot invalidate a cached prompt prefix. [Details](docs/usage.md#where-the-savings-show-up)
 
 ## FAQ
 

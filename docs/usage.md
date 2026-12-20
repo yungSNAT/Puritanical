@@ -69,6 +69,8 @@ puritanical: tool-output savings
   outputs:    18 compressed, 4,943 chars each on average
 ```
 
+Every trim counted there happens before the text is first sent to the model: the hook, command wrapper or MCP proxy replaces a tool result on its way in. A provider's prompt cache holds a prefix only while it stays byte-identical, so a trim of text already sent would force the rest of the conversation to be written to the cache again. A trim made before the first send cannot, which `tests/test_cache_prefix.js` checks for every writer of the ledger. One path is outside the count: OpenCode's request-time pass can compress a tool part already sent uncompressed (for example, one recorded before installation), which can cost one cache rewrite from that part onward, and it records nothing in the ledger.
+
 In Claude Code the statusline badge carries the same number live: `[PURITANICAL] ⇣22k tok`. Pi shows it in the footer for the current session.
 
 This is the **input axis only**, and deliberately so. Chars elided have a real baseline, since the hook knows exactly what it cut. The output axis has none: there is no way to know what the model would have written without the ruleset, so no counter can measure it. Benchmark arms measured it for Chisle's earlier prose rules; the current prose rules have not been measured. A number that blended the two would be inventing the interesting half.
