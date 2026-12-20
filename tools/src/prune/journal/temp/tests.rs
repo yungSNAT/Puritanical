@@ -19,6 +19,11 @@ fn leftover(k: usize) -> String {
     format!(".{k}{SUFFIX}")
 }
 
+/// Leftovers beside `a.rs`: a sibling of this version and one of an older version.
+fn leftovers() -> [String; 2] {
+    [leftover(0), format!(".a.rs{SUFFIX}")]
+}
+
 /// A name of `len` bytes ending in `.rs`.
 fn long_name(len: usize) -> String {
     format!("{}.rs", "a".repeat(len - 3))
@@ -63,7 +68,7 @@ fn write_failing_at(root: &Path, name: &str, fail_at: usize, once: bool) -> bool
 fn a_failure_at_any_step_never_loses_the_original() {
     let name = long_name(250);
     for once in [false, true] {
-        let mut steps = 0;
+        let (mut steps, mut done) = (0, false);
         for fail_at in 0..100 {
             let d = tempfile::tempdir().expect("temp dir");
             let root = d.path();
@@ -79,10 +84,11 @@ fn a_failure_at_any_step_never_loses_the_original() {
             assert_eq!(fs::read(root.join(&name)).expect(&at), b"orig", "{at}");
             steps = fail_at;
             if ok {
+                done = true;
                 break;
             }
         }
-        assert!(steps > 5, "only {steps} steps");
+        assert!(done && steps > 5, "done {done} after {steps} steps");
     }
 }
 
@@ -97,11 +103,15 @@ fn a_leftover_file_is_not_overwritten_and_undo_removes_it() {
     for n in others {
         fs::write(root.join(n), "user").expect("other");
     }
-    fs::write(root.join(leftover(0)), "partial").expect("leftover");
+    for n in leftovers() {
+        fs::write(root.join(n), "partial").expect("leftover");
+    }
     let mut j = Journal::create(root).expect("create");
     j.write("a.rs", b"cut").expect("write");
-    assert_eq!(fs::read(root.join(leftover(0))).expect("kept"), b"partial");
-    assert_eq!(temps(root), [leftover(0), others[1].to_string()]);
+    for n in leftovers() {
+        assert_eq!(fs::read(root.join(&n)).expect(&n), b"partial");
+    }
+    assert_eq!(temps(root).len(), 3);
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"cut");
     assert_eq!(undo(root), Ok(1));
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
@@ -124,14 +134,18 @@ fn a_leftover_link_is_never_followed() {
     fs::write(&target, "outside").expect("target");
     let root = d.path();
     fs::write(root.join("a.rs"), "orig").expect("write");
-    std::os::unix::fs::symlink(&target, root.join(leftover(0))).expect("link");
+    for n in leftovers() {
+        std::os::unix::fs::symlink(&target, root.join(n)).expect("link");
+    }
     let mut j = Journal::create(root).expect("create");
     j.write("a.rs", b"cut").expect("write");
-    assert_eq!(fs::read_link(root.join(leftover(0))).expect("link"), target);
+    for n in leftovers() {
+        assert_eq!(fs::read_link(root.join(&n)).expect(&n), target);
+    }
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"cut");
     assert_eq!(undo(root), Ok(1));
-    assert!(fs::symlink_metadata(root.join(leftover(0))).is_err());
+    assert!(temps(root).is_empty());
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
 }
