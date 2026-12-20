@@ -5,7 +5,7 @@
 
 use super::{Entries, original};
 #[cfg(unix)]
-use super::{io, remove_entry, sync_dir, temp_of};
+use super::{rename, sync_dir, temp};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -52,13 +52,13 @@ pub fn read_link_bytes(_: &Path) -> Option<Vec<u8>> {
 /// Makes `path` a symbolic link to `target`, replacing what is there.
 #[cfg(unix)]
 pub(super) fn make_link(path: &Path, target: &[u8]) -> Result<(), String> {
-    let tmp = temp_of(path);
-    if let Ok(m) = fs::symlink_metadata(&tmp) {
-        remove_entry(&tmp, &m)?;
-    }
     let to = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(target);
-    std::os::unix::fs::symlink(to, &tmp).map_err(io(&tmp))?;
-    fs::rename(&tmp, path).map_err(io(path))?;
+    let (tmp, ()) = temp::fresh(path, |t| std::os::unix::fs::symlink(to, t))?;
+    let moved = rename(&tmp, path);
+    if moved.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    moved?;
     sync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 

@@ -5,6 +5,7 @@
 //! restore the original bytes after a finished, failed or crashed run.
 
 mod link;
+mod temp;
 
 use super::{io, safe_path, walk};
 use link::{Node, beneath_no_link, look, make_link, under_link};
@@ -145,6 +146,11 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .create_new(true)
         .open(path)
         .map_err(io(path))?;
+    fill(&mut f, path, bytes)
+}
+
+/// Writes `bytes` to the new file `f` at `path` and flushes it to disk.
+fn fill(f: &mut fs::File, path: &Path, bytes: &[u8]) -> Result<(), String> {
     step()?;
     f.write_all(bytes).map_err(io(path))?;
     step()?;
@@ -163,35 +169,37 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The temporary sibling an atomic replace of `path` writes first.
-fn temp_of(path: &Path) -> PathBuf {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    path.with_file_name(format!(".{name}.puritanical-prune.tmp"))
-}
-
 /// Replaces (or creates) `path` with `bytes` atomically, keeping its
 /// permissions: the file holds either the old or the new bytes at every moment.
-/// Never follows a symlink at `path` or its temp sibling.
+/// Never follows a symlink at `path` or its temp sibling, and on failure
+/// removes the temp sibling it made, leaving `path` as it was.
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).ok();
-    let perms = meta
-        .as_ref()
-        .filter(|m| m.is_file())
-        .map(fs::Metadata::permissions);
-    let tmp = temp_of(path);
-    write_synced(&tmp, bytes)?;
-    if let Some(p) = perms {
-        fs::set_permissions(&tmp, p).map_err(io(&tmp))?;
+    step()?;
+    let new = |t: &Path| OpenOptions::new().write(true).create_new(true).open(t);
+    let (tmp, mut f) = temp::fresh(path, new)?;
+    let filled = fill(&mut f, &tmp, bytes);
+    drop(f);
+    let moved = filled.and_then(|()| swap(&tmp, path, meta.as_ref()));
+    if moved.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    moved?;
+    sync_dir(path.parent().unwrap_or(Path::new(".")))
+}
+
+/// Renames the filled `tmp` over `path`, giving it the permissions of the file
+/// `meta` describes.
+fn swap(tmp: &Path, path: &Path, meta: Option<&fs::Metadata>) -> Result<(), String> {
+    if let Some(m) = meta.filter(|m| m.is_file()) {
+        fs::set_permissions(tmp, m.permissions()).map_err(io(tmp))?;
     }
     // Elsewhere a rename replaces a link in one step, without following it.
     #[cfg(windows)]
     if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
-        remove_entry(path, &m)?;
+        remove_entry(path, m)?;
     }
-    rename(&tmp, path)?;
-    sync_dir(path.parent().unwrap_or(Path::new(".")))
+    rename(tmp, path)
 }
 
 /// The journal folder of `root`, refused when it or its subfolders are not plain folders.
@@ -598,7 +606,7 @@ fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
             }
         }
     }
-    let _ = fs::remove_file(temp_of(path));
+    temp::clear_beside(path);
     Ok(())
 }
 
