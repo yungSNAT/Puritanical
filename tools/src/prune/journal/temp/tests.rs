@@ -145,7 +145,7 @@ fn a_leftover_link_is_never_followed() {
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"cut");
     assert_eq!(undo(root), Ok(1));
-    assert!(temps(root).is_empty());
+    assert_eq!(temps(root), Vec::<String>::new());
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
 }

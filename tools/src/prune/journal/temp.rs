@@ -26,7 +26,7 @@ pub(super) fn fresh<T>(
         let tmp = path.with_file_name(format!(".{k}{SUFFIX}"));
         match make(&tmp) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-            made => return made.map_err(io(&tmp)).map(|t| (tmp, t)),
+            got => return got.map_err(io(&tmp)).map(|t| (tmp, t)),
         }
     }
     Err(format!(
