@@ -606,7 +606,6 @@ fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
             }
         }
     }
-    temp::clear_beside(path);
     Ok(())
 }
 

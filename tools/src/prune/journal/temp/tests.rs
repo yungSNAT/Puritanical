@@ -92,14 +92,25 @@ fn a_failure_at_any_step_never_loses_the_original() {
     }
 }
 
-/// Safety property: a sibling a crashed run left is neither overwritten nor
-/// used; a later `undo` removes it and only it.
+/// A missing destination must never serve as its own temporary file.
 #[test]
-fn a_leftover_file_is_not_overwritten_and_undo_removes_it() {
+fn a_temporary_name_is_distinct_from_the_destination() {
+    let path = leftover(0);
+    let (tmp, ()) = super::fresh(Path::new(&path), |_| Ok(())).expect("free name");
+    assert_eq!(tmp, Path::new(&leftover(1)));
+}
+
+/// Neither a write nor undo owns any file that was already there.
+#[test]
+fn a_leftover_file_survives_the_write_and_undo() {
     let d = tempfile::tempdir().expect("temp dir");
     let root = d.path();
     fs::write(root.join("a.rs"), "orig").expect("write");
-    let others = [".keep", "x.puritanical-prune.tmp"];
+    let others = [
+        ".keep",
+        "x.puritanical-prune.tmp",
+        ".notes.puritanical-prune.tmp",
+    ];
     for n in others {
         fs::write(root.join(n), "user").expect("other");
     }
@@ -111,11 +122,14 @@ fn a_leftover_file_is_not_overwritten_and_undo_removes_it() {
     for n in leftovers() {
         assert_eq!(fs::read(root.join(&n)).expect(&n), b"partial");
     }
-    assert_eq!(temps(root).len(), 3);
+    assert_eq!(temps(root).len(), 4);
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"cut");
     assert_eq!(undo(root), Ok(1));
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
-    assert_eq!(temps(root), [others[1]]);
+    for n in leftovers() {
+        assert_eq!(fs::read(root.join(&n)).expect(&n), b"partial");
+    }
+    assert_eq!(temps(root).len(), 4);
     assert!(
         others
             .iter()
@@ -124,7 +138,7 @@ fn a_leftover_file_is_not_overwritten_and_undo_removes_it() {
 }
 
 /// Safety property: a leftover sibling that is a link is never followed, by
-/// the write or by `undo`, which unlinks it and leaves its target alone.
+/// the write or by `undo`. Both the link and its target survive.
 #[cfg(unix)]
 #[test]
 fn a_leftover_link_is_never_followed() {
@@ -145,7 +159,9 @@ fn a_leftover_link_is_never_followed() {
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"cut");
     assert_eq!(undo(root), Ok(1));
-    assert_eq!(temps(root), Vec::<String>::new());
+    for n in leftovers() {
+        assert_eq!(fs::read_link(root.join(&n)).expect(&n), target);
+    }
     assert_eq!(fs::read(&target).expect("target"), b"outside");
     assert_eq!(fs::read(root.join("a.rs")).expect("a"), b"orig");
 }

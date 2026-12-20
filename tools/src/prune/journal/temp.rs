@@ -5,8 +5,7 @@
 //! still has room beside it, and it is made with create-new semantics, so a
 //! leftover from a crashed run is never overwritten or followed.
 
-use super::{io, remove_entry};
-use std::fs;
+use super::io;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -24,35 +23,19 @@ pub(super) fn fresh<T>(
 ) -> Result<(PathBuf, T), String> {
     for k in 0..TRIES {
         let tmp = path.with_file_name(format!(".{k}{SUFFIX}"));
+        // Undo can restore a missing file whose own name looks temporary.
+        if tmp.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
+            continue;
+        }
         match make(&tmp) {
             Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
             got => return got.map_err(io(&tmp)).map(|t| (tmp, t)),
         }
     }
     Err(format!(
-        "{}: no free temporary name beside it; remove the `*{SUFFIX}` files there",
+        "{}: no free temporary name beside it after {TRIES} attempts",
         path.display()
     ))
-}
-
-/// Removes the temporary siblings a crashed run left beside `path`,
-/// unlinking each without following it. Folders are left alone.
-pub(super) fn clear_beside(path: &Path) {
-    let Some(entries) = path.parent().and_then(|p| fs::read_dir(p).ok()) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let ours = name
-            .to_str()
-            .is_some_and(|n| n.starts_with('.') && n.ends_with(SUFFIX));
-        match fs::symlink_metadata(entry.path()) {
-            Ok(m) if ours && !m.is_dir() => {
-                let _ = remove_entry(&entry.path(), &m);
-            }
-            _ => {}
-        }
-    }
 }
 
 #[cfg(test)]
