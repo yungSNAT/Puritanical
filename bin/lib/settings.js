@@ -133,8 +133,17 @@ function publishNew(tmp, p) {
   }
 }
 
+// Keep compact JSON compact. For formatted JSON reuse the indent and line
+// endings. Both layouts keep the original trailing whitespace.
 function writeSettings(p, obj) {
-  writeAtomically(p, JSON.stringify(obj, null, 2) + '\n');
+  let raw = '';
+  try { raw = readSettingsText(p) || ''; } catch {}
+  const body = raw.trimEnd();
+  const indent = body.match(/\n([ \t]+)\S/);
+  const compact = body && !body.includes('\n');
+  const text = JSON.stringify(obj, null, compact ? 0 : indent?.[1] || 2);
+  const formatted = body.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text;
+  writeAtomically(p, formatted + (raw ? raw.slice(body.length) : '\n'));
 }
 
 // ── validateHookFields ─────────────────────────────────────────────────────
