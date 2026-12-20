@@ -12,7 +12,7 @@ puritanical-tools prune --repo <repo> keep   # accept the cuts and drop the jour
 
 `--repo` defaults to the current folder, which must be the top of a Git work tree; `undo` and `keep` may come before or after it. The check after `--` runs as given, without a shell; for a pipeline pass `sh -c '...'` (on Windows, `pwsh -c '...'` or Git's `sh`).
 
-`--score` ends a dry run, or an `--apply` run that tries cuts, with one line summing what it would cut or did cut, such as `score: cut 8 line(s) in 1 file(s); adds 0 new files and 0 dependencies`. Lines are whole lines removed; prune only deletes, so it never adds a file or a dependency.
+`--score` ends a dry run, or an `--apply` run that tries cuts, with one line summing what it would cut or did cut, such as `score: cut 8 line(s) in 1 file(s)`. Lines are whole lines removed; prune only deletes, so it never adds a file or a dependency.
 
 ## What it finds
 

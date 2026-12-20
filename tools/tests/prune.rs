@@ -109,8 +109,7 @@ fn cuts_exactly_the_dead_items_the_tests_allow_and_undo_restores_every_byte() {
     // `--score` only adds its line: 21 lines of src/lib.rs and 8 of src/util.rs.
     assert_eq!(
         prune(dir, &["--score"]).stdout,
-        dry.stdout
-            + "score: would cut 29 line(s) in 2 file(s); adds 0 new files and 0 dependencies\n"
+        dry.stdout + "score: would cut 29 line(s) in 2 file(s)\n"
     );
     clean(dir);
     assert!(!dir.join(journal::DIR).exists());
@@ -299,8 +298,7 @@ fn count_less_checks_need_uncounted(dir: &Path) {
     // The score matches a recount of the file it cut.
     assert_eq!(before.lines().count() - after.lines().count(), 8);
     assert!(
-        out.stdout
-            .ends_with("score: cut 8 line(s) in 1 file(s); adds 0 new files and 0 dependencies\n"),
+        out.stdout.ends_with("score: cut 8 line(s) in 1 file(s)\n"),
         "{}",
         out.stdout
     );

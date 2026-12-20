@@ -348,7 +348,7 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
 }
 
 /// The `--score` line: the whole lines `cuts` remove from `texts` and the
-/// files they change. Prune only deletes, so it adds no file or dependency.
+/// files they change.
 fn score<'a>(
     verb: &str,
     texts: &BTreeMap<String, String>,
@@ -368,7 +368,7 @@ fn score<'a>(
             files += 1;
         }
     }
-    format!("score: {verb} {lines} line(s) in {files} file(s); adds 0 new files and 0 dependencies")
+    format!("score: {verb} {lines} line(s) in {files} file(s)")
 }
 
 /// Makes risky each cut in a file Git does not track: Git holds no copy of
@@ -485,11 +485,11 @@ mod tests {
         // a.rs keeps 1 of its 3 lines; b.rs is untouched.
         assert_eq!(
             score("cut", &texts, [&dead].into_iter()),
-            "score: cut 2 line(s) in 1 file(s); adds 0 new files and 0 dependencies"
+            "score: cut 2 line(s) in 1 file(s)"
         );
         assert_eq!(
             score("would cut", &texts, std::iter::empty()),
-            "score: would cut 0 line(s) in 0 file(s); adds 0 new files and 0 dependencies"
+            "score: would cut 0 line(s) in 0 file(s)"
         );
     }
 
