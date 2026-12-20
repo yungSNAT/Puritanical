@@ -33,24 +33,7 @@ fn grep_output_keeps_the_first_match_of_every_file() {
     }
 }
 
-#[test]
-fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
-    let names = [
-        (10, r"C:\my dir\main.rs"),
-        (12, "Build Notes"),
-        (13, "src/a: b.rs"),
-        (14, "src/error: log.rs"),
-        (15, r"C:\error logs"),
-        (16, "D:/my dir/file"),
-        (18, "error log.txt"),
-    ];
-    let errors = [
-        (8, r"?:\error logs"),
-        (5, "error: opening src/a.rs"),
-        (17, "error reading file"),
-        (20, "error: no such file"),
-        (23, "error reading file."),
-    ];
+fn grouped_output(names: &[(usize, &str)], errors: &[(usize, &str)]) -> String {
     let mut grouped = Vec::new();
     for f in 0..30 {
         if let Some((_, name)) = names.iter().find(|(n, _)| *n == f) {
@@ -70,7 +53,28 @@ fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
             grouped.push(format!("{}:    // TODO: case {f}.{m}", 10 + m));
         }
     }
-    let out = squeeze(&grouped.join("\n"));
+    grouped.join("\n")
+}
+
+#[test]
+fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
+    let names = [
+        (10, r"C:\my dir\main.rs"),
+        (12, "Build Notes"),
+        (13, "src/a: b.rs"),
+        (14, "src/error: log.rs"),
+        (15, r"C:\error logs"),
+        (16, "D:/my dir/file"),
+        (18, "error log.txt"),
+    ];
+    let errors = [
+        (5, "error: opening src/a.rs"),
+        (8, r"?:\error logs"),
+        (17, "error reading file"),
+        (20, "error: no such file"),
+        (23, "error reading file."),
+    ];
+    let out = squeeze(&grouped_output(&names, &errors));
     for f in 0..30 {
         assert!(out.contains(&format!("TODO: case {f}.0\n")), "{f}: {out}");
     }
