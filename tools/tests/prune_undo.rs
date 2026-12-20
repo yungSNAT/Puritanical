@@ -293,7 +293,9 @@ fn the_journal_restores_original_bytes_after_a_crash_at_any_step() {
         fs::read(root.join("a.rs")).expect("a"),
         "orig\r\n\u{e9}".as_bytes()
     );
-    assert!(!root.join(".a.rs.puritanical-prune.tmp").exists() && !j_dir.exists());
+    // The journal cannot prove who created this sibling from its name alone.
+    assert_eq!(read(root, ".a.rs.puritanical-prune.tmp"), "partial");
+    assert!(!j_dir.exists(), "undo left the recovered journal behind");
 
     let mut j = Journal::create(root).expect("create");
     j.write("a.rs", b"v1").expect("write");
