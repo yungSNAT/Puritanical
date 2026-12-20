@@ -124,6 +124,8 @@ fn r_a_chain_is_filtered_only_when_each_command_that_prints_is_recognised() {
         ("cd - && git status", 0),
         ("cd \"-\" && git status", 0),
         ("cd '-' && git status", 0),
+        ("cd \\- && git status", 0),
+        ("cd app \\- && git status", 0),
         ("cd app | cat m.py && git status", 0),
         ("export -p; git status", 0),
         ("export; git status", 0),
@@ -136,6 +138,10 @@ fn r_a_chain_is_filtered_only_when_each_command_that_prints_is_recognised() {
         // An escaped quote outside quotes pairs with no quote.
         ("git log --grep=\\' ; cat m.py ; git log --grep=\\'", 0),
         ("git status \\\"; cat m.py; \\\"", 0),
+        // ANSI-C quoting pairs its quotes unlike `strip_quotes`.
+        ("echo $'it\\'s'", 0),
+        ("git status $'it\\'s'", 0),
+        ("git status $'a'", 0),
         // A quote in a comment opens no quoted run.
         ("git status # don't\ncat m.py # it's here", 0),
         ("git status # \"draft\ncat m.py", 0),
@@ -238,6 +244,7 @@ fn r_only_tests_and_plain_installs_are_wrappable() {
         ("docker-compose pull", false),
         ("cargo run --release", false),
         ("grep -rn TODO src", false),
+        ("npm test $'it\\'s'", false),
     ];
     for &(cmd, expected) in cases {
         assert_eq!(wrappable(&u16_from_str(cmd)), expected, "command: {cmd:?}");
