@@ -5,6 +5,19 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.0] - 2026-12-20
+
+### Added
+
+- `puritanical-tools prune --score` ends a dry run, or an `--apply` run that tries cuts, with one line summing the lines and files it would cut or did cut (#116).
+- The installer's `--stats` report and `docs/usage.md` now state that counted trims happen before text is first sent, so they cannot invalidate a cached prompt prefix; a new test checks this for every writer of the ledger (#117).
+- A `cases/` suite of 10 invented bad and good changes, each checked in CI (#112).
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.5.0; the Wasm core crate is 4.5.0 and its source is unchanged since 4.4.1.
+- Updated CI and the README: a cargo-fuzz target for the core crate (#110, #111), SonarCloud exclusions for the `cases/` suite and a pinned import-coverage workflow (#113, #114, #115), and OpenSSF Best Practices and Scorecard badges (#109, #110).
+
 ## [4.4.1] - 2026-12-18
 
 ### Changed
