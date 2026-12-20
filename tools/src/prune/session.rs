@@ -512,13 +512,13 @@ fn clear_and_err(root: &Path, err: String) -> String {
     }
 }
 
-pub(super) fn apply(
+pub(super) fn apply<'a>(
     root: &Path,
     env: &HashMap<String, String>,
     o: &Opts,
-    (cuts, found): (&[Cut], &super::rust::Found),
+    (cuts, found): (&'a [Cut], &super::rust::Found),
     mut out: Out,
-) -> Result<Out, String> {
+) -> Result<(Out, Vec<&'a Cut>), String> {
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
         .trim()
         .to_string();
@@ -558,7 +558,7 @@ pub(super) fn apply(
         Err(e) => return Err(format!("{e}{}", s.abandon())),
     };
     finish_apply(&mut s, &mut out, &kept, (&rejected, &broke))?;
-    Ok(out)
+    Ok((out, kept.iter().map(|&i| &cuts[i]).collect()))
 }
 
 fn report(

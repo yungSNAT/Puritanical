@@ -12,6 +12,8 @@ puritanical-tools prune --repo <repo> keep   # accept the cuts and drop the jour
 
 `--repo` defaults to the current folder, which must be the top of a Git work tree; `undo` and `keep` may come before or after it. The check after `--` runs as given, without a shell; for a pipeline pass `sh -c '...'` (on Windows, `pwsh -c '...'` or Git's `sh`).
 
+`--score` ends a dry run, or an `--apply` run that tries cuts, with one line summing what it would cut or did cut, such as `score: cut 8 line(s) in 1 file(s)`. Lines are whole lines removed; prune only deletes, so it never adds a file or a dependency.
+
 ## What it finds
 
 Rust only, in a Cargo workspace at the repository root: functions, constants, statics, structs, enums, unions, type aliases, traits, and methods and associated constants of inherent `impl` blocks that rustc reports as `dead_code`. A struct, enum, union or trait goes together with the `impl` blocks in the same module that name it by its bare name (`impl S`, `impl Tr for S<u8>`, but not `impl<S> Tr for S`, whose `S` is a type parameter). An `impl` of `&S`, `Box<S>`, `super::S` or `dyn Tr`, or one a macro writes, goes with no type, so cutting `S` or `Tr` alone fails to compile in a build the check compiles and is not kept.
