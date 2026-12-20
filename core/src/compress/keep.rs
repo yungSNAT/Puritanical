@@ -83,16 +83,15 @@ fn is_grep_row(l: &[u16]) -> bool {
 /// whitespace and no `:` (an error line has one), and a `/` or `\` or a file
 /// extension.
 fn is_spaced_path(l: &[u16]) -> bool {
-    let (Some(&first), Some(&last)) = (l.first(), l.last()) else {
-        return false;
-    };
     let ext = l.iter().rposition(|&u| u == 0x002E).is_some_and(|d| {
         (2..=9).contains(&(l.len() - d)) && l[d + 1..].iter().all(|&u| is_name_unit(u))
     });
-    !is_js_whitespace(first)
-        && !is_js_whitespace(last)
-        && !l.contains(&0x003A)
-        && (ext || l.iter().any(|&u| u == 0x002F || u == 0x005C))
+    l.first().zip(l.last()).is_some_and(|(&first, &last)| {
+        !is_js_whitespace(first)
+            && !is_js_whitespace(last)
+            && !l.contains(&0x003A)
+            && (ext || l.iter().any(|&u| u == 0x002F || u == 0x005C))
+    })
 }
 
 /// A letter or digit, as a file extension holds.
