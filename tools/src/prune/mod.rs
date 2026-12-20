@@ -11,11 +11,11 @@ mod session;
 
 use crate::{Ctx, Out};
 use edit::Range;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub const USAGE: &str = "usage: puritanical-tools prune [--repo <dir>] [--apply] [--risky] [--uncounted] [-- <check command>...]
+pub const USAGE: &str = "usage: puritanical-tools prune [--repo <dir>] [--apply] [--risky] [--uncounted] [--score] [-- <check command>...]
        puritanical-tools prune undo|keep [--repo <dir>]";
 
 /// Formats an I/O error with the path it concerns.
@@ -117,11 +117,16 @@ pub fn walk(root: &Path, rel: &str) -> Result<(PathBuf, Option<usize>), String> 
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one field per command-line flag"
+)]
 struct Opts {
     repo: Option<PathBuf>,
     apply: bool,
     risky: bool,
     uncounted: bool,
+    score: bool,
     check: Vec<String>,
 }
 
@@ -137,6 +142,7 @@ fn parse(mut rest: &[String]) -> Option<(&str, Opts)> {
             "--apply" => o.apply = true,
             "--risky" => o.risky = true,
             "--uncounted" => o.uncounted = true,
+            "--score" => o.score = true,
             "--" if sub.is_empty() => {
                 o.check = tail.to_vec();
                 break;
@@ -148,7 +154,7 @@ fn parse(mut rest: &[String]) -> Option<(&str, Opts)> {
     let ok = if sub.is_empty() {
         o.check.is_empty() != o.apply
     } else {
-        !(o.apply || o.risky || o.uncounted)
+        !(o.apply || o.risky || o.uncounted || o.score)
     };
     ok.then_some((sub, o))
 }
@@ -328,6 +334,9 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
             cuts.len() + held.len(),
             held.len()
         ));
+        if o.score {
+            out.say(score("would cut", &found.texts, cuts.iter()));
+        }
         return Ok(out);
     }
     if cuts.is_empty() {
@@ -336,6 +345,30 @@ fn prune(root: &Path, env: &HashMap<String, String>, o: &Opts) -> Result<Out, St
     }
     clean(root, env, "after the finder's build")?;
     session::apply(root, env, o, (&cuts, &found), out)
+}
+
+/// The `--score` line: the whole lines `cuts` remove from `texts` and the
+/// files they change. Prune only deletes, so it adds no file or dependency.
+fn score<'a>(
+    verb: &str,
+    texts: &BTreeMap<String, String>,
+    cuts: impl Iterator<Item = &'a Cut>,
+) -> String {
+    let cuts: Vec<&Cut> = cuts.collect();
+    let (mut lines, mut files) = (0, 0);
+    for (path, text) in texts {
+        let ranges: Vec<Range> = cuts
+            .iter()
+            .filter(|c| c.path == *path)
+            .flat_map(|c| c.ranges.iter().copied())
+            .collect();
+        let after = edit::apply(text, &ranges);
+        if after != *text {
+            lines += text.lines().count() - after.lines().count();
+            files += 1;
+        }
+    }
+    format!("score: {verb} {lines} line(s) in {files} file(s); adds 0 new files and 0 dependencies")
 }
 
 /// Makes risky each cut in a file Git does not track: Git holds no copy of
@@ -399,6 +432,7 @@ mod tests {
             &["keep", "--", "x"],
             &["--repo", "r", "undo", "--risky"],
             &["undo", "--uncounted"],
+            &["keep", "--score"],
             &["undo", "keep"],
         ] {
             assert!(parse(&args(bad)).is_none(), "{bad:?}");
@@ -429,6 +463,33 @@ mod tests {
         assert_eq!(
             cut("c.rs", vec![(0, 1), (2, 3), (4, 5)]).label(),
             "c.rs:3 struct `S` and 2 impl blocks"
+        );
+    }
+
+    #[test]
+    fn score_counts_the_whole_lines_and_files_cut() {
+        let a = "fn a() {}\n\nfn dead() {}\n";
+        let texts = BTreeMap::from([
+            ("a.rs".into(), a.into()),
+            ("b.rs".into(), "fn b() {}\n".into()),
+        ]);
+        let at = a.find("fn dead").expect("dead");
+        let dead = Cut {
+            path: "a.rs".into(),
+            ranges: vec![(at, at + "fn dead() {}".len())],
+            kind: "function",
+            name: "dead".into(),
+            line: 3,
+            risky: None,
+        };
+        // a.rs keeps 1 of its 3 lines; b.rs is untouched.
+        assert_eq!(
+            score("cut", &texts, [&dead].into_iter()),
+            "score: cut 2 line(s) in 1 file(s); adds 0 new files and 0 dependencies"
+        );
+        assert_eq!(
+            score("would cut", &texts, std::iter::empty()),
+            "score: would cut 0 line(s) in 0 file(s); adds 0 new files and 0 dependencies"
         );
     }
 

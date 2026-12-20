@@ -244,6 +244,8 @@ fn needs_the_top_of_a_git_work_tree() {
     let usage = prune(plain.path(), &["--frob"]);
     assert_eq!(usage.code, 2);
     assert!(usage.stderr.starts_with("usage: puritanical-tools prune"));
+    assert!(usage.stderr.contains(" [--score] "), "{}", usage.stderr);
+    assert!(include_str!("../../docs/prune.md").contains("`--score`"));
     let out = bin().args(["prune", "--frob"]).output().expect("run");
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).starts_with("usage: puritanical-tools prune"));

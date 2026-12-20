@@ -558,6 +558,9 @@ pub(super) fn apply(
         Err(e) => return Err(format!("{e}{}", s.abandon())),
     };
     finish_apply(&mut s, &mut out, &kept, (&rejected, &broke))?;
+    if o.score {
+        out.say(super::score("cut", &s.orig, kept.iter().map(|&i| &cuts[i])));
+    }
     Ok(out)
 }
 
