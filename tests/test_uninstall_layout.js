@@ -39,10 +39,15 @@ for (const [id, ...dir] of [['codex', '.codex'], ['opencode', '.config', 'openco
 
 test('withoutFence takes a block at the end with exactly the newline before it', () => {
   const block = `${FENCE.FENCE_BEGIN}\nrules\n${FENCE.FENCE_END}`;
-  assert.equal(FENCE.withoutFence(`notes\n\n${block}\n`), 'notes\n');
   assert.equal(FENCE.withoutFence(`notes\n${block}`), 'notes');
   assert.equal(FENCE.withoutFence(`${block}\n`), '');
   assert.equal(FENCE.withoutFence(`notes\n${block}\n\n`), 'notes\n\n');
+});
+
+test('older installs with indistinguishable endings keep one final newline', () => {
+  // The old installer wrote these same bytes for notes with 0, 1 or 2 final newlines.
+  const block = `${FENCE.FENCE_BEGIN}\nrules\n${FENCE.FENCE_END}\n`;
+  assert.equal(FENCE.withoutFence(`notes\n\n${block}`), 'notes\n');
 });
 
 const USER = {
@@ -51,7 +56,7 @@ const USER = {
   permissions: { allow: ['Bash(ls)'], deny: [] },
 };
 
-for (const indent of [2, 4, '\t']) {
+for (const indent of [0, 2, 4, '\t']) {
   for (const eol of ['\n', '\r\n']) {
     for (const last of [true, false]) {
       const name = `${JSON.stringify(indent)} indent, ${JSON.stringify(eol)} line ends, ${last ? 'with' : 'without'} a final newline`;
@@ -69,7 +74,7 @@ for (const indent of [2, 4, '\t']) {
         const installed = readText(settings);
         assert.match(installed, /puritanical-activate/);
         assert.equal(installed.endsWith('\n'), last);
-        assert.equal(installed.includes('\r\n'), eol === '\r\n');
+        assert.equal(installed.includes('\r\n'), before.includes('\r\n'));
         const off = runCLI(['--uninstall', '--only', 'claude', '--config-dir', cfg], env);
         assert.equal(off.status, 0, off.out);
         assert.equal(readText(settings), before);
@@ -77,6 +82,14 @@ for (const indent of [2, 4, '\t']) {
     }
   }
 }
+
+test('settings writes keep multiple final line breaks', () => {
+  const file = path.resolve('settings.json');
+  const before = '{"model":"opus"}\r\n\r\n';
+  writeText(file, before);
+  require('../bin/lib/settings').writeSettings(file, JSON.parse(before));
+  assert.equal(readText(file), before);
+});
 
 test('claude: a new settings.json gets 2 spaces, LF and a final newline', () => {
   const cfg = path.resolve('cfg');

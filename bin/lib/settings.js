@@ -133,16 +133,17 @@ function publishNew(tmp, p) {
   }
 }
 
-// Keeps the file's own indent, line ends and final newline (2 spaces, LF and a
-// final newline for a new file), so taking out what install added gives back
-// the bytes it found.
+// Keep compact JSON compact. For formatted JSON reuse the indent and line
+// endings. Both layouts keep the original trailing whitespace.
 function writeSettings(p, obj) {
   let raw = '';
   try { raw = readSettingsText(p) || ''; } catch {}
-  const indent = raw.match(/\n([ \t]+)\S/);
-  let text = JSON.stringify(obj, null, indent ? indent[1] : 2);
-  if (!raw || raw.endsWith('\n')) text += '\n';
-  writeAtomically(p, raw.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text);
+  const body = raw.trimEnd();
+  const indent = body.match(/\n([ \t]+)\S/);
+  const compact = body && !body.includes('\n');
+  const text = JSON.stringify(obj, null, compact ? 0 : indent?.[1] || 2);
+  const formatted = body.includes('\r\n') ? text.replace(/\n/g, '\r\n') : text;
+  writeAtomically(p, formatted + (raw ? raw.slice(body.length) : '\n'));
 }
 
 // ── validateHookFields ─────────────────────────────────────────────────────
