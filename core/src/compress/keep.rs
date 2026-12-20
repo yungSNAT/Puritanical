@@ -79,11 +79,36 @@ fn is_grep_row(l: &[u16]) -> bool {
         }
 }
 
+/// A path with a space, as `grep` or `rg` prints it above its rows: no edge
+/// whitespace and no `:` (an error line has one), and a `/` or `\` or a file
+/// extension.
+fn is_spaced_path(l: &[u16]) -> bool {
+    let (Some(&first), Some(&last)) = (l.first(), l.last()) else {
+        return false;
+    };
+    let ext = l.iter().rposition(|&u| u == 0x002E).is_some_and(|d| {
+        (2..=9).contains(&(l.len() - d)) && l[d + 1..].iter().all(|&u| is_name_unit(u))
+    });
+    !is_js_whitespace(first)
+        && !is_js_whitespace(last)
+        && !l.contains(&0x003A)
+        && (ext || l.iter().any(|&u| u == 0x002F || u == 0x005C))
+}
+
+/// A letter or digit, as a file extension holds.
+fn is_name_unit(u: u16) -> bool {
+    u < 0x80 && (u as u8).is_ascii_alphanumeric()
+}
+
 /// A path the grep shapes missed: a line above a numbered one, such as a
-/// path with a space or one whose first row starts with a time.
+/// path with a space or one whose first row starts with a time. A line with
+/// a space and no path shape, such as an error, is not one.
 fn is_path_above_row(lines: &[&[u16]], i: usize) -> bool {
     let l = lines[i];
-    !l.is_empty() && !is_numbered(l) && lines.get(i + 1).is_some_and(|n| is_numbered(n))
+    !l.is_empty()
+        && !is_numbered(l)
+        && (is_name(l) || is_spaced_path(l))
+        && lines.get(i + 1).is_some_and(|n| is_numbered(n))
 }
 
 /// Named like a file above a grouped row: a path, or a row such as `5-x`
@@ -143,7 +168,7 @@ fn grep_line<'a>(lines: &[&'a [u16]], i: usize) -> Option<GrepLine<'a>> {
     if let Some((file, _, _)) = parse_grep_match(l).filter(|m| is_path(m.0)) {
         return Some(GrepLine::Match(file));
     }
-    header.then_some(GrepLine::Header)
+    (header || is_path_above_row(lines, i)).then_some(GrepLine::Header)
 }
 
 /// The grep shape of each line of `lines[start..end]`, when 9 in 10 have

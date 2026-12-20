@@ -93,6 +93,37 @@ fn grep_output_keeps_the_first_match_of_every_file() {
 }
 
 #[test]
+fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
+    let mut grouped = Vec::new();
+    for f in 0..30 {
+        grouped.push(if f % 2 == 0 {
+            format!("my dir/m{f}.rs")
+        } else {
+            format!("src/m{f}.rs")
+        });
+        for m in 0..=(f % 3) {
+            if f == 20 && m == 2 {
+                grouped.push("error: no such file".to_string());
+            }
+            grouped.push(format!("{}:    // TODO: case {f}.{m}", 10 + m));
+        }
+    }
+    let out = squeeze(&grouped.join("\n"));
+    for f in 0..30 {
+        assert!(out.contains(&format!("TODO: case {f}.0\n")), "{f}: {out}");
+    }
+    assert!(
+        out.contains("my dir/m14.rs\n10:    // TODO: case 14.0\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("case 20.0\n... +2 more\nerror: no such file\n"),
+        "{out}"
+    );
+    assert!(!out.contains("error: no such file\n12:"), "{out}");
+}
+
+#[test]
 fn grep_output_from_one_file_or_revisited_paths() {
     let mut grouped = Vec::new();
     for f in 0..30 {
