@@ -336,7 +336,9 @@ fn is_silent(seg: &[u16]) -> bool {
     let words = split_ws(seg);
     match words.as_slice() {
         [w] if eq_ascii(w, b"true") || eq_ascii(w, b":") => true,
-        [cd, rest @ ..] if eq_ascii(cd, b"cd") => !rest.iter().any(|w| eq_ascii(w, b"-")),
+        [cd, rest @ ..] if eq_ascii(cd, b"cd") => !rest
+            .iter()
+            .any(|w| eq_ascii(w, b"-") || eq_ascii(w, b"\\-")),
         [export, names @ ..] if eq_ascii(export, b"export") => {
             !names.is_empty()
                 && names
@@ -378,14 +380,23 @@ fn has_quote_after_hash(stripped: &[u16]) -> bool {
     })
 }
 
+fn has_ansi_c_quote(command: &[u16]) -> bool {
+    command.windows(2).any(|w| w == [0x0024, 0x0027])
+}
+
 /// The one command in `command` that prints, classified, or `None` when
 /// another prints too: the filters run over the whole call's output, and
 /// those that read across lines would treat 2 outputs as one. A command
 /// substitution can print from any segment, and a quoted `-` can be `cd -`,
 /// so with either no segment counts as silent. A backslash before a quote
 /// outside quotes escapes it, so the quotes `strip_quotes` paired may hide a
-/// command.
+/// command. A `$'` call is left alone, as the shell pairs its quotes unlike
+/// `strip_quotes`.
 pub(crate) fn classified_command(command: &[u16]) -> Option<Classified> {
+    // ANSI-C quoting, `$'..\'..'`, pairs its quotes unlike `strip_quotes`.
+    if has_ansi_c_quote(command) {
+        return None;
+    }
     let silent_ok = !(command.contains(&0x0060)
         || command.windows(2).any(|w| w == [0x0024, 0x0028])
         || command
@@ -432,6 +443,9 @@ pub fn kinds_for_csv(command: &[u16]) -> Option<Vec<u16>> {
 
 #[must_use]
 pub fn wrappable(segment: &[u16]) -> bool {
+    if has_ansi_c_quote(segment) {
+        return false;
+    }
     let stripped = strip_quotes(segment);
     let Some(c) = classify(trim(&stripped)) else {
         return false;

@@ -4,7 +4,7 @@
 //! grep output, and error-like lines with their location line.
 
 use super::{MAX_SALVAGE_LINE, MAX_SALVAGED, is_ascii_digit, push_capped, salvage_line};
-use crate::filters::parse_grep_match;
+use crate::filters::{is_ascii_alpha, parse_grep_match};
 use crate::utf16::{
     eq_ascii, find_ascii, is_js_whitespace, push_ascii, push_commas, starts_with_ascii,
 };
@@ -79,11 +79,40 @@ fn is_grep_row(l: &[u16]) -> bool {
         }
 }
 
+/// Grouped names can lack an extension and contain colons. Require a path
+/// separator or extension for error-like text, and reject diagnostic prefixes.
+fn is_spaced_path(l: &[u16]) -> bool {
+    if l.first().is_some_and(|&u| is_js_whitespace(u))
+        || l.last().is_some_and(|&u| is_js_whitespace(u))
+    {
+        return false;
+    }
+    if salvage_line(l).is_none() {
+        return true;
+    }
+    let path = match l {
+        [drive, 0x003A, 0x002F | 0x005C, ..] if is_ascii_alpha(*drive) => &l[2..],
+        _ => l,
+    };
+    if let Some(sep) = path.iter().position(|&u| matches!(u, 0x002F | 0x005C)) {
+        return !path[..sep].contains(&0x003A);
+    }
+    !path.contains(&0x003A)
+        && path
+            .iter()
+            .rposition(|&u| u == 0x002E)
+            .is_some_and(|d| is_name(&path[d + 1..]))
+}
+
 /// A path the grep shapes missed: a line above a numbered one, such as a
-/// path with a space or one whose first row starts with a time.
+/// path with a space or one whose first row starts with a time. A line with
+/// a space and no path shape, such as an error, is not one.
 fn is_path_above_row(lines: &[&[u16]], i: usize) -> bool {
     let l = lines[i];
-    !l.is_empty() && !is_numbered(l) && lines.get(i + 1).is_some_and(|n| is_numbered(n))
+    !l.is_empty()
+        && !is_numbered(l)
+        && lines.get(i + 1).is_some_and(|n| is_numbered(n))
+        && (is_name(l) || is_spaced_path(l))
 }
 
 /// Named like a file above a grouped row: a path, or a row such as `5-x`
@@ -143,7 +172,7 @@ fn grep_line<'a>(lines: &[&'a [u16]], i: usize) -> Option<GrepLine<'a>> {
     if let Some((file, _, _)) = parse_grep_match(l).filter(|m| is_path(m.0)) {
         return Some(GrepLine::Match(file));
     }
-    header.then_some(GrepLine::Header)
+    (header || is_path_above_row(lines, i)).then_some(GrepLine::Header)
 }
 
 /// The grep shape of each line of `lines[start..end]`, when 9 in 10 have
@@ -245,10 +274,9 @@ fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
         shown: &[],
         salvaged: 0,
     };
-    for (i, (&line, shape)) in lines[start..end].iter().zip(shapes).enumerate() {
+    for (&line, shape) in lines[start..end].iter().zip(shapes) {
         match shape {
             Some(GrepLine::Header) => p.header(line),
-            None if is_path_above_row(lines, start + i) => p.header(line),
             Some(GrepLine::Match(f)) => p.line(line, f, !p.counts.contains_key(f), false),
             Some(GrepLine::Row) => {
                 let new = std::mem::take(&mut p.first);
