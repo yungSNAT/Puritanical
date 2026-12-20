@@ -127,16 +127,21 @@ function writeFencedRuleset(target, opts, note) {
   return old ? 'installed' : 'refreshed';
 }
 
+// Always one newline after existing text, so uninstall can take back exactly
+// what install added whether or not the file ended with a newline.
 function separator(existing) {
-  if (!existing || existing.slice(-2) === '\n\n') return '';
-  return existing.slice(-1) === '\n' ? '\n' : '\n\n';
+  return existing ? '\n' : '';
 }
 
 // Text with the puritanical block cut out, or null when there is no complete block.
+// A current block that ends the file goes with the one newline install put
+// before it; a pre-4.0.0 install spaced its block differently.
 function withoutFence(txt) {
-  const { b, e, end } = fenceSpan(txt);
+  const { b, e, end, old } = fenceSpan(txt);
   if (e === -1) return null;
-  return closeGap(txt.slice(0, b), txt.slice(end).replace(/^\n/, ''));
+  const tail = txt.slice(end).replace(/^\n/, '');
+  if (!tail && !old) return txt.slice(0, b).replace(/\n$/, '');
+  return closeGap(txt.slice(0, b), tail);
 }
 
 // head + tail, with a run of 3 or more newlines where they meet cut to one blank

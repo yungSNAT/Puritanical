@@ -318,7 +318,7 @@ test('Codex installation separates an unterminated user file from the fenced rul
   assert.equal(result.status, 0, result.out);
   assert.match(result.out, /installed:/);
   const written = readText(target);
-  assert.ok(written.startsWith('user instructions without newline\n\n<!-- puritanical-begin -->\n'));
+  assert.ok(written.startsWith('user instructions without newline\n<!-- puritanical-begin -->\n'));
   assert.match(written, /<!-- puritanical-end -->\n$/);
 });
 
