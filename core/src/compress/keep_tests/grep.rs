@@ -35,30 +35,37 @@ fn grep_output_keeps_the_first_match_of_every_file() {
 
 #[test]
 fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
+    let names = [
+        (10, r"C:\my dir\main.rs"),
+        (12, "Build Notes"),
+        (13, "src/a: b.rs"),
+        (14, "src/error: log.rs"),
+        (15, r"C:\error logs"),
+        (16, "D:/my dir/file"),
+        (18, "error log.txt"),
+    ];
+    let errors = [
+        (8, r"?:\error logs"),
+        (5, "error: opening src/a.rs"),
+        (17, "error reading file"),
+        (20, "error: no such file"),
+        (23, "error reading file."),
+    ];
     let mut grouped = Vec::new();
     for f in 0..30 {
-        grouped.push(match f {
-            10 => r"C:\my dir\main.rs".to_owned(),
-            12 => "Build Notes".to_owned(),
-            13 => "src/a: b.rs".to_owned(),
-            15 => r"C:\error logs".to_owned(),
-            18 => "error log.txt".to_owned(),
-            16 => "D:/my dir/file".to_owned(),
-            _ if f % 2 == 0 => format!("my dir/m{f}.rs"),
-            _ => format!("src/m{f}.rs"),
-        });
+        if let Some((_, name)) = names.iter().find(|(n, _)| *n == f) {
+            grouped.push("--".to_owned());
+            grouped.push((*name).to_owned());
+        } else {
+            grouped.push(format!("my dir/m{f}.rs"));
+        }
         for m in 0..=(f % 3) {
-            if f == 20 && m == 2 {
-                grouped.push("error: no such file".to_string());
-            }
-            if f == 17 && m == 2 {
-                grouped.push("error reading file".to_string());
-            }
-            if f == 23 && m == 2 {
-                grouped.push("error reading file.".to_string());
-            }
-            if f == 11 && m == 2 {
-                grouped.push("  more details".to_string());
+            if m == 2 {
+                if let Some((_, error)) = errors.iter().find(|(n, _)| *n == f) {
+                    grouped.push((*error).to_owned());
+                } else if f == 11 {
+                    grouped.push("  more details".to_owned());
+                }
             }
             grouped.push(format!("{}:    // TODO: case {f}.{m}", 10 + m));
         }
@@ -67,37 +74,16 @@ fn grouped_paths_with_a_space_keep_their_rows_and_an_error_line_is_no_path() {
     for f in 0..30 {
         assert!(out.contains(&format!("TODO: case {f}.0\n")), "{f}: {out}");
     }
-    assert!(
-        out.contains("my dir/m14.rs\n10:    // TODO: case 14.0\n"),
-        "{out}"
-    );
-    for (name, n) in [
-        (r"C:\my dir\main.rs", 10),
-        ("Build Notes", 12),
-        ("src/a: b.rs", 13),
-        (r"C:\error logs", 15),
-        ("error log.txt", 18),
-        ("D:/my dir/file", 16),
-    ] {
-        assert!(
-            out.contains(&format!("{name}\n10:    // TODO: case {n}.0\n")),
-            "{out}"
-        );
+    for (n, name) in names {
+        let first = format!("{name}\n10:    // TODO: case {n}.0\n");
+        assert!(out.contains(&first), "{out}");
     }
-    assert!(
-        out.contains("case 20.0\n... +2 more\nerror: no such file\n"),
-        "{out}"
-    );
-    assert!(!out.contains("error: no such file\n12:"), "{out}");
+    for (n, error) in errors {
+        let kept = format!("case {n}.0\n... +2 more\n{error}\n");
+        assert!(out.contains(&kept), "{out}");
+        assert!(!out.contains(&format!("{error}\n12:")), "{out}");
+    }
     assert!(!out.contains("12:    // TODO: case 11.2"), "{out}");
-    assert!(
-        out.contains("case 17.0\n... +2 more\nerror reading file\n"),
-        "{out}"
-    );
-    assert!(
-        out.contains("case 23.0\n... +2 more\nerror reading file.\n"),
-        "{out}"
-    );
 }
 
 #[test]

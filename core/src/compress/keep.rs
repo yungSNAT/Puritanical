@@ -94,12 +94,14 @@ fn is_spaced_path(l: &[u16]) -> bool {
         [drive, 0x003A, 0x002F | 0x005C, ..] if is_ascii_alpha(*drive) => &l[2..],
         _ => l,
     };
+    if let Some(sep) = path.iter().position(|&u| matches!(u, 0x002F | 0x005C)) {
+        return !path[..sep].contains(&0x003A);
+    }
     !path.contains(&0x003A)
-        && (path.iter().any(|&u| matches!(u, 0x002F | 0x005C))
-            || path
-                .iter()
-                .rposition(|&u| u == 0x002E)
-                .is_some_and(|d| is_name(&path[d + 1..])))
+        && path
+            .iter()
+            .rposition(|&u| u == 0x002E)
+            .is_some_and(|d| is_name(&path[d + 1..]))
 }
 
 /// A path the grep shapes missed: a line above a numbered one, such as a
