@@ -169,10 +169,10 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Replaces (or creates) `path` with `bytes` atomically, keeping its
-/// permissions: the file holds either the old or the new bytes at every moment.
-/// Never follows a symlink at `path` or its temp sibling, and on failure
-/// removes the temp sibling it made, leaving `path` as it was.
+/// Writes through an exclusive sibling and preserves regular file permissions.
+/// On failure before rename, tries to remove only the sibling it created.
+/// Windows removes a destination symlink before rename. A directory sync
+/// error after rename can leave the new file in place.
 fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let meta = fs::symlink_metadata(path).ok();
     step()?;
