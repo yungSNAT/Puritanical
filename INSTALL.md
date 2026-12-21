@@ -312,8 +312,9 @@ command, so the wrapper is on only in `bypassPermissions` mode, never touches a
 program named by a deny or ask `Bash(...)` rule, and skips anything it cannot parse
 safely (subshells, `$(...)`, background jobs, watch mode). Output reaches Claude when
 the command ends, not as it streams. `PURITANICAL_COMPRESS_WRAP=1` turns it on in every
-permission mode (expect prompts for the wrapped command unless you allow it);
-`PURITANICAL_COMPRESS_WRAP=0` turns it off. Neither touches the Antigravity hook below,
+permission mode (expect prompts for the wrapped command unless you allow it; an allow rule
+covering the runner prefix also covers any command run through it, so prefer per-program
+allow rules); `PURITANICAL_COMPRESS_WRAP=0` turns it off. Neither touches the Antigravity hook below,
 which has its own variable. Not on Windows.
 
 Antigravity CLI gets the same wrapper through a `PreToolUse` hook on `run_command`. The

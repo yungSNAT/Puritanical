@@ -220,12 +220,16 @@ function extractText(response) {
   }
   if (typeof response === 'object') {
     const parts = [];
+    let hasStringField = false;
     const { stdout, stderr, output, content, text, result } = response;
     for (const val of [stdout, stderr, output, content, text, result]) {
-      if (typeof val === 'string' && val) parts.push(val);
-      else if (val && typeof val === 'object') { const t = extractText(val); if (t) parts.push(t); }
+      if (typeof val === 'string') {
+        hasStringField = true;
+        if (val) parts.push(val);
+      } else if (val && typeof val === 'object') { const t = extractText(val); if (t) parts.push(t); }
     }
     if (parts.length) return parts.join('\n');
+    if (hasStringField) return null;
     try { return JSON.stringify(response); } catch { return null; }
   }
   return String(response);
@@ -488,8 +492,9 @@ function rebuildResponse(response, updated) {
   if (response == null || typeof response === 'string') return updated;
   if (typeof response === 'object' && !Array.isArray(response)) {
     const { stdout, output, content, text, result } = response;
+    const hasStderr = typeof response.stderr === 'string' && response.stderr.length > 0;
     for (const [key, val] of [['stdout', stdout], ['output', output], ['content', content], ['text', text], ['result', result]]) {
-      if (typeof val === 'string') {
+      if (typeof val === 'string' && (val.length > 0 || (key === 'stdout' && hasStderr))) {
         const out = { ...response, [key]: updated };
         // extractText already folded stderr into the compressed text; leaving
         // the original stderr in place would duplicate it.

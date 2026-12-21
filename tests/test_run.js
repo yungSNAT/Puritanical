@@ -110,6 +110,7 @@ test('antigravity: only PURITANICAL_ANTIGRAVITY_WRAP=1 turns the rewrite on, wit
     assert.deepEqual(agy(agyCall('npm test'), { ...unset, [name]: '1' }), pass, name);
   }
   assert.ok(agy(agyCall('npm test'), { ...unset, PURITANICAL_ANTIGRAVITY_WRAP: '1' }).overwrite, 'the new variable alone');
+  assert.ok(agy(agyCall('npm test'), { ...unset, PURITANICAL_COMPRESS_WRAP: '0', PURITANICAL_ANTIGRAVITY_WRAP: '1' }).overwrite, 'PURITANICAL_COMPRESS_WRAP=0 leaves Antigravity on');
 });
 
 test('antigravity: wraps run_command only with PURITANICAL_ANTIGRAVITY_WRAP=1, whatever toolPermission says', { skip: process.platform === 'win32' }, () => {
