@@ -54,6 +54,7 @@ fn passing_test_lines_are_dropped_and_failures_kept() {
 fn runner_progress_lines_are_dropped_and_failures_kept() {
     let cases: &[(&str, bool)] = &[
         ("test parser::tests::parses_empty_input ... ok", true),
+        ("test  ... ok", false),
         ("test parser::tests::rejects_bad_input ... FAILED", false),
         ("    --- PASS: TestParse/empty (0.00s)", true),
         ("\u{2714} parses config (0.08ms)", true),
@@ -448,4 +449,18 @@ fn malformed_cargo_result_lines_are_not_rewritten() {
             "line: {line:?}"
         );
     }
+}
+
+#[test]
+fn failure_marks_followed_by_a_space_are_kept() {
+    let out = crate::filters::filter_command(
+        &u16_from_str("npm test"),
+        &u16_from_str("\u{2713} saves a draft\n\u{2715} rejects a blank title\n\u{d7} renders\n"),
+        None,
+    )
+    .map(|v| str_from_u16_lossy(&v));
+    assert_eq!(
+        out.as_deref(),
+        Some("\u{2715} rejects a blank title\n\u{d7} renders")
+    );
 }
