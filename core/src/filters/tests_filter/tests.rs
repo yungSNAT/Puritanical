@@ -35,6 +35,10 @@ fn passing_test_lines_are_dropped_and_failures_kept() {
             false,
         ),
         ("tests/test_api.py::test_signup PASSED", true),
+        ("::test_login PASSED", false),
+        ("a:: PASSED", false),
+        ("tests/test_api.py    [ 50%]", false),
+        ("tests/test_api.py::test_login PASSED[ 25%]", false),
         ("  \u{2713} renders the login form (12 ms)", true),
         ("\u{2714} parses config", true),
         ("PASS  src/app.test.js", true),
@@ -54,6 +58,7 @@ fn passing_test_lines_are_dropped_and_failures_kept() {
 fn runner_progress_lines_are_dropped_and_failures_kept() {
     let cases: &[(&str, bool)] = &[
         ("test parser::tests::parses_empty_input ... ok", true),
+        ("test  ... ok", false),
         ("test parser::tests::rejects_bad_input ... FAILED", false),
         ("    --- PASS: TestParse/empty (0.00s)", true),
         ("\u{2714} parses config (0.08ms)", true),
@@ -78,6 +83,7 @@ fn runner_progress_lines_are_dropped_and_failures_kept() {
         ("   Doc-tests my crate", false),
         ("running 12 tests", true),
         ("running 1 test", true),
+        ("running  tests", false),
         ("running tests in parallel", false),
         (
             "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
@@ -317,6 +323,8 @@ fn passing_go_frame_keeps_nested_test_directives() {
 fn go_verbose_leaves_non_verbose_output_alone() {
     let input = ["ok  \texample.com/widget\t0.012s", "=== RUN"];
     assert_eq!(text(&go_verbose(lines(&input))), input);
+    let input = ["=== CONT  TestParse", "    log line"];
+    assert_eq!(text(&go_verbose(lines(&input))), input);
 }
 
 #[test]
@@ -353,6 +361,7 @@ fn tap_passes_and_their_yaml_blocks_are_dropped() {
         "  failureType: 'testCodeFailure'",
         "  ...",
         "ok 3 - formats output",
+        "ok  - parses config",
         "1..3",
         "# tests 3",
     ]));
@@ -367,6 +376,7 @@ fn tap_passes_and_their_yaml_blocks_are_dropped() {
             "  duration_ms: 0.8",
             "  failureType: 'testCodeFailure'",
             "  ...",
+            "ok  - parses config",
             "1..3",
             "# tests 3",
         ]
@@ -404,6 +414,14 @@ fn cargo_failure_list_and_zero_counters_are_dropped() {
 }
 
 #[test]
+fn cargo_failure_list_needs_four_space_names() {
+    for name in ["  tests::rejects_empty", "tests::rejects_empty", "    "] {
+        let input = ["failures:", name];
+        assert_eq!(text(&compact_cargo(lines(&input))), input, "name: {name:?}");
+    }
+}
+
+#[test]
 fn r_go_verbose_keeps_a_test_that_failed_on_each_run() {
     let input = [
         "=== RUN   TestRetry",
@@ -435,8 +453,19 @@ fn r_zero_counters_without_a_following_semicolon_are_kept() {
 }
 
 #[test]
+fn nameless_zero_counter_is_kept() {
+    let input = ["test result: ok. 1 passed; 0 ; finished in 0.01s"];
+    assert_eq!(
+        text(&compact_cargo(lines(&input))),
+        ["test result: ok. 1 passed; 0  (0.01s)"]
+    );
+}
+
+#[test]
 fn malformed_cargo_result_lines_are_not_rewritten() {
     for line in [
+        "test result: ok",
+        "test result: . 3 passed; finished in 0.01s",
         "test result: ok, 3 passed",
         "test result: ok. 3 passed; 0 failed",
         "test result: ok. 3 passed; 0 failed; finished in ",
@@ -448,4 +477,18 @@ fn malformed_cargo_result_lines_are_not_rewritten() {
             "line: {line:?}"
         );
     }
+}
+
+#[test]
+fn failure_marks_followed_by_a_space_are_kept() {
+    let out = crate::filters::filter_command(
+        &u16_from_str("npm test"),
+        &u16_from_str("\u{2713} saves a draft\n\u{2715} rejects a blank title\n\u{d7} renders\n"),
+        None,
+    )
+    .map(|v| str_from_u16_lossy(&v));
+    assert_eq!(
+        out.as_deref(),
+        Some("\u{2715} rejects a blank title\n\u{d7} renders")
+    );
 }
