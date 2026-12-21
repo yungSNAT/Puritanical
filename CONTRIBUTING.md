@@ -28,6 +28,19 @@ Small focused PRs beat big rewrites. Puritanical is a small package. Keep it tha
 
 **Security-sensitive paths** → `hooks/puritanical-config.js` (`safeWriteFlag`, `readFlag`). Symlink-safe, `O_NOFOLLOW`, size-capped. Don't simplify them.
 
+## Rebuild the Wasm hook
+
+From the repository root on Linux, build the Rust crate in `core/` and compare its output with the committed hook. The toolchain file in `core/` pins Rust and the Wasm target.
+
+```sh
+cd core
+rustup toolchain install
+cargo build --release --locked --target wasm32-unknown-unknown
+cmp target/wasm32-unknown-unknown/release/puritanical_core.wasm ../hooks/puritanical-core.wasm
+```
+
+A silent comparison with exit code 0 means the files match byte for byte. [Rust CI](.github/workflows/rust.yml) checks this on Linux. Builds on other operating systems can produce different bytes.
+
 ## Tests
 
 ```bash
