@@ -26,6 +26,8 @@ struct Session<'a> {
     runs: usize,
     /// Files the check changed, recorded in the journal for `undo`.
     stopped: Vec<String>,
+    /// Whether any non-UTF-8 path was seen when stopping, which `undo` cannot restore.
+    has_non_utf8: bool,
     /// `HEAD`'s tree when the run began, which the clean tree matched.
     tree: String,
     /// Whether the finder's all-features builds passed.
@@ -146,6 +148,7 @@ impl Session<'_> {
         if names.is_empty() {
             return Ok(());
         }
+        self.has_non_utf8 |= !non_utf8.is_empty();
         let why = format!("{who} changed files itself, so the run stopped: {names}");
         Err(with_record_err(why, self.stop(lost, &changed)))
     }
@@ -188,7 +191,12 @@ impl Session<'_> {
             Err(e) => format!("; putting the files back failed: {e}; run `prune undo`"),
             Ok(()) if self.stopped.is_empty() => "; prune's edits were undone".into(),
             Ok(()) => {
-                "; prune undid its own edits; `prune undo` puts back the other changed files".into()
+                let files = if self.has_non_utf8 {
+                    "the recorded files"
+                } else {
+                    "the other changed files"
+                };
+                format!("; prune undid its own edits; `prune undo` puts back {files}")
             }
         }
     }
@@ -550,6 +558,7 @@ pub(super) fn apply<'a>(
         orig,
         runs: 0,
         stopped: Vec::new(),
+        has_non_utf8: false,
         tree,
         all_features: found.all_features,
     };

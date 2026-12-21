@@ -261,6 +261,7 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
         orig,
         runs: 0,
         stopped: Vec::new(),
+        has_non_utf8: false,
         tree: String::new(),
         all_features: true,
     };
@@ -310,6 +311,7 @@ fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
             orig,
             runs: 0,
             stopped: Vec::new(),
+            has_non_utf8: false,
             tree: String::new(),
             all_features: true,
         };
@@ -361,6 +363,7 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
         orig,
         runs: 0,
         stopped: Vec::new(),
+        has_non_utf8: false,
         tree: String::new(),
         all_features: true,
     };

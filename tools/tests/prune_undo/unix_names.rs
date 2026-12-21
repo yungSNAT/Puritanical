@@ -60,10 +60,16 @@ fn a_check_names_raw_paths_separately_and_undo_restores_the_recorded_files() {
     assert_ne!(run.code, 0);
     assert!(run.stderr.contains(r#"b"report-\xff""#), "{}", run.stderr);
     assert!(run.stderr.contains("non-UTF-8"));
+    assert!(
+        run.stderr.contains("puts back the recorded files"),
+        "{}",
+        run.stderr
+    );
+    write(&dir.join(lookalike), "edited after stop\n");
     let undone = prune(dir, &["undo"]);
     assert_eq!(undone.code, 0, "{}", undone.stderr);
     assert_eq!(read(dir, normal), "before\n");
-    assert_eq!(read(dir, lookalike), "separate\n");
+    assert_eq!(read(dir, lookalike), "edited after stop\n");
     if on_disk {
         assert_eq!(fs::read(dir.join(name)).unwrap(), b"raw");
     } else {

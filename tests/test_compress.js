@@ -646,3 +646,54 @@ test('the exclusion is case-insensitive and survives an empty override', () => {
     if (saved !== undefined) process.env.PURITANICAL_COMPRESS_TOOLS = saved;
   }
 });
+
+test('processPayload keeps TAP # SKIP and # TODO lines on long node --test runs', () => {
+  const lines = ['TAP version 13'];
+  for (let i = 1; i <= 40; i += 1) {
+    lines.push(`# Subtest: pass ${i}`, `ok ${i} - pass ${i}`, '  ---', '  duration_ms: 0.1', '  ...');
+  }
+  lines.push(
+    '# Subtest: skip A', 'ok 41 - skip A # SKIP needs db', '  ---', '  duration_ms: 0.0', '  ...',
+    '# Subtest: skip B', 'ok 42 - skip B # SKIP', '  ---', '  duration_ms: 0.0', '  ...',
+    '# Subtest: todo C', 'ok 43 - todo C # TODO wip', '  ---', '  duration_ms: 0.0', '  ...',
+    '1..43', '# tests 43', '# pass 40', '# skipped 2', '# todo 1',
+  );
+  const out = processPayload({
+    tool_name: 'Bash',
+    tool_input: { command: 'node --test --test-reporter=tap' },
+    tool_response: { stdout: lines.join('\n'), stderr: '' },
+  }, 'on');
+  assert.ok(out && !/^ok 1 -/m.test(out));
+  assert.ok(out.includes('ok 41 - skip A # SKIP needs db'));
+  assert.ok(out.includes('ok 42 - skip B # SKIP'));
+  assert.ok(out.includes('ok 43 - todo C # TODO wip'));
+});
+
+test('powershell tool skips command filters on leading redirections but keeps trailing ones', () => {
+  const statusOut = [
+    'On branch main',
+    'Changes not staged for commit:',
+    '  (use "git add <file>..." to update what will be committed)',
+    '\tmodified:   src/a.js',
+    '',
+    'Untracked files:',
+    '  (use "git add <file>..." to include in what will be committed)',
+    '\tsrc/b.js',
+  ].join('\n');
+  for (const cmd of [
+    '2>&1 git status',
+    '>out.txt git status',
+    '1>out.txt git status',
+    '*>out.txt git status',
+    'echo ok; 2>&1 git status',
+    'echo ok && >out.txt git status',
+  ]) {
+    assert.equal(
+      transform(statusOut, FULL, 'powershell', null, cmd),
+      null,
+      `leading redirection must disable command filter: ${cmd}`,
+    );
+  }
+  const trailing = transform(statusOut, FULL, 'powershell', null, 'git status 2>&1');
+  assert.equal(trailing, '* main\n M src/a.js\n?? src/b.js');
+});

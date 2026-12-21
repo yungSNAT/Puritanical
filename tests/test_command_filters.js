@@ -121,6 +121,46 @@ test('node --test TAP: passing blocks dropped, failing block kept whole', () => 
   assert.ok(out.includes('# fail 1'));
 });
 
+test('node --test TAP: # SKIP and # TODO lines and diagnostics are kept', () => {
+  const tap = [
+    'TAP version 13',
+    '# Subtest: pass 0', 'ok 1 - pass 0', '  ---', '  duration_ms: 0.1', '  ...',
+    '# Subtest: pass 1', 'ok 2 - pass 1', '  ---', '  duration_ms: 0.1', '  ...',
+    '# Subtest: pass 2', 'ok 3 - pass 2', '  ---', '  duration_ms: 0.1', '  ...',
+    '# Subtest: pass 3', 'ok 4 - pass 3', '  ---', '  duration_ms: 0.1', '  ...',
+    '# Subtest: pass 4', 'ok 5 - pass 4', '  ---', '  duration_ms: 0.1', '  ...',
+    '# Subtest: skipped with reason', 'ok 6 - skipped with reason # SKIP needs network', '  ---', '  duration_ms: 0.0', '  ...',
+    '# Subtest: skipped bare', 'ok 7 - skipped bare # SKIP', '  ---', '  duration_ms: 0.0', '  ...',
+    '# Subtest: todo with reason', 'ok 8 - todo with reason # TODO not wired', '  ---', '  duration_ms: 0.0', '  ...',
+    '# Subtest: todo bare', 'ok 9 - todo bare # TODO', '  ---', '  duration_ms: 0.0', '  ...',
+    'ok 10 # SKIP no dash',
+    'ok 11 - lower # skip lowercase',
+    '1..11', '# tests 11', '# pass 5', '# skipped 4', '# todo 2',
+  ].join('\n');
+  const out = filterCommand('node --test --test-reporter=tap', tap);
+  assert.ok(!/^ok [1-5] -/m.test(out));
+  for (const expected of [
+    'ok 6 - skipped with reason # SKIP needs network',
+    'ok 7 - skipped bare # SKIP',
+    'ok 8 - todo with reason # TODO not wired',
+    'ok 9 - todo bare # TODO',
+    'ok 10 # SKIP no dash',
+    'ok 11 - lower # skip lowercase',
+    'duration_ms: 0.0',
+  ]) {
+    assert.ok(out.includes(expected), `missing ${expected}`);
+  }
+  const spec = Array.from({ length: 8 }, (_, i) => `✔ pass ${i} (0.1ms)`).concat([
+    '✔ skip case (0.1ms) # SKIP reason',
+    '✔ todo case (0.1ms) # TODO later',
+    'ℹ skipped 1',
+  ]).join('\n');
+  const specOut = filterCommand('node --test', spec);
+  assert.ok(!specOut.includes('pass 0'));
+  assert.ok(specOut.includes('✔ skip case (0.1ms) # SKIP reason'));
+  assert.ok(specOut.includes('✔ todo case (0.1ms) # TODO later'));
+});
+
 test('spec reporters: ticks dropped, crosses kept', () => {
   const text = Array.from({ length: 20 }, (_, i) => `✔ case ${i} (1ms)`).concat(['✖ broken (2ms)', 'ℹ fail 1']).join('\n');
   const out = filterCommand('npm test', text);
