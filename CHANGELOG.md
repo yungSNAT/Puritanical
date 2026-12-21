@@ -5,6 +5,21 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.1] - 2026-12-21
+
+### Changed behaviour
+
+- Uninstalling gives back `settings.json` with its own indentation, line endings and final newline, and gives back Codex and OpenCode `AGENTS.md` files with the newlines they had before install (#120).
+- Installing into an `AGENTS.md` file with no final newline now puts the block on the next line instead of after a blank line (#120).
+- Filtered grep output keeps file headings that contain spaces or colons, such as `C:\error logs`, with their first match, and a diagnostic line such as `error: opening src/a.rs` no longer takes the next match from its file (#121).
+- Shell commands containing `$'` quoting are left unfiltered, so an ordinary pattern such as `git log --grep='fix$'` also keeps its full output. `cd \-` is treated like `cd -` (#121).
+- `puritanical-tools prune` can cut and undo files whose names are 233 bytes or longer, and `undo` no longer removes existing files or links that only look like its temporary files (#119).
+
+### Changed
+
+- The `puritanical-tools` crate and the binaries attached to this release are version 1.5.1; the Wasm core crate is 4.5.1. The committed Wasm file reflects the filter fixes and is unchanged by the version bump.
+- CI mutation tests the Rust lines each pull request changes (#122).
+
 ## [4.5.0] - 2026-12-20
 
 ### Added
