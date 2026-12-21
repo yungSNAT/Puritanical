@@ -356,4 +356,6 @@ fn rewrite_cargo_result_line(l: &[u16]) -> Option<Vec<u16>> {
 }
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod tests;
