@@ -190,14 +190,11 @@ impl Session<'_> {
         match done {
             Err(e) => format!("; putting the files back failed: {e}; run `prune undo`"),
             Ok(()) if self.stopped.is_empty() => "; prune's edits were undone".into(),
-            Ok(()) => {
-                let files = if self.has_non_utf8 {
-                    "the recorded files"
-                } else {
-                    "the other changed files"
-                };
-                format!("; prune undid its own edits; `prune undo` puts back {files}")
-            }
+            Ok(()) => super::undo_msg(
+                "; prune undid its own edits",
+                self.has_non_utf8,
+                "the other changed files",
+            ),
         }
     }
 }
@@ -425,12 +422,7 @@ fn baseline_dirty(
     }
     let empty = BTreeMap::new();
     let rec = record_stopped(repo, journal, (&empty, &empty), lost, &changed);
-    let files = if non_utf8.is_empty() {
-        "the files the check changed"
-    } else {
-        "the recorded files"
-    };
-    let msg = format!("{msg}; `prune undo` puts back {files}");
+    let msg = super::undo_msg(&msg, !non_utf8.is_empty(), "the files the check changed");
     Ok(Some((with_record_err(msg, rec), true)))
 }
 

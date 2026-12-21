@@ -256,6 +256,15 @@ fn changed_names(changed: &[(String, bool)], non_utf8: &[String], lost: bool) ->
         .join(", ")
 }
 
+fn undo_msg(prefix: &str, has_non_utf8: bool, all: &str) -> String {
+    let files = if has_non_utf8 {
+        "the recorded files"
+    } else {
+        all
+    };
+    format!("{prefix}; `prune undo` puts back {files}")
+}
+
 /// Both paths of a rename or copy, including names the UTF-8 journal cannot record.
 fn status(root: &Path, env: &HashMap<String, String>) -> Result<ChangedPaths, String> {
     let out = git_bytes(
