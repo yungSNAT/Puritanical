@@ -577,3 +577,29 @@ test('fenced ruleset migration backs up user-edited pre-4.0.0 content without ov
   assert.equal(readText(file + '.chisle-bak'), firstOld);
   assert.equal(readText(file + '.chisle-bak-2'), secondOld);
 });
+
+test('installer CLI migrates pre-4.0.0 state and config only outside --dry-run', t => {
+  const s = sandbox(t);
+  put(s.dir('claude', '.chisle-active'), 'on');
+  putJson(s.dir('opencode', '.chisle-compress-stats.json'), { savedChars: 12, events: 1 });
+  putJson(s.dir('copilot', '.chisle-compress-stats.json'), { savedChars: 34, events: 2 });
+  putJson(s.dir('xdg', 'chisle', 'config.json'), { defaultMode: 'off' });
+
+  s.cli(['--only', 'codex', '--dry-run']);
+  assert.ok(exists(s.dir('claude', '.chisle-active')));
+  assert.ok(!exists(s.dir('claude', '.puritanical-active')));
+  assert.ok(exists(s.dir('opencode', '.chisle-compress-stats.json')));
+  assert.ok(exists(s.dir('copilot', '.chisle-compress-stats.json')));
+  assert.ok(exists(s.dir('xdg', 'chisle', 'config.json')));
+  assert.ok(!exists(s.dir('xdg', 'puritanical', 'config.json')));
+
+  s.cli(['--only', 'codex']);
+  assert.equal(readText(s.dir('claude', '.puritanical-active')), 'on');
+  assert.ok(!exists(s.dir('claude', '.chisle-active')));
+  assert.deepEqual(readJson(s.dir('opencode', '.puritanical-compress-stats.json')), { savedChars: 12, events: 1 });
+  assert.ok(!exists(s.dir('opencode', '.chisle-compress-stats.json')));
+  assert.deepEqual(readJson(s.dir('copilot', '.puritanical-compress-stats.json')), { savedChars: 34, events: 2 });
+  assert.ok(!exists(s.dir('copilot', '.chisle-compress-stats.json')));
+  assert.deepEqual(readJson(s.dir('xdg', 'puritanical', 'config.json')), { defaultMode: 'off' });
+  assert.ok(!exists(s.dir('xdg', 'chisle', 'config.json')));
+});

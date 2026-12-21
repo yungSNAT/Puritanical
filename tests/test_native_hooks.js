@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const os = require('node:os');
 const path = require('node:path');
 const {
-  bigOutput, exists, fs, makeDir, makeLink, readJson, readText, remove, repoPath, runCLI, under, writeJson, writeText,
+  bigOutput, exists, fs, makeDir, makeLink, makeTempDir, readJson, readText, remove, repoPath, runCLI, under, writeJson, writeText,
 } = require('./helpers/sandbox');
 const NATIVE = require('../bin/lib/native-hooks');
 const SETTINGS = require('../bin/lib/settings');
@@ -546,4 +546,28 @@ test('Windows live wiring: real native binary validates ACL/SHA-256, executes ho
   assert.equal(runCLI(['--uninstall', ...args], { cwd: root, env: { ...env, PATH: emptyPath } }).status, 0);
   assert.deepEqual(readJson(settings).hooks, { PostToolUse: [{ hooks: [custom] }] });
   assert.equal(exists(under(copilotHome, 'hooks', 'puritanical.json')), false);
+});
+
+test('installer CLI validates PURITANICAL_BIN on every platform before modifying settings', (t) => {
+  const root = makeTempDir('puritanical-cli-bin-');
+  t.after(() => remove(root, { recursive: true, force: true }));
+  const cfg = under(root, 'claude');
+  const proj = under(root, 'proj');
+  makeDir(cfg);
+  makeDir(proj);
+  const settings = under(cfg, 'settings.json');
+  writeJson(settings, { keep: true });
+  const env = {
+    HOME: root, USERPROFILE: root, PATH: '', PURITANICAL_HOME: root,
+    CLAUDE_CONFIG_DIR: cfg, COPILOT_HOME: under(root, 'copilot'),
+    PURITANICAL_BIN: 'relative/puritanical-tools',
+  };
+  const rejected = runCLI(['--only', 'claude', '--config-dir', cfg, '--force'], { cwd: proj, env });
+  assert.equal(rejected.status, 2);
+  assert.match(rejected.out, /absolute executable/);
+  assert.deepEqual(readJson(settings), { keep: true });
+
+  const cursor = runCLI(['--only', 'cursor'], { cwd: proj, env });
+  assert.equal(cursor.status, 0);
+  assert.ok(exists(under(proj, '.cursor', 'rules', 'puritanical.mdc')));
 });
