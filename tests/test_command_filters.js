@@ -382,7 +382,14 @@ test('hook: each PowerShell form the Bash classifier could misread keeps its out
     ['git status &', GIT_STATUS],                                // background job
     ['git status | head -20', GIT_STATUS],                       // no head on Windows
     ['CI=1 git status', GIT_STATUS],                             // not an assignment in PowerShell
+    ['cd app && CI=1 git status', GIT_STATUS],                   // assignment after && in a later statement
     ['command git status', GIT_STATUS],                          // command is Get-Command
+    ['env git status', GIT_STATUS],                              // env is a Bash prefix
+    ['sudo git status', GIT_STATUS],                             // sudo is a Bash prefix
+    ['time git status', GIT_STATUS],                             // time is a Bash prefix
+    ['exec git status', GIT_STATUS],                             // exec is a Bash prefix
+    ['nice git status', GIT_STATUS],                             // nice is a Bash prefix
+    ['cd app; env git status', GIT_STATUS],                      // prefix after ; in a later statement
     ['ls -la', LS_L],                                            // ls is Get-ChildItem
   ]) {
     assert.ok(shellRun('Bash', command, text), `Bash filters ${command}`);

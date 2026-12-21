@@ -6,9 +6,10 @@
 // place that shows or prints the command must use the same form.
 // Run: node --test tests/test_install_line.js
 
+const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { linkStat, listDir, readText, repoPath } = require('./helpers/sandbox');
+const { exists, linkStat, listDir, readText, repoPath } = require('./helpers/sandbox');
 
 const SPEC = 'github:yungSNAT/Puritanical';
 // Also the form a test regex escapes, github:yungSNAT\/Puritanical.
@@ -40,8 +41,16 @@ function walk(parts = []) {
   });
 }
 
+function repoFiles() {
+  if (exists(repoPath('.git'))) {
+    const r = spawnSync('git', ['ls-files', '-z'], { cwd: repoPath(), encoding: 'utf8' });
+    if (r.status === 0 && !r.error) return r.stdout.split('\0').filter(Boolean);
+  }
+  return walk();
+}
+
 test(`every file shows ${SPEC} with the README's npx flags`, () => {
-  const files = walk().filter(f => !SKIP.has(f) && !f.endsWith('.wasm'));
+  const files = repoFiles().filter(f => !SKIP.has(f) && !f.endsWith('.wasm'));
   const wrong = [];
   for (const file of files) {
     const text = readText(repoPath(...file.split('/')));

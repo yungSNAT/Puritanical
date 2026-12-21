@@ -21,6 +21,8 @@ const FULL = THRESHOLDS;
 test('extractText handles string, object, and array shapes', () => {
   assert.equal(extractText('plain'), 'plain');
   assert.equal(extractText({ stdout: 'out', stderr: 'err' }), 'out\nerr');
+  assert.equal(extractText({ stdout: '', stderr: 'err' }), 'err');
+  assert.equal(extractText({ stdout: '', stderr: '', extra: 'x'.repeat(20000) }), null);
   assert.equal(extractText([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }]), 'a\nb');
   assert.equal(extractText(null), null);
 });
@@ -427,6 +429,9 @@ test('REGRESSION #3: stderr is blanked so it is not duplicated', () => {
   const out = rebuildResponse({ stdout: 'a', stderr: 'boom' }, 'a\nboom');
   assert.equal(out.stdout, 'a\nboom');
   assert.equal(out.stderr, '');
+  const stderrOnly = rebuildResponse({ stdout: '', stderr: 'boom' }, 'boom');
+  assert.equal(stderrOnly.stdout, 'boom');
+  assert.equal(stderrOnly.stderr, '');
 });
 
 test('string-shaped response stays a string', () => {
@@ -445,6 +450,9 @@ test('unknown shapes are skipped, never guessed', () => {
   assert.equal(rebuildResponse([{ type: 'text', text: 'x' }], 'c'), null);
   assert.equal(rebuildResponse({ content: [{ text: 'x' }] }, 'c'), null);
   assert.equal(rebuildResponse({ nothing: 1 }, 'c'), null);
+  const emptyWithExtra = { stdout: '', stderr: '', extra: 'x'.repeat(20000) };
+  assert.equal(rebuildResponse(emptyWithExtra, 'c'), null);
+  assert.equal(processPayload({ tool_name: 'Bash', tool_response: emptyWithExtra }, 'on'), null);
 });
 
 // ── recoverable elision (spill) ─────────────────────────────────────────────
