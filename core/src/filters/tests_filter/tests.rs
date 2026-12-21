@@ -449,3 +449,17 @@ fn malformed_cargo_result_lines_are_not_rewritten() {
         );
     }
 }
+
+#[test]
+fn failure_marks_followed_by_a_space_are_kept() {
+    let out = crate::filters::filter_command(
+        &u16_from_str("npm test"),
+        &u16_from_str("\u{2713} saves a draft\n\u{2715} rejects a blank title\n\u{d7} renders\n"),
+        None,
+    )
+    .map(|v| str_from_u16_lossy(&v));
+    assert_eq!(
+        out.as_deref(),
+        Some("\u{2715} rejects a blank title\n\u{d7} renders")
+    );
+}
