@@ -16,7 +16,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 ### Changed
 
 - The `puritanical-tools` crate and release binaries are version 1.5.2. The Wasm core crate is 4.5.2; the committed Wasm file is unchanged by the version bump.
-- Added direct CLI wiring tests for `check-repo` and `check-text` (#127), runner-prefix security notes in `INSTALL.md` (#128), per-producer/branch concurrency cancellation in `sonar.yml` (#129), TAP `# SKIP`/`# TODO` regression tests and `docs/prune.md` / `README.md` clarifications (#130).
+- Added installer CLI tests for pre-4.0.0 migration outside `--dry-run` and `PURITANICAL_BIN` validation before modifying settings (#127), runner-prefix security notes in `INSTALL.md` (#128), per-producer/branch concurrency cancellation in `sonar.yml` (#129), TAP `# SKIP`/`# TODO` regression tests and `docs/prune.md` / `README.md` clarifications (#130).
 
 ## [4.5.1] - 2026-12-21
 
