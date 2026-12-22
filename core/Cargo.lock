@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "puritanical-core"
-version = "4.5.1"
+version = "4.5.2"

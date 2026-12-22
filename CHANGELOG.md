@@ -5,6 +5,19 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.2] - 2026-12-22
+
+### Changed behaviour
+
+- Tool-output compression passes through response objects whose known text fields (`stdout`, `output`, `content`, `text`, `result`) are all empty rather than serialising unrelated fields, whilst still compressing non-empty `stderr` when `stdout` is empty (#128).
+- The PowerShell command-filter guard now refuses statements opening with a redirection (`2>&1 git status`, `>out.txt git status`, `1>`, `*>`) so PowerShell statements are never sent to the Bash classifier when the shells parse them differently; trailing redirections (`git status 2>&1`) stay filtered (#130).
+- When a stopped `puritanical-tools prune` run sees a non-UTF-8 path alongside recorded files, its rollback message now says `` `prune undo` puts back the recorded files `` rather than claiming it restores the unrecorded non-UTF-8 path (#130).
+
+### Changed
+
+- The `puritanical-tools` crate and release binaries are version 1.5.2. The Wasm core crate is 4.5.2; the committed Wasm file is unchanged by the version bump.
+- Added installer CLI tests for pre-4.0.0 migration outside `--dry-run` and `PURITANICAL_BIN` validation before modifying settings (#127), runner-prefix security notes in `INSTALL.md` (#128), per-producer/branch concurrency cancellation in `sonar.yml` (#129), TAP `# SKIP`/`# TODO` regression tests and `docs/prune.md` / `README.md` clarifications (#130).
+
 ## [4.5.1] - 2026-12-21
 
 ### Changed behaviour
