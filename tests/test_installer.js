@@ -351,16 +351,19 @@ test('standalone Claude hook wiring merges + uninstalls cleanly', () => {
   assert.match(startup, /PURITANICAL ACTIVE/);
   assert.doesNotMatch(startup, /STATUSLINE SETUP NEEDED/);
   assert.equal(readFlag(under(cfg, '.puritanical-active')), 'on');
-  if (process.platform === 'win32') {
-    recordSavings(4000, cfg);
-    const powershell = under(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const badge = execFileSync(powershell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
-      under(cfg, 'puritanical-hooks', 'puritanical-statusline.ps1')], {
-      encoding: 'utf8', timeout: 10000, env: { ...process.env, CLAUDE_CONFIG_DIR: cfg },
-    });
-    assert.match(badge, /\[PURITANICAL\].*1k tok/);
-    assert.doesNotMatch(badge, /[\r\n]/);
-  }
+  recordSavings(4000, cfg);
+  const status = under(cfg, 'puritanical-hooks', 'puritanical-statusline.' + extension);
+  const [shell, ...args] = process.platform === 'win32'
+    ? [under(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', status]
+    : ['bash', status];
+  const badge = noColor => execFileSync(shell, args, {
+    input: '{}', encoding: 'utf8', timeout: 10000,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, NO_COLOR: noColor },
+  });
+  const plain = badge('1');
+  assert.match(plain, /^\[PURITANICAL\] [^\x1b\r\n]*1k tok$/);
+  assert.equal(badge(''), plain.replace('[PURITANICAL]', '\x1b[38;2;229;228;226;48;2;102;2;60m[PURITANICAL]\x1b[0m'));
 
   // Uninstall against the same dir must not corrupt the foreign settings.
   runCLI(['--uninstall', '--only', 'claude', '--config-dir', cfg], { env });

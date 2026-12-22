@@ -85,5 +85,9 @@ if [ -f "$STATS" ] && [ ! -L "$STATS" ]; then
   fi
 fi
 
-# Orange badge + loading bars trailing outside the bracket. One mode, one badge.
-printf '\033[38;5;172m[PURITANICAL]\033[0m%s' "$LIMITS"
+# Keep the limits and savings outside the badge.
+if [ -n "${NO_COLOR:-}" ]; then
+  printf '[PURITANICAL]%s' "$LIMITS"
+else
+  printf '\033[38;2;229;228;226;48;2;102;2;60m[PURITANICAL]\033[0m%s' "$LIMITS"
+fi

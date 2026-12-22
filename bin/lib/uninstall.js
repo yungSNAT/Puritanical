@@ -234,7 +234,7 @@ const STEPS = [
 
 function uninstall(ctx, providers) {
   const { say, note, opts, c } = ctx;
-  say(c.orange('Puritanical uninstall'));
+  say(c.label(opts.dryRun ? 'Puritanical uninstall (dry run)' : 'Puritanical uninstall'));
   const wants = id => !opts.only.length || opts.only.includes(id);
   let touched = 0;
   for (const [id, step] of STEPS) if (wants(id)) touched += step(ctx);
@@ -246,7 +246,9 @@ function uninstall(ctx, providers) {
     note('Project-scoped rule files (.cursor/, .windsurf/, .clinerules/, .kiro/, .agents/rules/, .github/copilot-instructions.md)');
     note('live in your project repos, so remove them per-project with git if you added them there.');
   }
-  say(touched ? c.green(`\nUninstalled. ${touched} item(s) cleaned.`) : c.yellow('\nNothing to uninstall.'));
+  if (!touched) say(c.muted('\nNothing to uninstall.'));
+  else if (opts.dryRun) say(c.muted(`\nWould remove ${touched} item(s).`));
+  else say(c.passed(`\nUninstalled. ${touched} item(s) cleaned.`));
 }
 
 function piSources(output) {
