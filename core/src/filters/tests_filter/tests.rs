@@ -197,6 +197,31 @@ fn r_go_verbose_keeps_a_test_that_never_finished() {
 }
 
 #[test]
+fn go_exceptions_stay_unique_and_sorted_without_reordering_the_log() {
+    let input = [
+        "=== RUN   TestZ",
+        "--- SKIP: TestZ (0.00s)",
+        "=== RUN   TestA/猫",
+        "--- FAIL: TestA/猫 (0.01s)",
+        "=== RUN   TestZ",
+        "--- PASS: TestZ (0.00s)",
+        "=== RUN   TestM",
+        "=== RUN   TestB",
+        "    hidden passing detail",
+        "--- PASS: TestB (0.00s)",
+    ];
+    let log = lines(&input);
+    let keep = super::collect_go_keep_names(&log);
+    assert_eq!(
+        keep.into_iter().map(str_from_u16_lossy).collect::<Vec<_>>(),
+        ["TestA/猫", "TestM", "TestZ"]
+    );
+    let mut expected = input.to_vec();
+    expected.drain(7..9);
+    assert_eq!(text(&go_verbose(lines(&input))), expected);
+}
+
+#[test]
 fn r_a_tap_block_that_never_closes_is_kept() {
     let input = [
         "ok 1 - parses config",
@@ -330,7 +355,7 @@ fn go_verbose_leaves_non_verbose_output_alone() {
 #[test]
 fn go_frame_headers_need_a_tag_and_a_name() {
     let parse =
-        |l: &str| parse_go_frame_header(&u16_from_str(l)).map(|(p, n)| (p, str_from_u16_lossy(&n)));
+        |l: &str| parse_go_frame_header(&u16_from_str(l)).map(|(p, n)| (p, str_from_u16_lossy(n)));
     assert_eq!(
         parse("=== PAUSE TestParse/empty"),
         Some((true, "TestParse/empty".to_owned()))
