@@ -3,19 +3,11 @@
 //! The pure helpers of `replay`: the tool allowlists, transcript text and the
 //! report's number formats.
 
+use crate::hooks::compress::{NEVER_COMPRESS, SAFE_TOOLS};
 use crate::{Ctx, js};
 use puritanical_core::compress::unsafe_tool_name;
 use serde_json::Value;
 
-const SAFE_TOOLS: [&str; 6] = ["Bash", "Agent", "WebFetch", "WebSearch", "Grep", "Glob"];
-const NEVER_COMPRESS: [&str; 6] = [
-    "read",
-    "edit",
-    "write",
-    "multiedit",
-    "notebookedit",
-    "notebookread",
-];
 /// Pi's own lists (`pi-extension/index.js`).
 const PI_SAFE_TOOLS: [&str; 5] = ["bash", "powershell", "grep", "find", "ls"];
 const PI_NEVER_COMPRESS: [&str; 3] = ["read", "edit", "write"];
