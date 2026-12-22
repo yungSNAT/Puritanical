@@ -5,7 +5,7 @@
 //!
 //! A repeat is found by comparing a result with the tool's previous one, not
 //! by SHA-256: the same result, no dependency. The report differs from the
-//! script's in 9 ways:
+//! script's in 10 ways:
 //!
 //! 1. A line holding a code point reserved for lone surrogates is skipped, as
 //!    an unparsable line is.
@@ -25,9 +25,11 @@
 //!    `.`; the script asked the operating system.
 //! 9. A transcript too long for one JavaScript string (about 512 MiB) is
 //!    read; the script skipped it silently.
+//! 10. PowerShell results use the hook's allowlist and command checks.
 
 mod helpers;
 
+use crate::hooks::compress::powershell_command;
 use crate::{Ctx, Out, js};
 use helpers::{allowed, contains, content_chars, extract, group, parse_int, pct, text_len, units};
 use puritanical_core::compress::{compress, duplicate_marker, scrub};
@@ -332,6 +334,11 @@ impl Replay<'_> {
         if self.repeats(name, &text, last) {
             return;
         }
+        let command = if name.eq_ignore_ascii_case("powershell") {
+            command.and_then(powershell_command)
+        } else {
+            command
+        };
         let Some(output) = self.transform(&text, command) else {
             return;
         };

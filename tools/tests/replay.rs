@@ -184,6 +184,36 @@ fn claude_replay_never_counts_a_failed_call_as_compressible() {
 }
 
 #[test]
+fn claude_replay_applies_the_hooks_powershell_gate() {
+    use serde_json::json;
+    let dir = tmp();
+    let status = "On branch main\nChanges not staged for commit:\n\tmodified:   x.js\n";
+    let path = dir.path().display().to_string();
+    for (name, command, result, expected) in [
+        ("PowerShell", "git status", status, true),
+        ("PowerShell", "git status # note", status, false),
+        ("PowerShell", "git status # note", &output(500), true),
+        ("powershell", "git status", status, false),
+    ] {
+        let lines = jsonl(&[
+            json!({"message":{"role":"assistant","content":[
+                {"type":"tool_use","id":"x","name":name,"input":{"command":command}}
+            ]}}),
+            json!({"message":{"role":"user","content":[
+                {"type":"tool_result","tool_use_id":"x","content":result}
+            ]}}),
+        ]);
+        write(&dir.path().join("session.jsonl"), &lines);
+        let saved = |env: &[(&str, &str)]| {
+            let out = replay(env, &["claude", &path]);
+            ok(&out).contains("scrubbed/elided outputs:     1 ")
+        };
+        assert_eq!(saved(&[]), expected, "{name} {command}");
+        assert!(!saved(&[("PURITANICAL_COMPRESS_TOOLS", "Bash")]));
+    }
+}
+
+#[test]
 fn claude_replay_reports_per_tool_savings_with_dedup() {
     use serde_json::json;
     let dir = tmp();
