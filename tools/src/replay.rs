@@ -5,7 +5,7 @@
 //!
 //! A repeat is found by comparing a result with the tool's previous one, not
 //! by SHA-256: the same result, no dependency. The report differs from the
-//! script's in 10 ways:
+//! script's in 11 ways:
 //!
 //! 1. A line holding a code point reserved for lone surrogates is skipped, as
 //!    an unparsable line is.
@@ -26,10 +26,11 @@
 //! 9. A transcript too long for one JavaScript string (about 512 MiB) is
 //!    read; the script skipped it silently.
 //! 10. PowerShell results use the hook's allowlist and command checks.
+//! 11. A repeat must fit uncut in the same context, including after compaction.
 
 mod helpers;
 
-use crate::hooks::compress::powershell_command;
+use crate::hooks::compress::{DEFAULT_MAX_CHARS, powershell_command, same_context};
 use crate::{Ctx, Out, js};
 use helpers::{allowed, contains, content_chars, extract, group, parse_int, pct, text_len, units};
 use puritanical_core::compress::{compress, duplicate_marker, scrub};
@@ -101,7 +102,7 @@ pub fn run(ctx: &Ctx, rest: &[String]) -> Out {
         ctx,
         pi,
         limits: Limits {
-            max_chars: env_int("PURITANICAL_COMPRESS_MAX_CHARS", 8000),
+            max_chars: env_int("PURITANICAL_COMPRESS_MAX_CHARS", DEFAULT_MAX_CHARS),
             head_lines: env_int("PURITANICAL_COMPRESS_HEAD_LINES", 60),
             tail_lines: env_int("PURITANICAL_COMPRESS_TAIL_LINES", 40),
         },
@@ -174,6 +175,9 @@ impl Replay<'_> {
         let mut commands: HashMap<String, String> = HashMap::new();
         let mut last: HashMap<String, String> = HashMap::new();
         for entry in entries {
+            if entry["subtype"] == "compact_boundary" {
+                last.clear();
+            }
             let content = entry.get("message").and_then(|m| m.get("content"));
             let blocks = match content {
                 Some(Value::String(s)) => {
@@ -202,10 +206,13 @@ impl Replay<'_> {
                         let name = names.get(&id).filter(|n| !n.is_empty());
                         let failed = block.get("is_error") == Some(&Value::Bool(true));
                         let text = block.get("content").and_then(extract);
+                        let plain = block["content"].is_string()
+                            && same_context(&entry)
+                            && same_context(block);
                         self.account(
                             name.map_or("?", String::as_str),
                             text.as_deref(),
-                            Some(&mut last),
+                            plain.then_some(&mut last),
                             failed,
                             commands.get(&id).map(String::as_str),
                         );
@@ -282,7 +289,10 @@ impl Replay<'_> {
         last: Option<&mut HashMap<String, String>>,
     ) -> bool {
         let Some(last) = last else { return false };
-        if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0") || text.len() < DEDUP_MIN {
+        if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0")
+            || text.len() < DEDUP_MIN
+            || text.len() > self.limits.max_chars.min(DEFAULT_MAX_CHARS)
+        {
             return false;
         }
         // As UTF-8, where each lone surrogate is U+FFFD, as the script and the hook compare.

@@ -407,6 +407,42 @@ fn opencode_dedup_oversized_marker_falls_through() {
 }
 
 #[test]
+fn only_complete_plain_results_in_one_context_can_repeat() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().to_str().unwrap();
+    let env = make_env(&[("CLAUDE_CONFIG_DIR", dir), ("COPILOT_HOME", dir)]);
+    let run = |payload: &serde_json::Value| process_payload(payload, Some("on"), &env);
+    let text = "item ".repeat(600);
+    let plain = json!({"tool_name":"Bash", "session_id":"s", "tool_response": text});
+    assert_eq!(run(&plain), None);
+    for (field, value) in [
+        ("agent_id", json!("worker")),
+        ("truncated", json!(true)),
+        ("stashed", json!(true)),
+        ("persistedOutputPath", json!("saved.log")),
+        ("tool_response", json!({"stdout": text, "stderr": ""})),
+    ] {
+        let mut other = plain.clone();
+        other[field] = value;
+        assert_eq!(run(&other), None, "{field}");
+    }
+    assert!(run(&plain).unwrap().contains("byte-identical"));
+    let cut = json!({"tool_name":"Bash", "session_id":"s", "tool_response":"data ".repeat(6000)});
+    for _ in 0..2 {
+        assert!(run(&cut).unwrap().contains("Full output: "));
+    }
+    let mut copilot = json!({"toolName":"bash", "sessionId":"cp", "toolResult":{"resultType":"success","textResultForLlm":text}});
+    assert_eq!(run(&copilot), None);
+    copilot["agentId"] = json!("other");
+    assert_eq!(run(&copilot), None);
+    copilot["agentId"] = json!(null);
+    copilot["toolResult"]["truncated"] = json!(true);
+    assert_eq!(run(&copilot), None);
+    copilot["toolResult"]["truncated"] = json!(false);
+    assert!(run(&copilot).unwrap().contains("byte-identical"));
+}
+
+#[test]
 fn claude_and_copilot_payload_handling() {
     let dir = tempfile::tempdir().unwrap();
     let (claude, copilot, xdg) = (

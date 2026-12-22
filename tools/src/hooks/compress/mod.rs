@@ -365,6 +365,26 @@ fn opencode_filter_and_bound(
     (orig_u16.len().saturating_sub(bounded.len()) >= MIN_WIN).then(|| from_u16(&bounded))
 }
 
+/// A sibling may be the only one that saw the original. Partial results
+/// cannot establish that the full outputs match.
+pub(crate) fn same_context(payload: &Value) -> bool {
+    payload["agent_id"].is_null()
+        && payload["agentId"].is_null()
+        && payload["isSidechain"] != true
+        && payload["truncated"] != true
+        && payload["stashed"] != true
+        && payload["persistedOutputPath"].is_null()
+        && payload["toolResult"]["truncated"] != true
+}
+
+// Keep the recovery path on every cut. Stop counting at the limit.
+fn can_repeat(payload: &Value, text: &str, limits: Limits) -> bool {
+    same_context(payload)
+        && js::units(text)
+            .nth(limits.max_chars.min(DEFAULT_MAX_CHARS))
+            .is_none()
+}
+
 fn process_copilot_payload(
     payload: &Value,
     tool_name: &str,
@@ -375,8 +395,10 @@ fn process_copilot_payload(
         return None;
     }
     let dir = copilot_dir(env)?;
+    let limits = limits_for(env);
     let sid = payload.get("sessionId").and_then(Value::as_str);
-    if let Some(dup) = dedup_check(tool_name, text, sid, None, &dir, false, env)
+    if can_repeat(payload, text, limits)
+        && let Some(dup) = dedup_check(tool_name, text, sid, None, &dir, false, env)
         && utf16_len(&dup) < utf16_len(text)
     {
         return Some(dup);
@@ -384,7 +406,7 @@ fn process_copilot_payload(
     let cmd = command_of(payload.get("toolArgs"));
     transform(
         text,
-        limits_for(env),
+        limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),
@@ -418,9 +440,12 @@ pub fn process_payload(payload: &Value, mode: Option<&str>, env: &Env) -> Option
         return None;
     }
     let dir = claude_dir(env)?;
+    let limits = limits_for(env);
     let sid = payload.get("session_id").and_then(Value::as_str);
     let call_id = payload.get("tool_use_id").and_then(Value::as_str);
-    if let Some(dup) = dedup_check(tool_name, &text, sid, call_id, &dir, false, env)
+    if response.is_string()
+        && can_repeat(payload, &text, limits)
+        && let Some(dup) = dedup_check(tool_name, &text, sid, call_id, &dir, false, env)
         && utf16_len(&dup) < utf16_len(&text)
     {
         return Some(dup);
@@ -428,7 +453,7 @@ pub fn process_payload(payload: &Value, mode: Option<&str>, env: &Env) -> Option
     let cmd = command_of(payload.get("tool_input"));
     transform(
         &text,
-        limits_for(env),
+        limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),

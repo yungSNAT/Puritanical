@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! `replay`: the compressor replayed over session transcripts. The goldens
-//! under `fixtures/replay-golden` are what the retired `replay-compress.js`
-//! printed for `fixtures/replay`.
+//! `replay` over synthetic sessions. The retired script's snapshots remain
+//! in `fixtures/replay-golden`. The Claude fixture repeats only oversized
+//! results, so the current reports must match the output without deduplication.
 
 mod support;
 
@@ -55,12 +55,12 @@ const NO_FILTERS: &[(&str, &str)] = &[
     ("PURITANICAL_COMPRESS_FILTERS", "0"),
 ];
 const CASES: [Case; 13] = [
-    ("claude-default", &["claude", "claude"], &[]),
-    ("claude-implicit", &["claude"], &[]),
-    ("claude-limits", &["claude", "claude"], LIMITS),
-    ("claude-bad-limits", &["claude", "claude"], BAD_LIMITS),
+    ("claude-nodedup", &["claude", "claude"], &[]),
+    ("claude-nodedup", &["claude"], &[]),
+    ("claude-limits-uncut", &["claude", "claude"], LIMITS),
+    ("claude-bad-limits-uncut", &["claude", "claude"], BAD_LIMITS),
     (
-        "claude-tools",
+        "claude-tools-uncut",
         &["claude", "claude"],
         &[("PURITANICAL_COMPRESS_TOOLS", " Bash, Read ,Grep")],
     ),
@@ -69,7 +69,7 @@ const CASES: [Case; 13] = [
         &["claude", "claude"],
         &[("PURITANICAL_COMPRESS_DEDUP", "0")],
     ),
-    ("claude-plain", &["claude", "claude"], NO_FILTERS),
+    ("claude-plain-uncut", &["claude", "claude"], NO_FILTERS),
     ("pi-default", &["pi", "pi"], &[]),
     (
         "pi-tools",
@@ -86,7 +86,7 @@ const CASES: [Case; 13] = [
 ];
 
 #[test]
-fn matches_what_the_script_printed() {
+fn replay_matches_the_full_reports() {
     for (name, args, env) in CASES {
         let (last, lead) = args.split_last().expect("a root");
         let mut args: Vec<String> = lead.iter().map(|a| (*a).to_string()).collect();
@@ -225,6 +225,12 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
         json!({"message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": output(500)}]}})
     };
+    let short = |id| {
+        json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "content": output(35)}]}})
+    };
+    let mut sibling = short("s2");
+    sibling["agentId"] = json!("worker");
     write(
         &dir.path().join("session.jsonl"),
         &jsonl(&[
@@ -234,6 +240,15 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
             result("b2"),
             used("g1", "Grep"),
             result("g1"),
+            used("s1", "Glob"),
+            short("s1"),
+            used("s2", "Glob"),
+            sibling,
+            json!({"type":"system","subtype":"compact_boundary"}),
+            used("s3", "Glob"),
+            short("s3"),
+            used("s4", "Glob"),
+            short("s4"),
         ]),
     );
     let out = replay(
@@ -244,6 +259,10 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
     assert!(text.contains("deduped repeat outputs:      1 "));
     assert!(text.contains("  Bash                 2 outputs  "));
     assert!(text.contains("  Grep                 1 outputs  "));
+    assert!(
+        text.contains("  Glob                 1 outputs  "),
+        "{text}"
+    );
 }
 
 /// A Pi session of every persisted content shape, under `<home>/agent/sessions`.

@@ -240,10 +240,15 @@ const SCRUB_MIN = 1024;      // below this, not worth a hook round-trip
 const MIN_WIN = 64;          // emit updated output only if it saves this much
 
 // ── Dedup: identical to this tool's previous output ─────────────────────────
-// The identical content is already in context verbatim, so a marker loses
-// nothing — but ONLY within the same session: a fresh session's context does
-// not contain the earlier copy, so state is keyed by session_id and dedup is
-// skipped when the payload carries none.
+// A shared session does not imply a shared context. Structured output can
+// collapse distinct streams to the same text. Cuts need their recovery path.
+function canRepeat(payload, response, limits) {
+  return payload.agent_id == null && payload.agentId == null && payload.isSidechain !== true &&
+    payload.truncated !== true && payload.stashed !== true && payload.persistedOutputPath == null &&
+    payload.toolResult?.truncated !== true &&
+    typeof response === 'string' && response.length <= Math.min(THRESHOLDS.maxChars, limits.maxChars);
+}
+
 const DEDUP_MIN = 2048;
 
 function duplicateMarker(toolName, text, reference = 'previous') {
@@ -523,17 +528,22 @@ function processPayload(payload, mode) {
     const text = payload.toolResult.textResultForLlm;
     if (!text) return null;
     const stateDir = getCopilotDir();
-    const dup = dedupCheck(toolName, text, payload.sessionId, null, stateDir);
+    const limits = limitsFor();
+    const dup = canRepeat(payload, text, limits) ? dedupCheck(toolName, text, payload.sessionId, null, stateDir) : null;
     if (dup != null && dup.length < text.length) return dup;
-    return transform(text, limitsFor(), toolName, stateDir, commandOf(payload.toolArgs));
+    return transform(text, limits, toolName, stateDir, commandOf(payload.toolArgs));
   }
 
   if (!toolAllowed(payload.tool_name)) return null;
-  const text = extractText(payload.tool_response != null ? payload.tool_response : payload.tool_output);
+  const response = payload.tool_response ?? payload.tool_output;
+  const text = extractText(response);
   if (!text) return null;
-  const dup = dedupCheck(payload.tool_name, text, payload.session_id, payload.tool_use_id, getClaudeDir());
+  const limits = limitsFor();
+  const dir = getClaudeDir();
+  const dup = canRepeat(payload, response, limits)
+    ? dedupCheck(payload.tool_name, text, payload.session_id, payload.tool_use_id, dir) : null;
   if (dup != null && dup.length < text.length) return dup;
-  return transform(text, limitsFor(), payload.tool_name, getClaudeDir(), commandOf(payload.tool_input));
+  return transform(text, limits, payload.tool_name, dir, commandOf(payload.tool_input));
 }
 
 function main() {

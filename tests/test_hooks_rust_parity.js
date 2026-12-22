@@ -145,6 +145,7 @@ test('parity: compress-output matches Node byte-for-byte across Claude, Copilot,
 
 test('parity: compress-output sequential dedup matches Node (same tool_use_id vs second call)', { skip: !RUST_BIN }, (t) => {
   const big = bigOutput(100);
+  const plain = bigOutput(40);
   const nodeRoot = tempRoot(t, 'pur-par-dedup-node-');
   const rustRoot = tempRoot(t, 'pur-par-dedup-rust-');
   setupClaude(nodeRoot, 'on');
@@ -155,7 +156,11 @@ test('parity: compress-output sequential dedup matches Node (same tool_use_id vs
   for (const [step, payload] of [
     ['first call', { tool_name: 'Bash', tool_response: big, session_id: 's1', tool_use_id: 'u1' }],
     ['duplicate hook for same tool_use_id', { tool_name: 'Bash', tool_response: big, session_id: 's1', tool_use_id: 'u1' }],
-    ['second call triggers dedup', { tool_name: 'Bash', tool_response: big, session_id: 's1', tool_use_id: 'u2' }],
+    ['repeated cut keeps recovery', { tool_name: 'Bash', tool_response: big, session_id: 's1', tool_use_id: 'u2' }],
+    ['plain output', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u3' }],
+    ['same plain call', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u3' }],
+    ['different agent', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u4', agent_id: 'worker' }],
+    ['second plain call triggers dedup', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u5' }],
   ]) {
     const input = JSON.stringify(payload);
     const nr = invoke(process.execPath, [NODE_COMPRESS], input, nEnv);

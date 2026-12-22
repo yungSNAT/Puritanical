@@ -10,7 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { getDefaultMode, getClaudeDir, safeWriteFlag, readJsonFile, readSettingsText, legacySetting, resolveSections, filterSections,
+const { getDefaultMode, getClaudeDir, safeWriteFlag, safeAtomicWrite, readJsonFile, readSettingsText, legacySetting, resolveSections, filterSections,
   isOldStatusLine, migrateOldState, migrateOldConfig } = require('./puritanical-config');
 
 // ── Update-notice helpers (pure — tested directly) ─────────────────────────
@@ -164,6 +164,11 @@ function run(source) {
   // below comes from the user's own config.
   migrateOldState(claudeDir);
   migrateOldConfig();
+  // An earlier result may have fallen out of the resumed or compacted context.
+  if (source === 'compact' || source === 'clear' || source === 'resume') {
+    const last = path.join(claudeDir, '.puritanical-compress-last.json');
+    if (fs.existsSync(last)) safeAtomicWrite(last, '{}', claudeDir);
+  }
   const mode = getDefaultMode();
 
   if (mode === 'off') {

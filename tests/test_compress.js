@@ -491,6 +491,54 @@ function withSpillDir(fn) {
   }
 }
 
+test('another agent or a partial result cannot stand in for an earlier response', () => {
+  withSpillDir(() => {
+    const text = 'line one\n' + 'item '.repeat(600);
+    const payload = { tool_name: 'Bash', session_id: 'shared', tool_response: text };
+    const run = extra => processPayload({ ...payload, ...extra }, 'on');
+    assert.equal(run({ agent_id: 'a' }), null);
+    assert.equal(run({ agent_id: 'b' }), null);
+    assert.equal(run({}), null);
+    assert.equal(run({ agent_id: 'a' }), null);
+    assert.equal(run({ tool_response: { stdout: text, truncated: true } }), null);
+    assert.equal(run({ tool_response: { stderr: text, stdout: '' } }), null);
+    assert.equal(run({ truncated: true }), null);
+    assert.equal(run({ stashed: true }), null);
+    assert.equal(run({ persistedOutputPath: 'saved.log' }), null);
+    assert.match(run({}), /byte-identical/);
+  });
+});
+
+test('a new context cannot reuse the previous duplicate marker', () => {
+  withSpillDir(dir => {
+    const payload = { tool_name: 'Bash', session_id: 'shared', tool_response: 'item '.repeat(600) };
+    const run = () => processPayload(payload, 'on');
+    for (const source of ['compact', 'resume', 'clear']) {
+      assert.equal(run(), null);
+      assert.match(run(), /byte-identical/);
+      require('node:child_process').execFileSync(process.execPath, [repoPath('hooks', 'puritanical-activate.js')], {
+        env: { HOME: dir, USERPROFILE: dir, CLAUDE_CONFIG_DIR: dir, PURITANICAL_HOME: dir,
+          PURITANICAL_UPDATE_CHECK: '0', SystemRoot: process.env.SystemRoot },
+        input: JSON.stringify({ source }), timeout: 5000,
+      });
+    }
+    assert.equal(run(), null);
+  });
+});
+
+test('a repeated cut keeps its recovery path', () => {
+  withSpillDir(() => {
+    for (const tool_response of ['data '.repeat(6000), bigOutput(500)]) {
+      const payload = { tool_name: 'Bash', session_id: 'repeat-cut', tool_response };
+      for (const tool_use_id of ['first', 'second']) {
+        const out = processPayload({ ...payload, tool_use_id }, 'on');
+        assert.match(out, /Full output: /);
+        assert.doesNotMatch(out, /byte-identical/);
+      }
+    }
+  });
+});
+
 test('an elided output spills in full and the marker points at it', () => {
   withSpillDir(() => {
     const text = bigOutput(500);
