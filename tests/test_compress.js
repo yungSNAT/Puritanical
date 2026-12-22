@@ -53,7 +53,24 @@ test('compress never returns a cut as long as its input', () => {
     }
   }
   const numbered = compress(rg[0], { maxChars: 20, headLines: 0, tailLines: 1 }, null);
+  assert.ok(numbered.includes('first line of each file below, with a count of the rest'), numbered);
   assert.ok(numbered.includes('\n123-alpha\n1:TODO alpha task 1\n... +29 more\n'), numbered);
+});
+
+test('compress identifies retained diff headers in the shipped Wasm', () => {
+  const hunk = '@@ -1,40 +1,40 @@';
+  const diff = '--- a/file\n+++ b/file\n' + hunk + '\n' + '-old line\n+new line\n'.repeat(40);
+  const out = compress(diff, { maxChars: 200, headLines: 2, tailLines: 1 }, null);
+  assert.ok(out.includes('1 diff header line(s) below'), out);
+  assert.ok(out.includes('\n' + hunk + '\n'), out);
+});
+
+test('compress counts elided JSON items between the retained ends', () => {
+  const items = Array.from({ length: 30 }, (_, i) => 'item ' + i);
+  const out = compress(JSON.stringify(items), { maxChars: 100, headLines: 2, tailLines: 2 }, null);
+  assert.deepEqual(JSON.parse(out), [
+    ...items.slice(0, 3), '[puritanical: 24 items elided]', ...items.slice(-3),
+  ]);
 });
 
 test('compress keeps head and tail, elides middle', () => {
