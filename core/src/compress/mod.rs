@@ -188,15 +188,24 @@ fn build_elision_marker(
     push_usize(&mut marker, head_lines);
     push_ascii(&mut marker, ", last ");
     push_usize(&mut marker, tail_lines);
+    // Flag the recovery limit without making the marker any longer.
+    let suffix = if kept.salvaged == MAX_SALVAGED {
+        " lines (limit)"
+    } else {
+        " line(s) below"
+    };
     if let Some(unit) = kept.grep_unit {
         push_ascii(&mut marker, ", and the first line of each ");
         push_ascii(&mut marker, unit);
         if kept.salvaged > 0 {
             push_ascii(&mut marker, " and ");
             push_usize(&mut marker, kept.salvaged);
-            push_ascii(&mut marker, " error-like line(s)");
+            push_ascii(&mut marker, " error-like");
+            push_ascii(&mut marker, suffix);
+        } else {
+            push_ascii(&mut marker, " below");
         }
-        push_ascii(&mut marker, " below, with a count of the rest");
+        push_ascii(&mut marker, ", with a count of the rest");
     } else if kept.diff_headers > 0 || kept.salvaged > 0 {
         push_ascii(&mut marker, ", and ");
         if kept.diff_headers > 0 {
@@ -210,7 +219,7 @@ fn build_elision_marker(
             push_usize(&mut marker, kept.salvaged);
             push_ascii(&mut marker, " error-like");
         }
-        push_ascii(&mut marker, " line(s) below");
+        push_ascii(&mut marker, suffix);
     }
     marker.push(u16::from(b'.'));
     push_spill_recovery(&mut marker, spill_path);

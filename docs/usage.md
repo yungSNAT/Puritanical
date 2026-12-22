@@ -228,7 +228,16 @@ Claude Code uses a ruleset at session start (~900 tokens) plus a ~50-token remin
 Worth reading the dissent before you take that on faith: [@enc0ded](https://github.com/enc0ded) measured 173 of their own sessions ([#2](https://github.com/JayPokale/Chisle/issues/2)) and found the injection overhead roughly cancelling the compressor's savings, because the ruleset was being re-sent on every resume and clear, not just at startup. That re-injection is fixed, which removes most of the overhead they measured. Their figures are for Chisle's earlier prose rules; nothing has measured the current ones, and on a one-line throwaway prompt the injected ruleset can still cost more than it saves.
 
 **Can the output compressor eat a line I needed?**
-Designed not to: allowlist keeps `Read`/`Edit` exact, error-looking lines are salvaged from any elided region with the location line under them, an elided diff keeps its file and hunk headers unless they are more than half the cut, elided grep output keeps the first line of each file and counts the rest (a grouped file name that starts with a number, such as `123-file`, counts as a file after the blank line `rg --heading` prints, or first in the output when its number is no lower than the next row's), each up to 3,612 characters (past that, the cut keeps error-like lines alone), a JSON cut keeps every key outside the cut items and the first and last items of each long array, dedup only fires on byte-identical same-session repeats, and every tier has a kill switch. If it still bites you, file an issue. That's a bug, not the design.
+Yes. If the marker gives a `Full output` path, search that file for the missing line before running the command again. Puritanical leaves `Read`, `Edit` and `Write` responses unchanged.
+
+A line cut keeps the start and end. It can recover up to 12 error-like lines from the omitted middle. For plain logs it also keeps a location line immediately below an error where available. `12 error-like lines (limit)` means there may be more.
+
+- A diff keeps file and hunk headers unless they take up more than half the cut.
+- A grep result keeps the first match per file or group and counts the remaining matches. A numbered heading such as `123-file` starts a group after the blank line from `rg --heading`, or at the start if its number is at least the next row's number.
+- Diff and grep summaries have a budget of 3,612 UTF-16 code units. Beyond it, recovery prioritises errors and the paths needed to place them.
+- A JSON cut keeps keys outside the cut and the first and last items of long arrays.
+
+Only byte-identical repeats in the same session qualify for deduplication. You can disable each stage separately, or set `PURITANICAL_COMPRESS=0` to disable compression. Report any unexpected loss in an issue.
 
 **Should the star count worry me?**
 Everyone starts at zero. Run `npx --allow-git=root github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep Apache-2.0 AND MIT tool will ever ask for.

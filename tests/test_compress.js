@@ -96,6 +96,18 @@ test('compress salvages error lines from the elided middle', () => {
   assert.ok(out.includes('error-like line(s) below'));
 });
 
+test('compress marks the recovery limit and keeps the path to the original', () => {
+  for (const count of [11, 12, 13]) {
+    const lines = bigOutput(500).split('\n');
+    for (let i = 0; i < count; i++) lines[200 + i] = 'error: item ' + i;
+    const out = compress(lines.join('\n'), FULL, 'saved.log');
+    assert.equal(out.includes('12 error-like lines (limit)'), count >= 12);
+    assert.equal(out.includes('11 error-like line(s) below'), count === 11);
+    assert.equal(out.match(/error: item /g).length, Math.min(count, 12));
+    assert.ok(out.includes('Full output: saved.log'));
+  }
+});
+
 test('compress hard-cuts a single giant line by chars', () => {
   const text = 'y'.repeat(50000);
   const out = compress(text, FULL);

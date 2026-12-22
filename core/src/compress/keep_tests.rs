@@ -498,6 +498,26 @@ fn every_shape_keeps_what_main_kept_and_stays_bounded() {
 }
 
 #[test]
+fn the_error_limit_is_visible_without_growing_the_marker() {
+    for unit in [None, Some("file"), Some("group")] {
+        for count in [MAX_SALVAGED - 1, MAX_SALVAGED] {
+            let kept = Kept {
+                salvaged: count,
+                grep_unit: unit,
+                ..Kept::default()
+            };
+            let marker = build_elision_marker(80, 2, 3, &kept, Some(&u16_from_str(SPILL)));
+            let marker = str_from_u16_lossy(&marker);
+            assert_eq!(marker.contains("lines (limit)"), count == MAX_SALVAGED);
+            assert_eq!(marker.contains("line(s) below"), count < MAX_SALVAGED);
+            assert!(marker.contains(SPILL));
+            let previous = marker.replace("lines (limit)", "line(s) below");
+            assert_eq!(marker.len(), previous.len());
+        }
+    }
+}
+
+#[test]
 fn generated_grep_diff_and_log_cuts_preserve_errors_and_counts() {
     use std::fmt::Write as _;
 
