@@ -61,6 +61,47 @@ test('update refreshes installed agents and preserves user rules and absent inte
   assert.equal(fs.existsSync('.hermes/skills/puritanical'), false);
 });
 
+test('standalone updates add PowerShell only to the previous compressor default', t => {
+  const env = isolatedConfig(t);
+  const run = (...args) => execFileSync(process.execPath, [installer, '--only', 'claude', ...args], {
+    env, encoding: 'utf8', timeout: 10000,
+  });
+  const file = 'claude/settings.json';
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  run();
+  const settings = read();
+  const post = settings.hooks.PostToolUse;
+  const [compressor] = post[0].hooks;
+  const current = post[0].matcher;
+  assert.match(current, /\bPowerShell\b/);
+  const legacy = 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*';
+  post[0].matcher = legacy;
+  compressor.timeout = 45;
+  compressor.statusMessage = 'My compressor';
+  post.push(
+    { matcher: legacy, hooks: [compressor, { type: 'command', command: 'other' }] },
+    { matcher: 'Bash', hooks: [compressor] },
+    { matcher: legacy, hooks: [{ type: 'prompt', prompt: 'keep' }] },
+    { matcher: legacy, hooks: [{ type: 'command', command: 'echo puritanical-compress-output' }] },
+  );
+  fs.writeFileSync(file, JSON.stringify(settings));
+  run('--update', '--dry-run');
+  assert.deepEqual(read(), settings);
+  run();
+  post[0].matcher = current;
+  assert.deepEqual(read(), settings);
+  const older = read();
+  const entry = older.hooks.PostToolUse[0];
+  entry.matcher = legacy;
+  const node = process.platform === 'win32' ? 'C:\\old\\node.exe' : '/old/node';
+  entry.hooks[0].command = compressor.command.replace(process.execPath, node);
+  fs.writeFileSync(file, JSON.stringify(older));
+  run('--update');
+  assert.deepEqual(read(), settings);
+  run('--update');
+  assert.deepEqual(read(), settings);
+});
+
 test('tools reports empty sessions and rejects invalid options without writing configuration', t => {
   const env = isolatedConfig(t);
   const invoke = (...args) => spawnSync(process.execPath, [installer, 'tools', '--config-dir', 'claude', ...args], {
