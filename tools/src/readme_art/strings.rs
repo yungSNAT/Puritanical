@@ -55,15 +55,40 @@ pub(super) const ANSWERS: [&str; 3] = [
     "reuse utils/formatDate()",
 ];
 pub(super) const SHEET: &str = "cheat sheet";
-pub(super) const NOTES: [&str; 8] = [
-    "wire every agent on this machine",
-    "preview first",
-    "put everything back",
-    "pause it",
-    "over-engineering, one finding per line",
-    "bloated code and prose, biggest cut first",
-    "tool schemas you pay for but never use",
-    "trim MCP output in any agent",
+pub(super) const INSTALL: &str = "npx @yungsnat/puritanical@latest";
+pub(super) const COMMANDS: [(&str, &str, &str); 8] = [
+    ("$", INSTALL, "install for detected agents"),
+    (
+        "$",
+        "npx @yungsnat/puritanical@latest --dry-run",
+        "preview changes",
+    ),
+    (
+        "$",
+        "npx @yungsnat/puritanical@latest --uninstall",
+        "remove installed components",
+    ),
+    (">", "/puritanical off", "pause it"),
+    (
+        ">",
+        "/puritanical-review",
+        "over-engineering, one finding per line",
+    ),
+    (
+        ">",
+        "/puritanical-audit",
+        "bloated code and prose, biggest cut first",
+    ),
+    (
+        "$",
+        "npx @yungsnat/puritanical@latest tools",
+        "compare tool schemas with usage",
+    ),
+    (
+        "$",
+        "npx @yungsnat/puritanical@latest mcp wrap",
+        "compress MCP output",
+    ),
 ];
 pub(super) const STRIP_TITLE: &str = "Chisle is free. Its benchmarks aren't.";
 pub(super) const STRIP_SUB: &str = "Saved you tokens? A coffee pays for the next benchmark run.";

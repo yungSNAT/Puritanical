@@ -3,14 +3,14 @@
 ## One-line installer (recommended)
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical
+npx @yungsnat/puritanical@latest
 ```
 
-npm 12 blocks Git dependencies by default (`EALLOWGIT`). [`--allow-git=root`](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-git) lets `npx` fetch Puritanical from GitHub. Transitive Git dependencies stay blocked. Child npm commands inherit the setting and can fetch their own direct Git dependencies. Your saved npm settings stay unchanged.
+Use Node.js 18 or later. `@latest` selects the current [npm release](https://www.npmjs.com/package/@yungsnat/puritanical). To run a specific installer, replace `@latest` with its version, for example `@4.5.2`.
 
-npm 8, 9 and 10 ignore the flag. npm 11.8 prints `Unknown cli config "--allow-git"` and carries on. npm added the flag in 11.9.
+Claude Code, Pi and Gemini CLI fetch their own plugins or extensions separately. Choosing an installer version does not pin those downloads.
 
-Detects supported agents and installs Puritanical for each:
+By default, the installer sets up each agent it detects.
 
 | Agent | What gets installed | Scope |
 |-------|--------------------|-------|
@@ -25,24 +25,24 @@ Detects supported agents and installs Puritanical for each:
 | Cursor / Windsurf / Cline / Kiro / Copilot | rule file in current project | project |
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --list          # detect only
-npx --allow-git=root github:yungSNAT/Puritanical --only pi       # one agent; repeatable
-npx --allow-git=root github:yungSNAT/Puritanical --dry-run       # preview without mutation
-npx --allow-git=root github:yungSNAT/Puritanical --stats         # tool-output savings so far; read-only
-npx --allow-git=root github:yungSNAT/Puritanical --update # refresh what is installed; add nothing new
-npx --allow-git=root github:yungSNAT/Puritanical --force         # reinstall / overwrite
-npx --allow-git=root github:yungSNAT/Puritanical --uninstall     # remove everything installed
-npx --allow-git=root github:yungSNAT/Puritanical -u --only pi    # remove only Pi package
+npx @yungsnat/puritanical@latest --list          # detect only
+npx @yungsnat/puritanical@latest --only pi       # one agent; repeatable
+npx @yungsnat/puritanical@latest --dry-run       # preview without mutation
+npx @yungsnat/puritanical@latest --stats         # tool-output savings so far; read-only
+npx @yungsnat/puritanical@latest --update        # refresh existing installations
+npx @yungsnat/puritanical@latest --force         # reinstall / overwrite
+npx @yungsnat/puritanical@latest --uninstall     # remove everything installed
+npx @yungsnat/puritanical@latest -u --only pi    # remove only Pi package
 ```
 
-Shell launchers forward the same flags:
+To run a checkout you have reviewed, use either launcher from the repository root. Both pass the same arguments to the local installer. A standalone launcher without `bin/install.js` uses the npm release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yungSNAT/Puritanical/main/install.sh | bash
+./install.sh --dry-run
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/yungSNAT/Puritanical/main/install.ps1 | iex
+.\install.ps1 --dry-run
 ```
 
 ## Manual Claude Code plugin
@@ -73,7 +73,7 @@ writes `.pi/settings.json` and loads only after Pi trusts that project.
 ## Manual OpenCode
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --only opencode
+npx @yungsnat/puritanical@latest --only opencode
 ```
 
 Writes the fenced Puritanical ruleset into the global OpenCode config root
@@ -99,7 +99,7 @@ when configured. Disable compression with `PURITANICAL_COMPRESS=0` or
 ## Manual Hermes Agent
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --only hermes
+npx @yungsnat/puritanical@latest --only hermes
 ```
 
 Copies the bundled skills verbatim into `~/.hermes/skills/` (Agent Skills
@@ -110,7 +110,7 @@ is injected and no config file is rewritten: Hermes already reads project
 ## Manual Copilot CLI
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --only copilot-cli
+npx @yungsnat/puritanical@latest --only copilot-cli
 ```
 
 Writes the ruleset into `~/.copilot/copilot-instructions.md` (fenced, your own
@@ -118,7 +118,7 @@ instructions kept), copies the compressor to `~/.copilot/puritanical-hooks/`, an
 registers it as a user-level `postToolUse` hook in `~/.copilot/hooks/puritanical.json`.
 Oversized `bash`/`grep`/`glob`/web/`task` results are compressed;
 `view`/`create`/`edit` never are. Honors `COPILOT_HOME`. Savings:
-`npx --allow-git=root github:yungSNAT/Puritanical --stats --only copilot-cli`.
+`npx @yungsnat/puritanical@latest --stats --only copilot-cli`.
 
 ## MCP output compression (any agent)
 
@@ -129,11 +129,11 @@ oversized `tools/call` results with the same core and passes every other byte
 through unchanged:
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical mcp wrap            # every MCP config found below
-npx --allow-git=root github:yungSNAT/Puritanical mcp wrap --only cursor
-npx --allow-git=root github:yungSNAT/Puritanical mcp wrap --file ./.cursor/mcp.json   # a project-level file
-npx --allow-git=root github:yungSNAT/Puritanical mcp status          # wrapped servers + chars saved
-npx --allow-git=root github:yungSNAT/Puritanical mcp unwrap          # restore original commands
+npx @yungsnat/puritanical@latest mcp wrap            # every MCP config found below
+npx @yungsnat/puritanical@latest mcp wrap --only cursor
+npx @yungsnat/puritanical@latest mcp wrap --file ./.cursor/mcp.json   # a project-level file
+npx @yungsnat/puritanical@latest mcp status          # wrapped servers + chars saved
+npx @yungsnat/puritanical@latest mcp unwrap          # restore original commands
 ```
 
 Covers `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`,
@@ -143,7 +143,7 @@ Covers `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`,
 (GitHub Copilot, `servers` key) in Code, Code Insiders and VSCodium, and Cline's
 `cline_mcp_settings.json` in VS Code, Cursor and Windsurf. Restart the agent afterwards.
 
-- Opt-in, never part of plain `npx --allow-git=root github:yungSNAT/Puritanical`. Files with comments are reported and
+- Opt-in, never part of plain `npx @yungsnat/puritanical@latest`. Files with comments are reported and
   left alone; the first write keeps `<file>.puritanical-bak`.
 - Only stdio servers are wrapped; `url`/HTTP servers are untouched.
 - The proxy uses the absolute path to the Node executable that ran `mcp wrap`.
@@ -160,7 +160,7 @@ Covers `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json`,
   a table with values other than plain strings is skipped. Unwrap restores the
   values (a multi-line `args` array comes back on one line); the untouched
   original stays in `config.toml.puritanical-bak`.
-- `npx --allow-git=root github:yungSNAT/Puritanical --uninstall` unwraps everything and removes the proxy.
+- `npx @yungsnat/puritanical@latest --uninstall` unwraps everything and removes the proxy.
 
 ## `puritanical-tools` binary
 
@@ -184,10 +184,10 @@ The other names are `puritanical-tools-aarch64-unknown-linux-musl`, `puritanical
 One command covers every agent that already has Puritanical:
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --update
+npx @yungsnat/puritanical@latest --update
 ```
 
-It refreshes what is installed and adds nothing new. Plain `npx --allow-git=root github:yungSNAT/Puritanical` skips agents that already have Puritanical installed, so running it to refresh Puritanical changes nothing. Upgrading an older 3.x Chisle install replaces the old wiring under either `--update` or a plain install so the two never run side by side.
+`--update` refreshes existing installations and adds no new agents. A plain install skips agents that already have Puritanical. Both commands migrate [Chisle 3.x](#upgrading-from-3x).
 
 ### Upgrading from 3.x
 
@@ -199,11 +199,13 @@ Add `--only <id>` to update one agent. The native command is listed where the ag
 
 | Agent | Update command | Notes |
 |-------|----------------|-------|
-| Claude Code | `npx --allow-git=root github:yungSNAT/Puritanical --update --only claude`<br>or `claude plugin update puritanical@puritanical` | Restart the session afterwards. |
-| Pi | `npx --allow-git=root github:yungSNAT/Puritanical --update --only pi`<br>or `pi install git:github.com/yungSNAT/Puritanical` | Needs `pi` on `PATH`, or Puritanical reports it as not installed. |
-| Gemini CLI | `npx --allow-git=root github:yungSNAT/Puritanical --update --only gemini`<br>or `gemini extensions install https://github.com/yungSNAT/Puritanical` | Needs `gemini` on `PATH`. |
+| Claude Code | `npx @yungsnat/puritanical@latest --update --only claude`<br>or `claude plugin update puritanical@puritanical` | Restart the session afterwards. |
+| Pi | `npx @yungsnat/puritanical@latest --update --only pi`<br>or `pi install git:github.com/yungSNAT/Puritanical` | Needs `pi` on `PATH`, or Puritanical reports it as not installed. |
+| Gemini CLI | `npx @yungsnat/puritanical@latest --update --only gemini`<br>or `gemini extensions install https://github.com/yungSNAT/Puritanical` | Needs `gemini` on `PATH`. |
 
-All other agents use `npx --allow-git=root github:yungSNAT/Puritanical --update --only <id>` (`codex`, `copilot-cli`, `opencode`, `hermes`, `cursor`, `windsurf`, `cline`, `kiro`, `copilot` and `antigravity`). Run `--update` inside the project for the 6 project-scoped ids (`cursor`, `windsurf`, `cline`, `kiro`, `copilot` and `antigravity`): they keep their rule file inside the repo, because that is how those agents load rules. `--update` looks for that file in the current directory, so running it from `~` reports *"Nothing to update"* even when the project is set up correctly. Run it once per repo that has one.
+For other agents, run `npx @yungsnat/puritanical@latest --update --only <id>`. Use `codex`, `copilot-cli`, `opencode`, `hermes` or one of the 6 project IDs below.
+
+For `cursor`, `windsurf`, `cline`, `kiro`, `copilot` and `antigravity`, run the command in each project root. These agents load rules from the project. The installer checks the current directory for the rule file, so running it from `~` can report `Nothing to update` even when the project is set up correctly.
 
 Preview any update without touching disk by adding `--dry-run`.
 
@@ -240,7 +242,7 @@ Pi's extension configures its footer badge automatically. Claude Code's standalo
 ## Uninstall
 
 ```bash
-npx --allow-git=root github:yungSNAT/Puritanical --uninstall
+npx @yungsnat/puritanical@latest --uninstall
 # or Pi only:
 pi remove git:github.com/yungSNAT/Puritanical
 ```
