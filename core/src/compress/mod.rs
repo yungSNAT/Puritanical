@@ -18,7 +18,7 @@ pub use scrub::scrub;
 
 use crate::utf16::{
     find_ascii_ci, join_u16, push_ascii, push_commas, push_usize, safe_prefix, safe_suffix,
-    split_lf,
+    split_lf, split_lf_iter,
 };
 use keep::{Kept, keep_middle};
 
@@ -293,7 +293,7 @@ fn collect_bound_salvage(text: &[u16], output_limit: usize, marker: Vec<u16>) ->
     let mut middle_joined_len = middle[0].len();
     let reserve = (output_limit / 4).min(2050);
 
-    for line in split_lf(text) {
+    for line in split_lf_iter(text) {
         if middle.len() > MAX_SALVAGED {
             break;
         }

@@ -270,7 +270,12 @@ pub fn join_u16(slices: &[&[u16]], sep: u16) -> Vec<u16> {
 
 /// Splits on `\n` (`0x000A`), matching JS `String.prototype.split('\n')`.
 pub fn split_lf(s: &[u16]) -> Vec<&[u16]> {
-    s.split(|&u| u == 0x000A).collect()
+    split_lf_iter(s).collect()
+}
+
+/// Visit lines lazily when the first match or a recovery limit can end the scan.
+pub(crate) fn split_lf_iter(s: &[u16]) -> impl Iterator<Item = &[u16]> {
+    s.split(|&u| u == 0x000A)
 }
 
 #[cfg(test)]
