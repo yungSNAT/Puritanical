@@ -6,7 +6,9 @@
 npx --allow-git=root github:yungSNAT/Puritanical
 ```
 
-npm 12 refuses to fetch a package from git unless told to (`EALLOWGIT`). `--allow-git=root` allows it for the package named on the command line, for that command only; a git dependency of that package would still be refused. npm before 11.9 does not know the flag: npm 8, 9 and 10 ignore it, and npm 11.8 prints `Unknown cli config "--allow-git"` and carries on.
+npm 12 blocks Git dependencies by default (`EALLOWGIT`). [`--allow-git=root`](https://docs.npmjs.com/cli/v12/using-npm/config/#allow-git) lets `npx` fetch Puritanical from GitHub. Transitive Git dependencies stay blocked. Child npm commands inherit the setting and can fetch their own direct Git dependencies. Your saved npm settings stay unchanged.
+
+npm 8, 9 and 10 ignore the flag. npm 11.8 prints `Unknown cli config "--allow-git"` and carries on. npm added the flag in 11.9.
 
 Detects supported agents and installs Puritanical for each:
 
