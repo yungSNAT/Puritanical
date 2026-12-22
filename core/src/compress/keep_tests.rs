@@ -234,7 +234,7 @@ fn a_kept_location_line_is_capped_and_a_log_of_times_is_not_grep() {
 
 #[test]
 fn clock_prefixed_logs_are_not_grouped_search_results() {
-    for prefix in ["09:10 ", "01:42.319 ", "08:22:10 "] {
+    for prefix in ["09:10 ", "1:42.319 ", "01:42.319 ", "08:22:10 "] {
         let mut lines = Vec::new();
         for phase in 0..10 {
             lines.push(format!("phase-{phase}"));
@@ -247,7 +247,15 @@ fn clock_prefixed_logs_are_not_grouped_search_results() {
 
 #[test]
 fn numbered_groups_keep_rows_without_calling_ambiguous_headings_files() {
-    for prefix in ["3: ", "3- "] {
+    for prefix in [
+        "3: ",
+        "3- ",
+        "3:x2 ",
+        "3:4a ",
+        "3:42:ref ",
+        "3:42.1b3 ",
+        "3:42.123x ",
+    ] {
         let mut lines = Vec::new();
         for i in 0..10 {
             lines.push(format!("phase-{i}"));

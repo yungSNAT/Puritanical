@@ -421,3 +421,51 @@ pub(super) fn keep_middle(lines: &[&[u16]], start: usize, end: usize, structured
     // A compact cut still needs the file each error and trailing row belongs to.
     keep_salvage(middle, |_| false, grep.as_ref())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{KEPT_BUDGET, Kept, grep_shapes, keep_grep, keep_middle};
+    use crate::utf16::{split_lf, u16_from_str};
+
+    #[test]
+    fn fallback_headings_share_the_budget_including_their_newlines() {
+        // Twelve errors and the first row of the tail can each need a heading.
+        let suffix = "x".repeat(275);
+        let path = u16_from_str(&format!("ab{suffix}"));
+        let mut kept = Kept::default();
+        kept.show_path(&mut Some(&path[1..]));
+        kept.show_path(&mut Some(&path));
+        assert_eq!(kept.lines[0], path[1..]);
+        assert_eq!(kept.lines[1], u16_from_str(&format!("…{suffix}")));
+    }
+
+    #[test]
+    fn stop_picking_files_as_soon_as_their_rows_exceed_the_budget() {
+        let mut text = String::from("a.rs:1:hit\nb.rs:2:");
+        text.push_str(&"x".repeat(KEPT_BUDGET - text.len() - 1));
+        for fits in [true, false] {
+            let input = u16_from_str(&text);
+            let lines = split_lf(&input);
+            let grep = grep_shapes(&lines, 0, lines.len()).unwrap();
+            assert_eq!(keep_grep(&lines, &grep).is_some(), fits);
+            text.push('x');
+        }
+    }
+
+    #[test]
+    fn a_search_summary_needs_nine_matching_rows_in_ten() {
+        let rows = "a.rs:1:hit\n".repeat(8);
+        let input = u16_from_str(&format!("{rows}b.rs:1:hit\nnoise\nnoise"));
+        let lines = split_lf(&input);
+        assert!(grep_shapes(&lines, 0, 10).is_some());
+        assert!(grep_shapes(&lines, 1, 11).is_none());
+    }
+
+    #[test]
+    fn diff_headers_may_fill_at_most_half_the_middle() {
+        let input = u16_from_str("@@ -1 +1 @@\nfile.rs\n-old\n+new");
+        let lines = split_lf(&input);
+        assert_eq!(keep_middle(&lines, 0, 4, true).diff_headers, 2);
+        assert_eq!(keep_middle(&lines, 0, 3, true).diff_headers, 0);
+    }
+}
