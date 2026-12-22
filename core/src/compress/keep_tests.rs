@@ -188,6 +188,9 @@ fn a_numbered_first_path_reads_as_a_path_unless_it_fits_as_a_row() {
     // `5-gamma` above `10:` could be row 5 of the file: keep as main does.
     let out = cut(RG_UNSURE);
     assert!(!out.contains("5-gamma") && !out.contains("... +"), "{out}");
+    // Even 2 unambiguous files later cannot resolve the first line.
+    let out = cut(&format!("5-gamma\n10:TODO gamma\n\n{RG_NUMBERED}"));
+    assert!(!out.contains("... +"), "{out}");
     // `1-alpha` above `1:` is a path: a number equal to the next row's.
     let rows: Vec<String> = (1..=30)
         .map(|i| format!("{i}:TODO alpha task {i}"))

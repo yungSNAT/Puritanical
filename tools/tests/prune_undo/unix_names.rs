@@ -98,16 +98,33 @@ fn undo_restores_the_literal_backslash_in_a_unix_filename() {
     write(&dir.join("src/report/notes.txt"), "separate file\n");
     commit(dir);
 
-    let stopped_run = once_cut(dir, &format!("printf 'changed\\n' > '{name}'"));
-    assert_eq!(stopped_run.stderr, stopped(name, FOR_UNDO));
-    assert_eq!(read(dir, name), "changed\n");
+    for (script, linked) in [
+        (format!("printf 'changed\\n' > '{name}'"), false),
+        (
+            format!("rm '{name}' && ln -s report/notes.txt '{name}'"),
+            true,
+        ),
+    ] {
+        let stopped_run = once_cut(dir, &script);
+        assert_eq!(stopped_run.stderr, stopped(name, FOR_UNDO), "{script}");
+        assert_eq!(dir.join(name).is_symlink(), linked, "{script}");
+        assert_eq!(
+            read(dir, name),
+            if linked {
+                "separate file\n"
+            } else {
+                "changed\n"
+            }
+        );
 
-    let undone = prune(dir, &["undo"]);
-    assert_eq!(undone.code, 0, "{}", undone.stderr);
-    assert_eq!(fs::read(dir.join(name)).unwrap(), original.as_bytes());
-    assert_eq!(read(dir, "src/report/notes.txt"), "separate file\n");
-    assert!(!dir.join(journal::DIR).exists());
-    clean(dir);
+        let undone = prune(dir, &["undo"]);
+        assert_eq!(undone.code, 0, "{}", undone.stderr);
+        assert!(!dir.join(name).is_symlink(), "undo left a link at {name}");
+        assert_eq!(fs::read(dir.join(name)).unwrap(), original.as_bytes());
+        assert_eq!(read(dir, "src/report/notes.txt"), "separate file\n");
+        assert!(!dir.join(journal::DIR).exists());
+        clean(dir);
+    }
 }
 
 #[test]
