@@ -22,7 +22,7 @@ Puritanical guides coding agents towards the smallest correct change. It is for 
 npx @yungsnat/puritanical --only codex
 ```
 
-Swap `codex` for another agent id, or drop `--only` to install for every agent it detects; add `--dry-run` to preview. To install from GitHub instead, run `npx --allow-git=root github:yungSNAT/Puritanical --only codex` with the same flags (`--allow-git=root` lets npm 12 fetch that named package from Git without enabling git dependencies). [All install routes](INSTALL.md)
+Swap `codex` for another agent id, or drop `--only` to install for every agent it detects. Add `--dry-run` to preview. To install from GitHub, run `npx --allow-git=root github:yungSNAT/Puritanical --only codex` with the same flags. Child npm commands inherit `--allow-git=root`. [All install routes](INSTALL.md)
 
 It asks the agent to read the code and its callers, check whether a reported bug still exists and preserve the behaviour callers rely on. The name comes from the Puritan practice of stripping away what scripture did not warrant.
 
