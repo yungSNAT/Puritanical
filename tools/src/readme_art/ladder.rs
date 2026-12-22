@@ -148,7 +148,7 @@ fn ladder_requests(t: &Theme, scen: &Scen) -> Vec<String> {
             n(L_W - 28.0),
             n(yb + 12.0),
             mono(fit_as(&said, 14.0, 360.0, true)),
-            t.green,
+            t.accent,
             esc(&said),
             shown(hit, start + L_SL, L_D, 0.2)
         ));
@@ -302,7 +302,7 @@ fn install_output(t: &Theme) -> String {
     lines.extend([
         (4.3, vec![("── summary ──", t.accent)]),
         (4.45, vec![(count.as_str(), t.soft)]),
-        (4.6, vec![(installed.as_str(), t.green)]),
+        (4.6, vec![(installed.as_str(), t.passed)]),
         (
             5.0,
             vec![

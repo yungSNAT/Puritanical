@@ -103,7 +103,7 @@ fn banner_pitch(o: &mut Vec<String>, t: &Theme) {
         ),
         format!(
             "<circle cx=\"81\" cy=\"73\" r=\"4\" fill=\"{}\">{}</circle>",
-            t.green,
+            t.accent,
             anim_n("opacity", &[(0.0, 1.0), (1.0, 0.3), (2.0, 1.0)], 2.0, PLAIN)
         ),
         format!(
@@ -229,7 +229,7 @@ fn banner_receipt(t: &Theme, total: usize, n_lines: usize) -> String {
         esc(&stat),
         t.accent,
         n(r1(B_X0 + chip + 14.0)),
-        t.green,
+        t.passed,
         esc(s::SAME),
         x = n(B_X0),
         f = t.fill,
@@ -387,8 +387,8 @@ fn stat_tile(t: &Theme, i: usize, tile: (&str, [&str; 2], f64)) -> String {
     let bw = tw - 36.0;
     let x = x0 + i as f64 * (tw + gap);
     let full = i == 3;
-    let c = if full { t.green } else { t.accent };
-    let fc = if full { t.green } else { t.fill };
+    let c = if full { t.passed } else { t.accent };
+    let fc = if full { t.passed } else { t.fill };
     let fw = r1(bw * p);
     let grow = if full {
         String::new()

@@ -44,8 +44,8 @@ struct Theme {
     fill: &'static str,
     track: &'static str,
     dot: &'static str,
-    green: &'static str,
-    red: &'static str,
+    passed: &'static str,
+    failure: &'static str,
     glow: f64,
 }
 
@@ -53,39 +53,39 @@ const THEMES: [(&str, Theme); 2] = [
     (
         "dark",
         Theme {
-            bg: "#0d1117",
-            card: "#161b22",
-            border: "#30363d",
-            text: "#e6edf3",
-            soft: "#c9d1d9",
-            muted: "#8b949e",
-            faint: "#6e7681",
-            accent: "#f0a85a",
-            fill: "#d78a3c",
-            track: "#21262d",
-            dot: "#1f2630",
-            green: "#3fb950",
-            red: "#f85149",
-            glow: 0.18,
+            bg: "#000000",
+            card: "#2a2727",
+            border: "#9b7735",
+            text: "#e5e4e2",
+            soft: "#e5e4e2",
+            muted: "#a8a8b4",
+            faint: "#a8a8b4",
+            accent: "#ffd32a",
+            fill: "#ffd32a",
+            track: "#5b5b63",
+            dot: "#2a2727",
+            passed: "#e5e4e2",
+            failure: "#ffd32a",
+            glow: 0.06,
         },
     ),
     (
         "light",
         Theme {
-            bg: "#ffffff",
-            card: "#f6f8fa",
-            border: "#d0d7de",
-            text: "#1f2328",
-            soft: "#31363c",
-            muted: "#59636e",
-            faint: "#818b98",
-            accent: "#b35a14",
-            fill: "#d78a3c",
-            track: "#eaeef2",
-            dot: "#e4e8ec",
-            green: "#1a7f37",
-            red: "#cf222e",
-            glow: 0.12,
+            bg: "#e5e4e2",
+            card: "#e5e4e2",
+            border: "#9b7735",
+            text: "#000000",
+            soft: "#2a2727",
+            muted: "#5b5b63",
+            faint: "#5b5b63",
+            accent: "#66023c",
+            fill: "#66023c",
+            track: "#a8a8b4",
+            dot: "#a8a8b4",
+            passed: "#0f4b32",
+            failure: "#990024",
+            glow: 0.04,
         },
     ),
 ];
@@ -246,7 +246,7 @@ fn svg(t: &Theme, w: f64, h: f64, label: &str, body: &[String], defs: &str) -> S
 
 /// A terminal window: card, title bar, traffic lights, centred title.
 fn win(t: &Theme, x: f64, y: f64, w: f64, h: f64, title: &str) -> String {
-    let lights = ["#ff5f57", "#febc2e", "#28c840"]
+    let lights = ["#990024", "#9b7735", "#005eb8"]
         .iter()
         .enumerate()
         .map(|(i, c)| {
@@ -288,8 +288,8 @@ fn tspans(segs: &[(&str, &str)]) -> String {
 
 // ── Line: the travelling divider (one file; it reads on both themes) ──────────
 const LINE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="4" viewBox="0 0 1200 4" preserveAspectRatio="none" role="img" aria-label="divider">
-<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#d78a3c" stop-opacity="0"/><stop offset="0.7" stop-color="#f0a85a"/><stop offset="1" stop-color="#fff3e0"/></linearGradient></defs>
-<rect width="1200" height="4" rx="2" fill="#d78a3c" opacity="0.18"/>
+<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#9b7735" stop-opacity="0"/><stop offset="0.7" stop-color="#ffd32a"/><stop offset="1" stop-color="#e5e4e2"/></linearGradient></defs>
+<rect width="1200" height="4" rx="2" fill="#9b7735" opacity="0.18"/>
 <rect width="260" height="4" rx="2" fill="url(#g)"><animate attributeName="x" from="-260" to="1200" dur="3.2s" repeatCount="indefinite"/></rect>
 </svg>
 "##;
