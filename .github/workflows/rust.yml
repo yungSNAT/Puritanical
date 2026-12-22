@@ -162,6 +162,11 @@ jobs:
           else
             cargo test --locked
           fi
+      - name: Hold the tools crate to 100% line coverage
+        if: runner.os == 'Linux'
+        run: |
+          grep -q '^DA:' rust-coverage.lcov
+          awk -F'[:,]' '/^SF:/ { file = $2 } /^DA:/ && $3 == 0 { print file ":" $2 " never ran"; missed = 1 } END { exit missed }' rust-coverage.lcov
       - name: Check the generated files
         run: for c in rules readme-art; do cargo run --quiet --locked -- "$c" --check; done
       - name: Check JS-vs-Rust hook parity
