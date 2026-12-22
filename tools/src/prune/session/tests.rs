@@ -1,16 +1,16 @@
 use super::*;
 
-/// `pass` that fails while any of `bad` is active, or when `needs` is
+/// A trial fails if any of `bad` is active or when `needs` is
 /// active without the cut it depends on.
 fn oracle<'a>(
     bad: &'static [usize],
     needs: Option<(usize, usize)>,
     runs: &'a mut usize,
-) -> impl FnMut(&[usize]) -> Result<bool, String> + 'a {
+) -> impl FnMut(&[usize]) -> Result<Option<String>, String> + 'a {
     move |a| {
         *runs += 1;
         let dep = needs.is_some_and(|(x, y)| a.contains(&x) && !a.contains(&y));
-        Ok(!dep && !a.iter().any(|i| bad.contains(i)))
+        Ok((dep || a.iter().any(|i| bad.contains(i))).then(|| format!("run {runs}")))
     }
 }
 
@@ -18,7 +18,7 @@ fn oracle<'a>(
 fn bisection_rejects_only_the_cut_that_breaks_the_check() {
     let mut runs = 0;
     let (kept, rejected) = search(4, &mut oracle(&[2], None, &mut runs)).expect("search");
-    assert_eq!((kept, rejected), (vec![0, 1, 3], vec![2]));
+    assert_eq!((kept, rejected), (vec![0, 1, 3], vec![(2, "run 6".into())]));
     // all 4, then [0,1] passes, [2,3] fails, [2] fails, [3] passes; then 2 again.
     assert_eq!(runs, 6);
 }
@@ -31,8 +31,11 @@ fn a_cut_rejected_for_order_is_retried() {
     let (mut kept, rejected) =
         search(3, &mut oracle(&[2], Some((0, 1)), &mut runs)).expect("search");
     kept.sort_unstable();
-    assert_eq!((kept, rejected, runs), (vec![0, 1], vec![2], 9));
-    let mut fails = |_: &[usize]| Err::<bool, String>("stop".into());
+    assert_eq!(
+        (kept, rejected, runs),
+        (vec![0, 1], vec![(2, "run 9".into())], 9)
+    );
+    let mut fails = |_: &[usize]| Err("stop".into());
     assert_eq!(search(1, &mut fails).unwrap_err(), "stop");
 }
 
@@ -267,6 +270,13 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
     };
     let err = s.pass(&[0]).expect_err("a timeout is not a verdict");
     assert!(err.starts_with("a trial check ran past 0 s"), "{err}");
+    let err = s
+        .build_failure(&[0])
+        .expect_err("a build timeout is not a verdict");
+    assert!(
+        err.contains("`cargo check --workspace --message-format=json --quiet` ran past 0 s"),
+        "{err}"
+    );
     assert_eq!(s.runs, 1);
     assert!(s.abandon().ends_with("prune's edits were undone"));
     let back = std::fs::read_to_string(d.path().join("a.rs")).expect("read");
@@ -317,14 +327,19 @@ fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
         };
         journal::BUDGET.with(|b| b.set(step));
         journal::ONE_SHOT.with(|o| o.set(true));
-        let set = s.set(&[0]);
+        let mut out = Out::default();
+        let result = finish_apply(&mut s, &mut out, &[0], &[]);
         journal::BUDGET.with(|b| b.set(usize::MAX));
         journal::ONE_SHOT.with(|o| o.set(false));
-        if set.is_ok() {
+        let Err(said) = result else {
             break;
-        }
+        };
         failed += 1;
-        let said = s.abandon();
+        assert!(out.stdout.is_empty(), "step {step} reported success");
+        assert!(
+            said.contains("undone") || said.contains("prune undo"),
+            "step {step}: {said}"
+        );
         // Whatever the journal still holds is what `undo` would put back.
         let undone = !journal::exists(d.path()) || journal::undo(d.path()).is_ok();
         let text = std::fs::read_to_string(&a).ok();
@@ -368,6 +383,10 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
         all_features: true,
     };
     assert_eq!((s.pass(&[0]), s.runs), (Ok(false), 0));
+    assert_eq!(s.build_failure(&[0]), Ok(Some("the parser".into())));
+    let err = finish_apply(&mut s, &mut Out::default(), &[0], &[])
+        .expect_err("an invalid final cut must not be reported as applied");
+    assert!(err.contains("parse") && err.contains("undone"));
     assert_eq!(
         std::fs::read_to_string(d.path().join("a.rs")).expect("read"),
         "fn a() {}\n"

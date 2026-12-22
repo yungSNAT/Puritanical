@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 /// A `dead_code` primary span: file as rustc names it, byte range.
 type Span = (String, usize, usize);
@@ -140,19 +141,35 @@ fn builds(root: &Path, env: &HashMap<String, String>) -> Result<Builds, String> 
     Ok((all.unwrap_or_default(), packages, all_features))
 }
 
-/// Whether the builds the finder ran still pass: all 4, or when the
-/// all-features builds failed before the run, the other 2.
-pub(super) fn compiles(
+/// The first previously passing build to fail. A timeout stops the search.
+pub(super) fn failed_build(
     root: &Path,
     env: &HashMap<String, String>,
     all_features: bool,
-) -> Result<bool, String> {
+    log: &Path,
+    limit: Duration,
+) -> Result<Option<String>, String> {
     for (args, features) in build_args() {
-        if (all_features || !features) && !cargo(root, env, &args)?.0 {
-            return Ok(false);
+        if features && !all_features {
+            continue;
+        }
+        let command: Vec<_> = std::iter::once("cargo")
+            .chain(args)
+            .map(str::to_string)
+            .collect();
+        let run = super::check::run(root, &command, env, log, limit)?;
+        if run.timed_out {
+            return Err(format!(
+                "`{}` ran past {} s and was stopped. Retry with a warm build cache.",
+                command.join(" "),
+                limit.as_secs()
+            ));
+        }
+        if !run.ok {
+            return Ok(Some(format!("`{}`", command.join(" "))));
         }
     }
-    Ok(true)
+    Ok(None)
 }
 
 /// `body` (the text after an open `(`) up to its closing `)`, or up to the
