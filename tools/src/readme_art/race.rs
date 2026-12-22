@@ -27,7 +27,7 @@ fn trim_left(t: &Theme) -> Vec<Vec<Seg<'static>>> {
         ],
         vec![
             ansi("\\e[32m"),
-            ("✓", t.green, 0),
+            ("✓", t.passed, 0),
             ansi("\\e[0m"),
             (" retry backs off", t.soft, 0),
         ],
@@ -35,17 +35,17 @@ fn trim_left(t: &Theme) -> Vec<Vec<Seg<'static>>> {
     for _ in 0..5 {
         left.push(vec![
             ansi("\\e[32m"),
-            ("✓", t.green, 2),
+            ("✓", t.passed, 2),
             ansi("\\e[0m"),
             (" retry backs off", t.soft, 2),
         ]);
     }
     left.extend([
-        vec![("✓", t.green, 0), (" strips colour codes", t.soft, 0)],
-        vec![("✓", t.green, 0), (" collapses repeats", t.soft, 0)],
+        vec![("✓", t.passed, 0), (" strips colour codes", t.soft, 0)],
+        vec![("✓", t.passed, 0), (" collapses repeats", t.soft, 0)],
         vec![("  … 172 more passing lines …", t.faint, 2)],
-        vec![("✗ spill file is owner-only", t.red, 0)],
-        vec![("  AssertionError: 0o644 !== 0o600", t.red, 0)],
+        vec![("✗ spill file is owner-only", t.failure, 0)],
+        vec![("  AssertionError: 0o644 !== 0o600", t.failure, 0)],
         vec![("ℹ tests 246  pass 245  fail 1", t.soft, 0)],
     ]);
     left
@@ -117,20 +117,23 @@ fn trim_scan(t: &Theme) -> String {
 fn trim_right(t: &Theme) -> [(usize, Vec<(&'static str, &'static str)>); 10] {
     [
         (0, vec![("> chisle@3.12.1 test", t.soft)]),
-        (1, vec![("✓", t.green), (" retry backs off", t.soft)]),
+        (1, vec![("✓", t.passed), (" retry backs off", t.soft)]),
         (
             6,
             vec![("... [puritanical: line repeated 6×] ...", t.accent)],
         ),
-        (7, vec![("✓", t.green), (" strips colour codes", t.soft)]),
-        (8, vec![("✓", t.green), (" collapses repeats", t.soft)]),
+        (7, vec![("✓", t.passed), (" strips colour codes", t.soft)]),
+        (8, vec![("✓", t.passed), (" collapses repeats", t.soft)]),
         (9, vec![("... [puritanical: elided 172 lines,", t.accent)]),
         (9, vec![("     full output saved to a file] ...", t.accent)]),
         (
             10,
-            vec![("✗ spill file is owner-only", t.red), (s::KEPT, t.green)],
+            vec![
+                ("✗ spill file is owner-only", t.failure),
+                (s::KEPT, t.passed),
+            ],
         ),
-        (11, vec![("  AssertionError: 0o644 !== 0o600", t.red)]),
+        (11, vec![("  AssertionError: 0o644 !== 0o600", t.failure)]),
         (12, vec![("ℹ tests 246  pass 245  fail 1", t.soft)]),
     ]
 }
