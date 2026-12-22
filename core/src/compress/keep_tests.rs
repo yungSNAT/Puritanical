@@ -232,6 +232,54 @@ fn a_kept_location_line_is_capped_and_a_log_of_times_is_not_grep() {
     assert!(!out.contains(&path) && out.contains('\u{2026}'), "{out}");
 }
 
+#[test]
+fn clock_prefixed_logs_are_not_grouped_search_results() {
+    for prefix in ["09:10 ", "01:42.319 ", "08:22:10 "] {
+        let mut lines = Vec::new();
+        for phase in 0..10 {
+            lines.push(format!("phase-{phase}"));
+            lines.extend((0..9).map(|i| format!("{prefix}chunk {i} finished at stage {phase}")));
+        }
+        let out = squeeze(&lines.join("\n"));
+        assert!(!out.contains("first line of each"), "{prefix}: {out}");
+    }
+}
+
+#[test]
+fn numbered_groups_keep_rows_without_calling_ambiguous_headings_files() {
+    for prefix in ["3: ", "3- "] {
+        let mut lines = Vec::new();
+        for i in 0..10 {
+            lines.push(format!("phase-{i}"));
+            lines.extend((0..9).map(|j| format!("{prefix}chunk {j} finished at stage {i}")));
+        }
+        let out = squeeze(&lines.join("\n"));
+        assert!(out.contains("first line of each group"), "{out}");
+        assert!(out.contains(&format!("phase-4\n{prefix}chunk 0")), "{out}");
+    }
+}
+
+#[test]
+fn over_budget_groups_keep_error_and_tail_paths_without_splitting_a_surrogate_pair() {
+    let mut lines = grep_files(0..150, false);
+    let file = lines.iter().position(|l| l == "src/m10.rs").unwrap();
+    lines[file] = format!("src/{}m10.rs", "🚀".repeat(220));
+    lines[file + 1].push_str(" error");
+    let out = squeeze(&lines.join("\n"));
+    assert!(
+        !out.contains("first line of each") && !out.contains('\u{fffd}'),
+        "{out}"
+    );
+    assert!(
+        out.contains("…🚀") && out.contains("m10.rs\n10:    // TODO: case 10.0 error"),
+        "{out}"
+    );
+    assert!(
+        out.contains("src/m149.rs\n10:    // TODO: case 149.0"),
+        "{out}"
+    );
+}
+
 const SPILL: &str = "s.txt";
 /// Most the output may exceed main's: a kept middle as large as 12
 /// salvaged lines, and the longer marker.
@@ -445,6 +493,40 @@ fn every_shape_keeps_what_main_kept_and_stays_bounded() {
     let mut bad = Vec::new();
     for (name, lines) in corpus().into_iter().chain(edge_corpus()) {
         check(name, &lines, &mut bad);
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn generated_grep_diff_and_log_cuts_preserve_errors_and_counts() {
+    use std::fmt::Write as _;
+
+    // Move group boundaries across both ends of the cut and put diagnostics
+    // on different rows. Include short input and multi-byte error locations.
+    let mut bad = Vec::new();
+    for n in 4..=27 {
+        for shift in 0..4 {
+            let log = (0..n * 3).map(|i| format!("step {i} finished")).collect();
+            for (kind, mut lines) in [
+                ("raw", grep_files(0..n, true)),
+                ("grouped", grep_files(0..n, false)),
+                ("diff", diff_files(n % 5 + 1)),
+                ("log", log),
+            ] {
+                for (i, line) in lines.iter_mut().enumerate() {
+                    if (i + shift) % 5 == 0 && (kind != "grouped" || tag(line).is_some()) {
+                        write!(line, " error {i} in lib/資料.rs").unwrap();
+                    }
+                }
+                lines.splice(..0, (0..shift).map(|_| String::new()));
+                lines.extend((shift..3).map(|_| String::new()));
+                check(
+                    &format!("{kind}, size {n}, offset {shift}"),
+                    &lines,
+                    &mut bad,
+                );
+            }
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

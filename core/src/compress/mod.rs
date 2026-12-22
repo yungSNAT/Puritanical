@@ -188,8 +188,9 @@ fn build_elision_marker(
     push_usize(&mut marker, head_lines);
     push_ascii(&mut marker, ", last ");
     push_usize(&mut marker, tail_lines);
-    if kept.grep {
-        push_ascii(&mut marker, ", and the first line of each file");
+    if let Some(unit) = kept.grep_unit {
+        push_ascii(&mut marker, ", and the first line of each ");
+        push_ascii(&mut marker, unit);
         if kept.salvaged > 0 {
             push_ascii(&mut marker, " and ");
             push_usize(&mut marker, kept.salvaged);
@@ -243,7 +244,7 @@ pub fn compress(
     let middle = &lines[head_lines..middle_end];
 
     // A diff or grep shape that keeps too much to shrink the text falls back
-    // to error-like lines alone.
+    // to error-like lines and any file names needed to place them.
     [true, false].into_iter().find_map(|structured| {
         let kept = keep_middle(&lines, head_lines, middle_end, structured);
         let marker = build_elision_marker(middle.len(), head_lines, tail_lines, &kept, spill_path);

@@ -52,9 +52,13 @@ test('compress never returns a cut as long as its input', () => {
       }
     }
   }
-  const numbered = compress(rg[0], { maxChars: 20, headLines: 0, tailLines: 1 }, null);
-  assert.ok(numbered.includes('first line of each file below, with a count of the rest'), numbered);
+  const limits = { maxChars: 20, headLines: 0, tailLines: 1 };
+  const numbered = compress(rg[0], limits, null);
+  assert.ok(numbered.includes('first line of each group below, with a count of the rest'), numbered);
   assert.ok(numbered.includes('\n123-alpha\n1:TODO alpha task 1\n... +29 more\n'), numbered);
+  const files = compress(rg[0].replace('123-alpha', 'src/alpha.rs').replace('45:beta', 'src/beta.rs'), limits, null);
+  assert.ok(files.includes('first line of each file below, with a count of the rest'), files);
+  assert.ok(files.includes('\nsrc/alpha.rs\n1:TODO alpha task 1\n... +29 more\n'), files);
 });
 
 test('compress identifies retained diff headers in the shipped Wasm', () => {
