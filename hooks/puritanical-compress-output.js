@@ -449,14 +449,15 @@ function commandOf(args) {
 //   script blocks), < (reserved) and , (array arguments);
 // - \" (literal in PowerShell, an escape in Bash) and --% (stop parsing);
 // - & or | outside &&, || and >& (call operator, background job, pipeline);
-// - a statement opening with a Bash-only prefix: NAME=value or a runner word
-//   the classifier skips;
+// - a statement opening with a Bash-only prefix: leading redirection
+//   (such as `2>&1 git status` or `>out git status`), NAME=value or a
+//   runner word the classifier skips;
 // - `ls`, an alias of Get-ChildItem, which never prints `ls -l` output.
 function powershellCommand(command) {
   if (typeof command !== 'string') return null;
   if (/[^\t\x20-\x7e]|[`#@(){}<,]|\\"|--%/.test(command)
     || /[&|]/.test(command.replace(/&&|\|\||>&/g, ''))
-    || /(?:^|[;&|])\s*(?:[A-Za-z_]\w*=|(?:env|sudo|time|command|exec|nice)\s)/.test(command)) return null;
+    || /(?:^|[;&|])\s*(?:(?:\d*|[&*])>|[A-Za-z_]\w*=|(?:env|sudo|time|command|exec|nice)\s)/.test(command)) return null;
   const kinds = kindsFor(command);
   return kinds && kinds.has('ls') ? null : command;
 }

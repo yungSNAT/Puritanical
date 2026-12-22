@@ -26,6 +26,8 @@ struct Session<'a> {
     runs: usize,
     /// Files the check changed, recorded in the journal for `undo`.
     stopped: Vec<String>,
+    /// Whether any non-UTF-8 path was seen when stopping, which `undo` cannot restore.
+    has_non_utf8: bool,
     /// `HEAD`'s tree when the run began, which the clean tree matched.
     tree: String,
     /// Whether the finder's all-features builds passed.
@@ -146,6 +148,7 @@ impl Session<'_> {
         if names.is_empty() {
             return Ok(());
         }
+        self.has_non_utf8 |= !non_utf8.is_empty();
         let why = format!("{who} changed files itself, so the run stopped: {names}");
         Err(with_record_err(why, self.stop(lost, &changed)))
     }
@@ -187,9 +190,11 @@ impl Session<'_> {
         match done {
             Err(e) => format!("; putting the files back failed: {e}; run `prune undo`"),
             Ok(()) if self.stopped.is_empty() => "; prune's edits were undone".into(),
-            Ok(()) => {
-                "; prune undid its own edits; `prune undo` puts back the other changed files".into()
-            }
+            Ok(()) => super::undo_msg(
+                "; prune undid its own edits",
+                self.has_non_utf8,
+                "the other changed files",
+            ),
         }
     }
 }
@@ -417,12 +422,7 @@ fn baseline_dirty(
     }
     let empty = BTreeMap::new();
     let rec = record_stopped(repo, journal, (&empty, &empty), lost, &changed);
-    let files = if non_utf8.is_empty() {
-        "the files the check changed"
-    } else {
-        "the recorded files"
-    };
-    let msg = format!("{msg}; `prune undo` puts back {files}");
+    let msg = super::undo_msg(&msg, !non_utf8.is_empty(), "the files the check changed");
     Ok(Some((with_record_err(msg, rec), true)))
 }
 
@@ -550,6 +550,7 @@ pub(super) fn apply<'a>(
         orig,
         runs: 0,
         stopped: Vec::new(),
+        has_non_utf8: false,
         tree,
         all_features: found.all_features,
     };
