@@ -5,6 +5,25 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.3] - 2026-12-23
+
+### Changed behaviour
+
+- `install.ps1` keeps its flags when it runs outside a clone. npm's `npx.ps1` dropped them, so `--dry-run` or `--only` ran a full install instead (#144).
+- `install.sh` and `install.ps1` install the published npm release rather than the development branch. A local clone still runs its own installer (#144).
+- Upgrading refreshes the matcher of a standalone compressor hook, and installer and status line colours respect `NO_COLOR` (#144).
+- In Claude Code and Copilot CLI, a subagent's, partial or structured result no longer counts as a repeat. There and in OpenCode, a result over the size limit is never replaced by a repeat marker, so a repeated cut keeps its `Full output` path (#142).
+- Claude Code forgets earlier results when a session is compacted, cleared or resumed (#142).
+- Log lines that start with a clock time are no longer read as search rows, and a path such as `src/error.rs` heading a long search result no longer uses one of the 12 error places. The marker says when recovery reaches that limit (#142).
+- `puritanical-tools prune --apply` puts its edits back when the final write fails, names the build that rejected a cut and limits how long its repeat builds may run (#143).
+- `puritanical-tools replay` applies the hook's own tool list and PowerShell command checks (#135).
+
+### Changed
+
+- The `puritanical-tools` crate and release binaries are version 1.5.3. The Wasm core crate is 4.5.3.
+- Packing on Windows keeps the installer's shebang (#144).
+- README panels, logo and badges use the project palette (#137, #138).
+
 ## [4.5.2] - 2026-12-22
 
 ### Changed behaviour
