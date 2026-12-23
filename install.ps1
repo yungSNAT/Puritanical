@@ -17,5 +17,7 @@ if (-not (Get-Command npx -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-& npx -y '@yungsnat/puritanical@latest' @args
+# npx.ps1 evaluates this line again in its own scope, where @args would be empty.
+$forward = $args
+& npx -y '@yungsnat/puritanical@latest' @forward
 exit $LASTEXITCODE
