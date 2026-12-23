@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A `dead_code` primary span: file as rustc names it, byte range.
 type Span = (String, usize, usize);
@@ -21,9 +21,9 @@ type Span = (String, usize, usize);
 /// A span with the root file of the target (crate) that reported it.
 type Report = (PathBuf, Span);
 
-/// The reports made in every build, each file's package folder, and whether
-/// the all-features builds ran.
-type Builds = (BTreeSet<Report>, BTreeMap<String, PathBuf>, bool);
+/// The reports made in every build, each file's package folder, whether the
+/// all-features builds ran and the time the slowest build took.
+type Builds = (BTreeSet<Report>, BTreeMap<String, PathBuf>, bool, Duration);
 
 /// What the finder found and anything the user should know.
 #[derive(Default)]
@@ -34,6 +34,8 @@ pub struct Found {
     pub texts: BTreeMap<String, String>,
     /// Whether the all-features builds passed.
     pub all_features: bool,
+    /// The time the finder's slowest build took.
+    pub slowest_build: Duration,
 }
 
 /// `p` made canonical where it exists.
@@ -118,14 +120,16 @@ fn build_args() -> impl Iterator<Item = (Vec<&'static str>, bool)> {
     })
 }
 
-/// Spans reported dead in every build of `build_args`. Returns the spans,
-/// each file's package folder and whether the all-features builds ran.
+/// Spans reported dead in every build of `build_args`, with the rest of `Builds`.
 fn builds(root: &Path, env: &HashMap<String, String>) -> Result<Builds, String> {
     let mut packages = BTreeMap::new();
     let mut all: Option<BTreeSet<Report>> = None;
     let mut all_features = true;
+    let mut slowest = Duration::ZERO;
     for (args, features) in build_args() {
+        let start = Instant::now();
         let (ok, json) = cargo(root, env, &args)?;
+        slowest = slowest.max(start.elapsed());
         if !ok && !features {
             return Err(format!(
                 "`cargo {}` fails; prune needs a crate that builds",
@@ -138,7 +142,7 @@ fn builds(root: &Path, env: &HashMap<String, String>) -> Result<Builds, String> 
             all = Some(all.map_or(spans.clone(), |a| a.intersection(&spans).cloned().collect()));
         }
     }
-    Ok((all.unwrap_or_default(), packages, all_features))
+    Ok((all.unwrap_or_default(), packages, all_features, slowest))
 }
 
 /// The first previously passing build to fail. A timeout stops the search.
@@ -386,10 +390,11 @@ fn dead_by_file<'a>(
 /// No workspace, the default build fails, or a reported file cannot be read or parsed.
 pub fn find(root: &Path, env: &HashMap<String, String>) -> Result<Found, String> {
     let ws = workspace(root, env)?;
-    let (reports, packages, all_features) = builds(root, env)?;
+    let (reports, packages, all_features, slowest_build) = builds(root, env)?;
     let owners = owners(root, env)?;
     let mut found = Found {
         all_features,
+        slowest_build,
         ..Found::default()
     };
     if !all_features {

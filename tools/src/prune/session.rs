@@ -24,6 +24,9 @@ struct Session<'a> {
     journal: Journal,
     base: Counts,
     limit: Duration,
+    /// The limit for each of the finder's builds, which can take far longer
+    /// than the check.
+    build_limit: Duration,
     orig: BTreeMap<String, String>,
     disk: BTreeMap<String, String>,
     runs: usize,
@@ -104,8 +107,13 @@ impl Session<'_> {
             return Ok(Some("the parser".into()));
         }
         let log = self.journal.log("build.log");
-        let built =
-            super::rust::failed_build(self.root, self.env, self.all_features, &log, self.limit);
+        let built = super::rust::failed_build(
+            self.root,
+            self.env,
+            self.all_features,
+            &log,
+            self.build_limit,
+        );
         // Looks before it propagates a failed build, as `pass` does.
         self.untouched("a build prune reran")?;
         built
@@ -399,6 +407,11 @@ fn baseline_dirty(
     Ok(Some((with_record_err(msg, rec), true)))
 }
 
+/// The time a rerun may take after a first run that took `took`.
+fn limit_after(took: Duration) -> Duration {
+    took * 3 + Duration::from_secs(60)
+}
+
 /// Runs the check before any cut; refuses when it fails, changes the tree, or
 /// prints no count above 0 without `--uncounted`. Returns `(err, keep_journal)`.
 fn baseline(
@@ -523,7 +536,8 @@ pub(super) fn apply<'a>(
         cuts,
         journal,
         base: base.counts,
-        limit: base.took * 3 + Duration::from_secs(60),
+        limit: limit_after(base.took),
+        build_limit: limit_after(base.took.max(found.slowest_build)),
         disk: orig.clone(),
         orig,
         runs: 0,

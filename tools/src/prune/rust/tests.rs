@@ -142,3 +142,17 @@ fn a_module_folder_named_target_is_read_and_a_build_folder_is_not() {
     std::fs::write(at("src/target/mod.rs"), "#[cfg(windows)] fn f() {}\n").expect("module");
     assert!(package_has_platform_cfg(d.path()));
 }
+
+#[test]
+fn the_finder_times_its_slowest_build() {
+    let d = tempfile::tempdir().expect("temp dir");
+    std::fs::write(
+        d.path().join("Cargo.toml"),
+        "[package]\nname = \"timed\"\nedition = \"2024\"\n[lib]\npath = \"lib.rs\"\n",
+    )
+    .expect("manifest");
+    std::fs::write(d.path().join("lib.rs"), "fn dead() {}\n").expect("lib");
+    let found = find(d.path(), &std::env::vars().collect()).expect("found");
+    assert_eq!(found.cuts.len(), 1);
+    assert!(found.slowest_build > Duration::ZERO);
+}

@@ -260,6 +260,7 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
         journal,
         base: Counts::new(),
         limit: Duration::ZERO,
+        build_limit: Duration::ZERO,
         disk: orig.clone(),
         orig,
         runs: 0,
@@ -277,6 +278,10 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
         err.contains("`cargo check --workspace --message-format=json --quiet` ran past 0 s"),
         "{err}"
     );
+    // The builds have their own limit: this one ends by failing, as there is no crate.
+    s.build_limit = limit_after(Duration::ZERO);
+    let failed = s.build_failure(&[0]).expect("no timeout");
+    assert!(failed.is_some_and(|b| b.starts_with("`cargo check")));
     assert_eq!(s.runs, 1);
     assert!(s.abandon().ends_with("prune's edits were undone"));
     let back = std::fs::read_to_string(d.path().join("a.rs")).expect("read");
@@ -317,6 +322,7 @@ fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
             journal,
             base: Counts::new(),
             limit: Duration::ZERO,
+            build_limit: Duration::ZERO,
             disk: orig.clone(),
             orig,
             runs: 0,
@@ -374,6 +380,7 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
         journal,
         base: Counts::new(),
         limit: Duration::ZERO,
+        build_limit: Duration::ZERO,
         disk: orig.clone(),
         orig,
         runs: 0,
