@@ -129,6 +129,11 @@ fn load_session_tools(file: &Path, sid: &str) -> Option<Map<String, Value>> {
     Some(tools)
 }
 
+fn save_session_tools(file: &Path, sid: &str, tools: Map<String, Value>, root: &Path) -> bool {
+    let state = json!({ "session": sid, "tools": Value::Object(tools) });
+    safe_atomic_write(file, &js::stringify(&state, 0), Some(root))
+}
+
 /// Checks whether `text` repeats the previous result for `tool_name` in `session_id`.
 #[must_use]
 pub fn dedup_check(
@@ -151,8 +156,7 @@ pub fn dedup_check(
     let (dir, file) = dedup_file(state_dir, sid, per_session)?;
     let mut tools = load_session_tools(&file, sid)?;
     let dup = record_tool_hash(&mut tools, tool_name, &sha256_hex(text), tool_use_id);
-    let serialized = js::stringify(&json!({ "session": sid, "tools": Value::Object(tools) }), 0);
-    if !safe_atomic_write(&file, &serialized, Some(state_dir)) {
+    if !save_session_tools(&file, sid, tools, state_dir) {
         return None;
     }
     if per_session {
@@ -160,6 +164,30 @@ pub fn dedup_check(
     }
     let tool_u16: Vec<u16> = js::units(tool_name).collect();
     dup.then(|| js::from_utf16_keep_lone(&core_duplicate_marker(&tool_u16, &text_u16, false)))
+}
+
+/// Forgets the previous result for `tool_name` unless `text` equals it. A result
+/// that cannot repeat is still the previous one, so it ends an earlier repeat.
+pub(super) fn dedup_forget_other(
+    tool_name: &str,
+    text: &str,
+    session_id: Option<&str>,
+    state_dir: &Path,
+    per_session: bool,
+    env: &Env,
+) {
+    if env_get(env, "PURITANICAL_COMPRESS_DEDUP") == Some("0") || js::len(text) < DEDUP_MIN {
+        return;
+    }
+    if let Some(sid) = session_id.filter(|s| !s.is_empty())
+        && let Some((_, file)) = dedup_file(state_dir, sid, per_session)
+        && let Some(mut tools) = load_session_tools(&file, sid)
+        && let Some(previous) = tools.get(tool_name)
+        && previous.get("hash").unwrap_or(previous) != sha256_hex(text).as_str()
+    {
+        tools.remove(tool_name);
+        save_session_tools(&file, sid, tools, state_dir);
+    }
 }
 
 fn prune_spill(dir: &Path, root: &Path, keep: Option<&str>) {

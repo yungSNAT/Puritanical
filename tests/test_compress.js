@@ -525,6 +525,28 @@ test('another agent or a partial result cannot stand in for an earlier response'
   });
 });
 
+test('a large or partial result in between ends a repeat', () => {
+  withSpillDir(() => {
+    const text = 'line one\n' + 'item '.repeat(600);
+    const payload = { tool_name: 'Bash', session_id: 'between', tool_response: text };
+    const run = extra => processPayload({ ...payload, ...extra }, 'on');
+    for (const between of [
+      { tool_response: 'data '.repeat(4000) },
+      { tool_response: { stdout: 'other '.repeat(600), stderr: '' } },
+      { tool_response: 'other '.repeat(600), truncated: true },
+    ]) {
+      assert.equal(run({}), null);
+      run(between);
+      assert.equal(run({}), null);
+      assert.match(run({}), /byte-identical/);
+      // A subagent's result is not in this context.
+      run({ ...between, agent_id: 'worker' });
+      assert.match(run({}), /byte-identical/);
+      run({ tool_response: 'reset '.repeat(600) });
+    }
+  });
+});
+
 test('a new context cannot reuse the previous duplicate marker', () => {
   withSpillDir(dir => {
     const payload = { tool_name: 'Bash', session_id: 'shared', tool_response: 'item '.repeat(600) };

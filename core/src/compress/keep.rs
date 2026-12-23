@@ -223,7 +223,7 @@ fn grep_shapes<'a>(lines: &[&'a [u16]], start: usize, end: usize) -> Option<Grep
         tail_row: lines[end..]
             .iter()
             .find(|l| !eq_ascii(l, b"--"))
-            .is_some_and(|l| is_grep_row(l)),
+            .is_some_and(|l| is_numbered(l)),
     })
 }
 
@@ -310,7 +310,7 @@ fn keep_grep(middle: &[&[u16]], grep: &Grep<'_>) -> Option<Kept> {
             }
             Some(GrepLine::Separator) => {}
             None => {
-                p.salvage(line, false);
+                p.salvage(line, is_numbered(line));
             }
         }
         // Once the picks alone exceed the budget, stop copying lines and
@@ -362,18 +362,25 @@ fn keep_salvage(
     while i < middle.len() {
         let line = middle[i];
         let shape = grep.and_then(|g| g.shapes[i].as_ref());
+        i += 1;
         if matches!(shape, Some(GrepLine::Header)) {
             pending = Some(line);
+            // A path named like an error is not one.
+            if is_spaced_path(line) {
+                continue;
+            }
         }
-        i += 1;
         if header(i - 1) {
             kept.lines.push(line.to_vec());
             kept.diff_headers += 1;
         } else if kept.salvaged < MAX_SALVAGED
             && let Some(mut cand) = salvage_line(line)
         {
-            if matches!(shape, Some(GrepLine::Row)) {
-                kept.show_path(&mut pending);
+            match shape {
+                Some(GrepLine::Header) => pending = None,
+                // A row can start like a time of day: `88:12 failed`.
+                None | Some(GrepLine::Row) if is_numbered(line) => kept.show_path(&mut pending),
+                _ => {}
             }
             if let Some(&next) = middle.get(i).filter(|n| is_location_line(n)) {
                 cand.push(0x000A);

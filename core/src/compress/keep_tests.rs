@@ -288,6 +288,51 @@ fn over_budget_groups_keep_error_and_tail_paths_without_splitting_a_surrogate_pa
     );
 }
 
+/// An error-like row that starts like a time of day sits under its own path.
+#[test]
+fn a_row_that_reads_as_a_time_keeps_its_path() {
+    let failed = "88:12 failed, 30 passed";
+    let group = ["logs/a.log", "10:error x", "logs/b.log", failed].map(String::from);
+    for files in [40, 150] {
+        let mut lines = grep_files(0..files, false);
+        lines.splice(6..6, group.clone());
+        let out = squeeze(&lines.join("\n"));
+        assert_eq!(out.contains("first line of each"), files == 40, "{out}");
+        assert!(out.contains(&format!("logs/b.log\n{failed}")), "{out}");
+        // The same row at the start of the tail.
+        lines.extend(["logs/c.log", failed, "89:x", "90:y"].map(String::from));
+        let out = squeeze(&lines.join("\n"));
+        assert!(out.contains(&format!("logs/c.log\n{failed}")), "{out}");
+    }
+    // A path seen earlier comes back above the row.
+    let mut lines = grep_files(0..10, false);
+    lines.extend(["src/m3.rs", failed].map(String::from));
+    lines.extend(grep_files(10..40, false));
+    let out = squeeze(&lines.join("\n"));
+    assert!(out.contains("first line of each"), "{out}");
+    assert!(out.contains(&format!("src/m3.rs\n{failed}")), "{out}");
+}
+
+#[test]
+fn a_path_named_like_an_error_is_a_heading_and_not_an_error() {
+    let mut lines = grep_files(0..150, false);
+    let group = [
+        "src/error.rs",
+        "7:error y",
+        "src/fatal.rs",
+        "8:ok",
+        "FAILED",
+        "9:error z",
+    ];
+    lines.splice(6..6, group.map(String::from));
+    let out = squeeze(&lines.join("\n"));
+    assert!(out.contains("and 3 error-like line(s) below"), "{out}");
+    assert!(
+        out.contains("\nsrc/error.rs\n7:error y\nFAILED\n9:error z\n"),
+        "{out}"
+    );
+}
+
 const SPILL: &str = "s.txt";
 /// Most the output may exceed main's: a kept middle as large as 12
 /// salvaged lines, and the longer marker.

@@ -161,6 +161,8 @@ test('parity: compress-output sequential dedup matches Node (same tool_use_id vs
     ['same plain call', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u3' }],
     ['different agent', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u4', agent_id: 'worker' }],
     ['second plain call triggers dedup', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u5' }],
+    ['structured result ends the repeat', { tool_name: 'Bash', tool_response: { stdout: big, stderr: '' }, session_id: 's1', tool_use_id: 'u6' }],
+    ['plain output after another result', { tool_name: 'Bash', tool_response: plain, session_id: 's1', tool_use_id: 'u7' }],
   ]) {
     const input = JSON.stringify(payload);
     const nr = invoke(process.execPath, [NODE_COMPRESS], input, nEnv);

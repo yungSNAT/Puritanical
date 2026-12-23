@@ -173,8 +173,8 @@ function compressForOpencode(toolName, text, opts) {
   if (!opencodeEligible(toolName, text, opts)) return null;
   const stateDir = opts.stateDir || getOpencodeStateDir();
   const limits = limitsFor();
-  const dup = dedupCheck(toolName, text, opts.sessionId, opts.callId, stateDir, true);
-  if (dup != null && dup.length < text.length) return boundForOpencode(dup, null, limits.maxChars);
+  const dup = dedupCheck(toolName, text, opts.sessionId, opts.callId, stateDir, true, uncut(text, limits));
+  if (dup != null && dup.length < text.length) return dup;
   const filtered = commandFilter(opts.command, text);
   if (filtered == null && text.length <= SCRUB_MIN && text.length <= limits.maxChars) return null;
   const spillPath = text.length > limits.maxChars && toolName ? spill(text, toolName, stateDir) : null;
@@ -240,13 +240,21 @@ const SCRUB_MIN = 1024;      // below this, not worth a hook round-trip
 const MIN_WIN = 64;          // emit updated output only if it saves this much
 
 // ── Dedup: identical to this tool's previous output ─────────────────────────
-// A shared session does not imply a shared context. Structured output can
-// collapse distinct streams to the same text. Cuts need their recovery path.
+// A shared session does not imply a shared context.
+function sameContext(payload) {
+  return payload.agent_id == null && payload.agentId == null && payload.isSidechain !== true;
+}
+
+// Structured output can collapse distinct streams to the same text. Cuts need
+// their recovery path.
 function canRepeat(payload, response, limits) {
-  return payload.agent_id == null && payload.agentId == null && payload.isSidechain !== true &&
-    payload.truncated !== true && payload.stashed !== true && payload.persistedOutputPath == null &&
+  return payload.truncated !== true && payload.stashed !== true && payload.persistedOutputPath == null &&
     payload.toolResult?.truncated !== true &&
-    typeof response === 'string' && response.length <= Math.min(THRESHOLDS.maxChars, limits.maxChars);
+    typeof response === 'string' && uncut(response, limits);
+}
+
+function uncut(text, limits) {
+  return text.length <= Math.min(THRESHOLDS.maxChars, limits.maxChars);
 }
 
 const DEDUP_MIN = 2048;
@@ -337,7 +345,15 @@ function recordToolHash(tools, toolName, hash, toolUseId) {
   return rec.hash === hash && !sameCall;
 }
 
-function dedupCheck(toolName, text, sessionId, toolUseId, stateDir, perSession) {
+// Forget the previous hash unless `hash` equals it; true when it was forgotten.
+function forgetOtherHash(tools, toolName, hash) {
+  const prev = Object.getOwnPropertyDescriptor(tools, toolName)?.value;
+  return prev != null && (prev.hash ?? prev) !== hash && Reflect.deleteProperty(tools, toolName);
+}
+
+// A result that cannot repeat is still the tool's previous one, so it ends an
+// earlier repeat.
+function dedupCheck(toolName, text, sessionId, toolUseId, stateDir, perSession, repeatable) {
   if (process.env.PURITANICAL_COMPRESS_DEDUP === '0') return null;
   if (!sessionId || typeof sessionId !== 'string') return null;
   if (text.length < DEDUP_MIN) return null;
@@ -348,7 +364,12 @@ function dedupCheck(toolName, text, sessionId, toolUseId, stateDir, perSession) 
     const loaded = readDedupFile(p);
     if (loaded.unsafe) return null;
     const state = sessionState(loaded.state, sessionId);
-    const dup = recordToolHash(state.tools, toolName, sha256(text), toolUseId);
+    const hash = sha256(text);
+    if (!repeatable) {
+      if (forgetOtherHash(state.tools, toolName, hash)) writeDedupState(p, state, stateDir || getClaudeDir());
+      return null;
+    }
+    const dup = recordToolHash(state.tools, toolName, hash, toolUseId);
     writeDedupState(p, state, stateDir || getClaudeDir());
     if (perSession) pruneDedupSessions(dir);
     return dup ? duplicateMarker(toolName, text) : null;
@@ -529,7 +550,8 @@ function processPayload(payload, mode) {
     if (!text) return null;
     const stateDir = getCopilotDir();
     const limits = limitsFor();
-    const dup = canRepeat(payload, text, limits) ? dedupCheck(toolName, text, payload.sessionId, null, stateDir) : null;
+    const dup = sameContext(payload)
+      ? dedupCheck(toolName, text, payload.sessionId, null, stateDir, false, canRepeat(payload, text, limits)) : null;
     if (dup != null && dup.length < text.length) return dup;
     return transform(text, limits, toolName, stateDir, commandOf(payload.toolArgs));
   }
@@ -540,8 +562,8 @@ function processPayload(payload, mode) {
   if (!text) return null;
   const limits = limitsFor();
   const dir = getClaudeDir();
-  const dup = canRepeat(payload, response, limits)
-    ? dedupCheck(payload.tool_name, text, payload.session_id, payload.tool_use_id, dir) : null;
+  const dup = sameContext(payload)
+    ? dedupCheck(payload.tool_name, text, payload.session_id, payload.tool_use_id, dir, false, canRepeat(payload, response, limits)) : null;
   if (dup != null && dup.length < text.length) return dup;
   return transform(text, limits, payload.tool_name, dir, commandOf(payload.tool_input));
 }

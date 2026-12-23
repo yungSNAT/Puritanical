@@ -265,6 +265,57 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
     );
 }
 
+/// The replay report for a session of these Bash results in turn.
+fn replay_results(results: &[serde_json::Value]) -> String {
+    use serde_json::json;
+    let dir = tmp();
+    let mut entries = Vec::new();
+    for (id, content) in results.iter().enumerate() {
+        entries.push(json!({"message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}}));
+        entries.push(json!({"message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": content}]}}));
+    }
+    write(&dir.path().join("session.jsonl"), &jsonl(&entries));
+    let out = replay(&[], &["claude", &dir.path().display().to_string()]);
+    ok(&out).to_string()
+}
+
+#[test]
+fn a_large_or_structured_result_ends_a_repeat() {
+    use serde_json::json;
+    let short = json!(output(35));
+    let blocks = json!([{"type": "text", "text": output(36)}]);
+    for (between, repeats) in [(short.clone(), 2), (json!(output(500)), 0), (blocks, 0)] {
+        let text = replay_results(&[short.clone(), between, short.clone()]);
+        assert!(
+            text.contains(&format!("deduped repeat outputs:      {repeats} ")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_output_that_reaches_the_error_limit_counts_as_salvaged() {
+    for errors in [11, 12, 20] {
+        let lines: Vec<String> = (0..500)
+            .map(|i| {
+                let kind = if (100..100 + errors).contains(&i) {
+                    "error"
+                } else {
+                    "step"
+                };
+                format!("{kind} {i} of the build output")
+            })
+            .collect();
+        let text = replay_results(&[lines.join("\n").into()]);
+        assert!(
+            text.contains("salvaged from the cut: 1\n"),
+            "{errors}: {text}"
+        );
+    }
+}
+
 /// A Pi session of every persisted content shape, under `<home>/agent/sessions`.
 fn pi_home(home: &Path, tool_text: &str) {
     use serde_json::json;

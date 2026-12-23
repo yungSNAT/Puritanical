@@ -237,7 +237,7 @@ A line cut keeps the start and end. It can recover up to 12 error-like lines fro
 - Diff and grep summaries have a budget of 3,612 UTF-16 code units. Beyond it, recovery prioritises errors and the paths needed to place them.
 - A JSON cut keeps keys outside the cut and the first and last items of long arrays.
 
-Only byte-identical repeats in the same session qualify for deduplication. You can disable each stage separately, or set `PURITANICAL_COMPRESS=0` to disable compression. Report any unexpected loss in an issue.
+Only byte-identical repeats in the same session qualify for deduplication. In Claude Code, Copilot CLI and OpenCode, text over 8,000 characters (or a lower `PURITANICAL_COMPRESS_MAX_CHARS`) never becomes a repeat marker, so a repeated cut keeps its recovery path. Claude Code and Pi forget earlier results when a session is compacted or resumed. Copilot CLI and OpenCode do not, so a marker there can refer to a result that compaction has removed. Set `PURITANICAL_COMPRESS_DEDUP=0` to turn repeat markers off. You can disable each stage separately, or set `PURITANICAL_COMPRESS=0` to disable compression. Report any unexpected loss in an issue.
 
 **Should the star count worry me?**
 Everyone starts at zero. Run `npx --allow-git=root github:yungSNAT/Puritanical --dry-run`, see what it'd do, decide. And if the receipts convinced you, [a star](https://github.com/yungSNAT/Puritanical/stargazers) is how the next person finds them, and it's also the only payment a zero-dep Apache-2.0 AND MIT tool will ever ask for.

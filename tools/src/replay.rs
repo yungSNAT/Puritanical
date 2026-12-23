@@ -30,7 +30,7 @@
 
 mod helpers;
 
-use crate::hooks::compress::{DEFAULT_MAX_CHARS, powershell_command, same_context};
+use crate::hooks::compress::{DEFAULT_MAX_CHARS, is_complete, powershell_command, same_context};
 use crate::{Ctx, Out, js};
 use helpers::{allowed, contains, content_chars, extract, group, parse_int, pct, text_len, units};
 use puritanical_core::compress::{compress, duplicate_marker, scrub};
@@ -43,6 +43,9 @@ use std::path::{Path, PathBuf};
 const SCRUB_MIN: usize = 1024;
 const MIN_WIN: usize = 64;
 const DEDUP_MIN: usize = 2048;
+
+/// Each tool's previous output, and whether this result can repeat it.
+type Last<'a> = (&'a mut HashMap<String, String>, bool);
 
 #[derive(Clone, Copy)]
 struct Limits {
@@ -206,13 +209,14 @@ impl Replay<'_> {
                         let name = names.get(&id).filter(|n| !n.is_empty());
                         let failed = block.get("is_error") == Some(&Value::Bool(true));
                         let text = block.get("content").and_then(extract);
+                        let here = same_context(&entry) && same_context(block);
                         let plain = block["content"].is_string()
-                            && same_context(&entry)
-                            && same_context(block);
+                            && is_complete(&entry)
+                            && is_complete(block);
                         self.account(
                             name.map_or("?", String::as_str),
                             text.as_deref(),
-                            plain.then_some(&mut last),
+                            here.then_some((&mut last, plain)),
                             failed,
                             commands.get(&id).map(String::as_str),
                         );
@@ -281,23 +285,25 @@ impl Replay<'_> {
     }
 
     /// Whether `text` repeats the tool's previous output, which counts as a
-    /// saving; otherwise it becomes the previous output.
-    fn repeats(
-        &mut self,
-        name: &str,
-        text: &[u16],
-        last: Option<&mut HashMap<String, String>>,
-    ) -> bool {
-        let Some(last) = last else { return false };
-        if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0")
-            || text.len() < DEDUP_MIN
-            || text.len() > self.limits.max_chars.min(DEFAULT_MAX_CHARS)
-        {
+    /// saving; otherwise it becomes the previous output, or ends the repeat
+    /// when it cannot be repeated.
+    fn repeats(&mut self, name: &str, text: &[u16], last: Option<Last<'_>>) -> bool {
+        let Some((last, plain)) = last else {
+            return false;
+        };
+        if self.ctx.var("PURITANICAL_COMPRESS_DEDUP") == Some("0") || text.len() < DEDUP_MIN {
             return false;
         }
         // As UTF-8, where each lone surrogate is U+FFFD, as the script and the hook compare.
         let utf8 = String::from_utf16_lossy(text);
-        if last.get(name) != Some(&utf8) {
+        let same = last.get(name) == Some(&utf8);
+        if !plain || text.len() > self.limits.max_chars.min(DEFAULT_MAX_CHARS) {
+            if !same {
+                last.remove(name);
+            }
+            return false;
+        }
+        if !same {
             last.insert(name.into(), utf8);
             return false;
         }
@@ -309,13 +315,12 @@ impl Replay<'_> {
         true
     }
 
-    /// Counts one tool result. `last` holds each tool's previous output when
-    /// repeats are to be found.
+    /// Counts one tool result. `last` is given when repeats are to be found.
     fn account(
         &mut self,
         name: &str,
         text: Option<&str>,
-        last: Option<&mut HashMap<String, String>>,
+        last: Option<Last<'_>>,
         failed: bool,
         command: Option<&str>,
     ) {
@@ -357,7 +362,9 @@ impl Replay<'_> {
         self.totals.before += size;
         self.totals.after += after;
         self.record(name, size, after);
-        if contains(&output, "error-like line(s) below") {
+        if contains(&output, "error-like line(s) below")
+            || contains(&output, "error-like lines (limit)")
+        {
             self.totals.salvaged += 1.0;
         }
     }
