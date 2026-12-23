@@ -2,6 +2,7 @@
 
 //! Tests for `puritanical_tools::hooks::compress` and `puritanical-tools hook compress-output`.
 
+use puritanical_core::compress::duplicate_marker;
 use puritanical_tools::hooks::compress::{
     DEFAULT_HEAD_LINES, DEFAULT_MAX_CHARS, DEFAULT_TAIL_LINES, Limits, OpenCodeInput, command_of,
     compress_for_opencode, copilot_tool_allowed, dedup_check, env_tool_list, extract_text,
@@ -385,25 +386,29 @@ fn opencode_compression_pipeline() {
 }
 
 #[test]
-fn opencode_dedup_oversized_marker_falls_through() {
-    let dir = tempfile::tempdir().unwrap();
-    let long_tool = "t".repeat(2200);
-    let env = make_env(&[("PURITANICAL_COMPRESS_TOOLS", &long_tool)]);
+fn an_opencode_repeat_marker_must_be_shorter_than_the_text() {
     let med = "m".repeat(2100);
-    let run = |cid: &str| {
-        let req = OpenCodeInput {
-            tool_name: &long_tool,
-            text: &med,
-            mode: "on",
-            session_id: Some("lt"),
-            call_id: Some(cid),
-            command: None,
-            state_dir_override: Some(dir.path()),
+    let units = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let same = med.len() - duplicate_marker(&[], &units(&med), false).len();
+    for (name_len, marked) in [(same - 1, true), (same, false), (2200, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let long_tool = "t".repeat(name_len);
+        let env = make_env(&[("PURITANICAL_COMPRESS_TOOLS", &long_tool)]);
+        let run = |cid: &str| {
+            let req = OpenCodeInput {
+                tool_name: &long_tool,
+                text: &med,
+                mode: "on",
+                session_id: Some("lt"),
+                call_id: Some(cid),
+                command: None,
+                state_dir_override: Some(dir.path()),
+            };
+            compress_for_opencode(&req, &env)
         };
-        compress_for_opencode(&req, &env)
-    };
-    assert_eq!(run("c1"), None);
-    assert_eq!(run("c2"), None);
+        assert_eq!(run("c1"), None);
+        assert_eq!(run("c2").is_some(), marked, "{name_len}");
+    }
 }
 
 #[test]

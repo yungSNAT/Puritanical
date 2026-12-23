@@ -6,7 +6,7 @@
 use super::{MAX_SALVAGE_LINE, MAX_SALVAGED, is_ascii_digit, push_capped, salvage_line};
 use crate::filters::{is_ascii_alpha, parse_grep_match};
 use crate::utf16::{
-    eq_ascii, find_ascii, is_js_whitespace, push_ascii, push_commas, starts_with_ascii,
+    eq_ascii, find_ascii, is_js_whitespace, push_ascii, push_commas, safe_suffix, starts_with_ascii,
 };
 use std::collections::BTreeMap;
 
@@ -20,12 +20,26 @@ pub(super) struct Kept {
     pub(super) lines: Vec<Vec<u16>>,
     pub(super) diff_headers: usize,
     pub(super) salvaged: usize,
-    pub(super) grep: bool,
+    pub(super) grep_unit: Option<&'static str>,
 }
 
 impl Kept {
     fn size(&self) -> usize {
         self.lines.iter().map(|l| l.len() + 1).sum()
+    }
+
+    /// At most one heading per salvaged row and one before the tail. Keep
+    /// their combined cost within the same allowance as a structured cut.
+    fn show_path(&mut self, pending: &mut Option<&[u16]>) {
+        const LIMIT: usize = KEPT_BUDGET / (MAX_SALVAGED + 1) - 1;
+        let Some(path) = pending.take() else { return };
+        self.lines.push(if path.len() <= LIMIT {
+            path.to_vec()
+        } else {
+            let mut short = vec![0x2026];
+            short.extend_from_slice(safe_suffix(path, LIMIT - 1));
+            short
+        });
     }
 }
 
@@ -65,12 +79,16 @@ fn is_numbered(l: &[u16]) -> bool {
 fn is_grep_row(l: &[u16]) -> bool {
     let digit = |i: usize| l.get(i).is_some_and(|&u| is_ascii_digit(u));
     let digits = l.iter().take_while(|&&u| is_ascii_digit(u)).count();
-    // `09:10:29`
+    // Clock and duration prefixes: `09:10:29`, `09:10 `, `01:42.319 `.
+    let space = |i: usize| l.get(i).is_some_and(|&u| is_js_whitespace(u));
     let time = digits <= 2
         && digit(digits + 1)
         && digit(digits + 2)
-        && l.get(digits + 3) == Some(&0x003A)
-        && digit(digits + 4);
+        && (space(digits + 3)
+            || (l.get(digits + 3) == Some(&0x003A) && digit(digits + 4))
+            || (l.get(digits + 3) == Some(&0x002E)
+                && (digits + 4..=digits + 6).all(digit)
+                && space(digits + 7)));
     digits > 0
         && match l.get(digits) {
             Some(0x003A) => !time,
@@ -175,13 +193,14 @@ fn grep_line<'a>(lines: &[&'a [u16]], i: usize) -> Option<GrepLine<'a>> {
     (header || is_path_above_row(lines, i)).then_some(GrepLine::Header)
 }
 
+struct Grep<'a> {
+    shapes: Vec<Option<GrepLine<'a>>>,
+    tail_row: bool,
+}
+
 /// The grep shape of each line of `lines[start..end]`, when 9 in 10 have
 /// one and they name 2 or more files.
-fn grep_shapes<'a>(
-    lines: &[&'a [u16]],
-    start: usize,
-    end: usize,
-) -> Option<Vec<Option<GrepLine<'a>>>> {
+fn grep_shapes<'a>(lines: &[&'a [u16]], start: usize, end: usize) -> Option<Grep<'a>> {
     let shapes: Vec<_> = (start..end).map(|i| grep_line(lines, i)).collect();
     // A first line that may be a path or a row is left to the plain cut.
     if start == 0
@@ -191,7 +210,7 @@ fn grep_shapes<'a>(
         return None;
     }
     let shaped = shapes.iter().flatten().count();
-    let lines = lines[start..end].iter().filter(|l| !l.is_empty()).count();
+    let nonempty = lines[start..end].iter().filter(|l| !l.is_empty()).count();
     let mut files = shapes.iter().filter_map(|s| match s {
         Some(GrepLine::Match(f)) => Some(*f),
         Some(GrepLine::Header) => Some(&[][..]),
@@ -199,7 +218,13 @@ fn grep_shapes<'a>(
     });
     let first_file = files.next()?;
     let one_file = files.all(|f| f == first_file && !f.is_empty());
-    (shaped * 10 >= lines * 9 && !one_file).then_some(shapes)
+    (shaped * 10 >= nonempty * 9 && !one_file).then(|| Grep {
+        shapes,
+        tail_row: lines[end..]
+            .iter()
+            .find(|l| !eq_ascii(l, b"--"))
+            .is_some_and(|l| is_numbered(l)),
+    })
 }
 
 /// Lines kept from grep output, each with the file whose count goes under it.
@@ -259,13 +284,37 @@ impl<'a> GrepPick<'a> {
             *self.counts.entry(key).or_insert(0) += 1;
         }
     }
+
+    /// The picks in order, each first line with the count of its file's others.
+    fn into_kept(self) -> Kept {
+        // Extensionless headings above numbered rows can also be log sections.
+        let files = self
+            .counts
+            .keys()
+            .any(|path| is_path(path) || path.contains(&0x005C));
+        let mut kept = Kept {
+            grep_unit: Some(if files { "file" } else { "group" }),
+            salvaged: self.salvaged,
+            ..Kept::default()
+        };
+        for (line, key) in self.picked {
+            kept.lines.push(line);
+            if let Some(&n) = key.and_then(|k| self.counts.get(k)).filter(|&&n| n > 0) {
+                let mut more = Vec::with_capacity(16);
+                push_ascii(&mut more, "... +");
+                push_commas(&mut more, n);
+                push_ascii(&mut more, " more");
+                kept.lines.push(more);
+            }
+        }
+        kept
+    }
 }
 
 /// Grep output: the first line of each file, wherever its lines are, with a
 /// count of its other lines, and error-like lines (at most `MAX_SALVAGED`)
 /// under their path. The middle is `lines[start..end]`.
-fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
-    let shapes = grep_shapes(lines, start, end)?;
+fn keep_grep(middle: &[&[u16]], grep: &Grep<'_>) -> Option<Kept> {
     let mut p = GrepPick {
         picked: Vec::new(),
         counts: BTreeMap::new(),
@@ -274,7 +323,9 @@ fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
         shown: &[],
         salvaged: 0,
     };
-    for (&line, shape) in lines[start..end].iter().zip(shapes) {
+    let mut used = 0;
+    for (&line, shape) in middle.iter().zip(&grep.shapes) {
+        let start = p.picked.len();
         match shape {
             Some(GrepLine::Header) => p.header(line),
             Some(GrepLine::Match(f)) => p.line(line, f, !p.counts.contains_key(f), false),
@@ -284,47 +335,58 @@ fn keep_grep(lines: &[&[u16]], start: usize, end: usize) -> Option<Kept> {
             }
             Some(GrepLine::Separator) => {}
             None => {
-                p.salvage(line, false);
+                p.salvage(line, is_numbered(line));
+            }
+        }
+        // Once the picks alone exceed the budget, stop copying lines and
+        // indexing files. The remaining counts could only add to their size.
+        for (row, _) in &p.picked[start..] {
+            used += row.len() + 1;
+            if used > KEPT_BUDGET {
+                return None;
             }
         }
     }
     // Rows that run on into the tail sit under their own path.
-    let tail = lines[end..].iter().find(|l| !eq_ascii(l, b"--"));
-    if tail.is_some_and(|l| is_grep_row(l)) {
+    if grep.tail_row {
         p.show_file();
     }
-    let mut kept = Kept {
-        grep: true,
-        salvaged: p.salvaged,
-        ..Kept::default()
-    };
-    for (line, key) in p.picked {
-        kept.lines.push(line);
-        if let Some(&n) = key.and_then(|k| p.counts.get(k)).filter(|&&n| n > 0) {
-            let mut more = Vec::with_capacity(16);
-            push_ascii(&mut more, "... +");
-            push_commas(&mut more, n);
-            push_ascii(&mut more, " more");
-            kept.lines.push(more);
-        }
-    }
-    Some(kept)
+    Some(p.into_kept())
 }
 
 /// Error-like lines (at most `MAX_SALVAGED`, each with the location line
 /// under it) and each line `header` picks.
-fn keep_salvage(middle: &[&[u16]], header: impl Fn(usize) -> bool) -> Kept {
+fn keep_salvage(
+    middle: &[&[u16]],
+    header: impl Fn(usize) -> bool,
+    grep: Option<&Grep<'_>>,
+) -> Kept {
     let mut kept = Kept::default();
+    let mut pending = None;
     let mut i = 0;
     while i < middle.len() {
         let line = middle[i];
+        let shape = grep.and_then(|g| g.shapes[i].as_ref());
         i += 1;
+        if matches!(shape, Some(GrepLine::Header)) {
+            pending = Some(line);
+            // A path named like an error is not one.
+            if is_spaced_path(line) {
+                continue;
+            }
+        }
         if header(i - 1) {
             kept.lines.push(line.to_vec());
             kept.diff_headers += 1;
         } else if kept.salvaged < MAX_SALVAGED
             && let Some(mut cand) = salvage_line(line)
         {
+            match shape {
+                Some(GrepLine::Header) => pending = None,
+                // A row can start like a time of day: `88:12 failed`.
+                None | Some(GrepLine::Row) if is_numbered(line) => kept.show_path(&mut pending),
+                _ => {}
+            }
             if let Some(&next) = middle.get(i).filter(|n| is_location_line(n)) {
                 cand.push(0x000A);
                 match salvage_line(next) {
@@ -337,30 +399,85 @@ fn keep_salvage(middle: &[&[u16]], header: impl Fn(usize) -> bool) -> Kept {
             kept.salvaged += 1;
         }
     }
+    if grep.is_some_and(|g| g.tail_row) {
+        kept.show_path(&mut pending);
+    }
     kept
 }
 
 /// What the middle keeps: diff headers when it holds a hunk and at most
 /// half its lines are headers, the first line of each file for grep
 /// output, else error-like lines. Either shape keeps at most `KEPT_BUDGET`.
-/// The middle is `lines[start..end]`; `structured` false skips the shapes.
+/// The middle is `lines[start..end]`. A plain fallback keeps the paths of
+/// surviving grouped rows, even when the per-file summary would be too long.
 pub(super) fn keep_middle(lines: &[&[u16]], start: usize, end: usize, structured: bool) -> Kept {
     let middle = &lines[start..end];
     let header = |i: usize| is_diff_header(lines, start + i);
-    let plain = || keep_salvage(middle, |_| false);
-    if !structured {
-        return plain();
-    }
-    let kept = if middle.iter().any(|l| starts_with_ascii(l, b"@@ -"))
-        && (0..middle.len()).filter(|&i| header(i)).count() <= middle.len() / 2
-    {
-        keep_salvage(middle, header)
+    let diff = middle.iter().any(|l| starts_with_ascii(l, b"@@ -"))
+        && (0..middle.len()).filter(|&i| header(i)).count() <= middle.len() / 2;
+    let grep = if diff {
+        None
     } else {
-        keep_grep(lines, start, end).unwrap_or_else(plain)
+        grep_shapes(lines, start, end)
     };
-    if kept.size() <= KEPT_BUDGET {
-        kept
-    } else {
-        plain()
+    if structured {
+        let kept = match &grep {
+            Some(g) => keep_grep(middle, g),
+            None if diff => Some(keep_salvage(middle, header, None)),
+            None => return keep_salvage(middle, |_| false, None),
+        };
+        if let Some(kept) = kept.filter(|k| k.size() <= KEPT_BUDGET) {
+            return kept;
+        }
+    }
+    // A compact cut still needs the file each error and trailing row belongs to.
+    keep_salvage(middle, |_| false, grep.as_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KEPT_BUDGET, Kept, grep_shapes, keep_grep, keep_middle};
+    use crate::utf16::{split_lf, u16_from_str};
+
+    #[test]
+    fn fallback_headings_share_the_budget_including_their_newlines() {
+        // Twelve errors and the first row of the tail can each need a heading.
+        let suffix = "x".repeat(275);
+        let path = u16_from_str(&format!("ab{suffix}"));
+        let mut kept = Kept::default();
+        kept.show_path(&mut Some(&path[1..]));
+        kept.show_path(&mut Some(&path));
+        assert_eq!(kept.lines[0], path[1..]);
+        assert_eq!(kept.lines[1], u16_from_str(&format!("…{suffix}")));
+    }
+
+    #[test]
+    fn stop_picking_files_as_soon_as_their_rows_exceed_the_budget() {
+        let mut text = String::from("a.rs:1:hit\nb.rs:2:");
+        text.push_str(&"x".repeat(KEPT_BUDGET - text.len() - 1));
+        for fits in [true, false] {
+            let input = u16_from_str(&text);
+            let lines = split_lf(&input);
+            let grep = grep_shapes(&lines, 0, lines.len()).unwrap();
+            assert_eq!(keep_grep(&lines, &grep).is_some(), fits);
+            text.push('x');
+        }
+    }
+
+    #[test]
+    fn a_search_summary_needs_nine_matching_rows_in_ten() {
+        let rows = "a.rs:1:hit\n".repeat(8);
+        let input = u16_from_str(&format!("{rows}b.rs:1:hit\nnoise\nnoise"));
+        let lines = split_lf(&input);
+        assert!(grep_shapes(&lines, 0, 10).is_some());
+        assert!(grep_shapes(&lines, 1, 11).is_none());
+    }
+
+    #[test]
+    fn diff_headers_may_fill_at_most_half_the_middle() {
+        let input = u16_from_str("@@ -1 +1 @@\nfile.rs\n-old\n+new");
+        let lines = split_lf(&input);
+        assert_eq!(keep_middle(&lines, 0, 4, true).diff_headers, 2);
+        assert_eq!(keep_middle(&lines, 0, 3, true).diff_headers, 0);
     }
 }

@@ -52,9 +52,13 @@ test('compress never returns a cut as long as its input', () => {
       }
     }
   }
-  const numbered = compress(rg[0], { maxChars: 20, headLines: 0, tailLines: 1 }, null);
-  assert.ok(numbered.includes('first line of each file below, with a count of the rest'), numbered);
+  const limits = { maxChars: 20, headLines: 0, tailLines: 1 };
+  const numbered = compress(rg[0], limits, null);
+  assert.ok(numbered.includes('first line of each group below, with a count of the rest'), numbered);
   assert.ok(numbered.includes('\n123-alpha\n1:TODO alpha task 1\n... +29 more\n'), numbered);
+  const files = compress(rg[0].replace('123-alpha', 'src/alpha.rs').replace('45:beta', 'src/beta.rs'), limits, null);
+  assert.ok(files.includes('first line of each file below, with a count of the rest'), files);
+  assert.ok(files.includes('\nsrc/alpha.rs\n1:TODO alpha task 1\n... +29 more\n'), files);
 });
 
 test('compress identifies retained diff headers in the shipped Wasm', () => {
@@ -90,6 +94,18 @@ test('compress salvages error lines from the elided middle', () => {
   const out = compress(lines.join('\n'), FULL);
   assert.ok(out.includes('FATAL ERROR: connection refused at db.js:42'));
   assert.ok(out.includes('error-like line(s) below'));
+});
+
+test('compress marks the recovery limit and keeps the path to the original', () => {
+  for (const count of [11, 12, 13]) {
+    const lines = bigOutput(500).split('\n');
+    for (let i = 0; i < count; i++) lines[200 + i] = 'error: item ' + i;
+    const out = compress(lines.join('\n'), FULL, 'saved.log');
+    assert.equal(out.includes('12 error-like lines (limit)'), count >= 12);
+    assert.equal(out.includes('11 error-like line(s) below'), count === 11);
+    assert.equal(out.match(/error: item /g).length, Math.min(count, 12));
+    assert.ok(out.includes('Full output: saved.log'));
+  }
 });
 
 test('compress hard-cuts a single giant line by chars', () => {
@@ -490,6 +506,76 @@ function withSpillDir(fn) {
     remove(dir, { recursive: true, force: true });
   }
 }
+
+test('another agent or a partial result cannot stand in for an earlier response', () => {
+  withSpillDir(() => {
+    const text = 'line one\n' + 'item '.repeat(600);
+    const payload = { tool_name: 'Bash', session_id: 'shared', tool_response: text };
+    const run = extra => processPayload({ ...payload, ...extra }, 'on');
+    assert.equal(run({ agent_id: 'a' }), null);
+    assert.equal(run({ agent_id: 'b' }), null);
+    assert.equal(run({}), null);
+    assert.equal(run({ agent_id: 'a' }), null);
+    assert.equal(run({ tool_response: { stdout: text, truncated: true } }), null);
+    assert.equal(run({ tool_response: { stderr: text, stdout: '' } }), null);
+    assert.equal(run({ truncated: true }), null);
+    assert.equal(run({ stashed: true }), null);
+    assert.equal(run({ persistedOutputPath: 'saved.log' }), null);
+    assert.match(run({}), /byte-identical/);
+  });
+});
+
+test('a large or partial result in between ends a repeat', () => {
+  withSpillDir(() => {
+    const text = 'line one\n' + 'item '.repeat(600);
+    const payload = { tool_name: 'Bash', session_id: 'between', tool_response: text };
+    const run = extra => processPayload({ ...payload, ...extra }, 'on');
+    for (const between of [
+      { tool_response: 'data '.repeat(4000) },
+      { tool_response: { stdout: 'other '.repeat(600), stderr: '' } },
+      { tool_response: 'other '.repeat(600), truncated: true },
+    ]) {
+      assert.equal(run({}), null);
+      run(between);
+      assert.equal(run({}), null);
+      assert.match(run({}), /byte-identical/);
+      // A subagent's result is not in this context.
+      run({ ...between, agent_id: 'worker' });
+      assert.match(run({}), /byte-identical/);
+      run({ tool_response: 'reset '.repeat(600) });
+    }
+  });
+});
+
+test('a new context cannot reuse the previous duplicate marker', () => {
+  withSpillDir(dir => {
+    const payload = { tool_name: 'Bash', session_id: 'shared', tool_response: 'item '.repeat(600) };
+    const run = () => processPayload(payload, 'on');
+    for (const source of ['compact', 'resume', 'clear']) {
+      assert.equal(run(), null);
+      assert.match(run(), /byte-identical/);
+      require('node:child_process').execFileSync(process.execPath, [repoPath('hooks', 'puritanical-activate.js')], {
+        env: { HOME: dir, USERPROFILE: dir, CLAUDE_CONFIG_DIR: dir, PURITANICAL_HOME: dir,
+          PURITANICAL_UPDATE_CHECK: '0', SystemRoot: process.env.SystemRoot },
+        input: JSON.stringify({ source }), timeout: 5000,
+      });
+    }
+    assert.equal(run(), null);
+  });
+});
+
+test('a repeated cut keeps its recovery path', () => {
+  withSpillDir(() => {
+    for (const tool_response of ['data '.repeat(6000), bigOutput(500)]) {
+      const payload = { tool_name: 'Bash', session_id: 'repeat-cut', tool_response };
+      for (const tool_use_id of ['first', 'second']) {
+        const out = processPayload({ ...payload, tool_use_id }, 'on');
+        assert.match(out, /Full output: /);
+        assert.doesNotMatch(out, /byte-identical/);
+      }
+    }
+  });
+});
 
 test('an elided output spills in full and the marker points at it', () => {
   withSpillDir(() => {

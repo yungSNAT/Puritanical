@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! `replay`: the compressor replayed over session transcripts. The goldens
-//! under `fixtures/replay-golden` are what the retired `replay-compress.js`
-//! printed for `fixtures/replay`.
+//! `replay` over synthetic sessions. The retired script's snapshots remain
+//! in `fixtures/replay-golden`. The Claude fixture repeats only oversized
+//! results, so the current reports must match the output without deduplication.
 
 mod support;
 
@@ -55,12 +55,12 @@ const NO_FILTERS: &[(&str, &str)] = &[
     ("PURITANICAL_COMPRESS_FILTERS", "0"),
 ];
 const CASES: [Case; 13] = [
-    ("claude-default", &["claude", "claude"], &[]),
-    ("claude-implicit", &["claude"], &[]),
-    ("claude-limits", &["claude", "claude"], LIMITS),
-    ("claude-bad-limits", &["claude", "claude"], BAD_LIMITS),
+    ("claude-nodedup", &["claude", "claude"], &[]),
+    ("claude-nodedup", &["claude"], &[]),
+    ("claude-limits-uncut", &["claude", "claude"], LIMITS),
+    ("claude-bad-limits-uncut", &["claude", "claude"], BAD_LIMITS),
     (
-        "claude-tools",
+        "claude-tools-uncut",
         &["claude", "claude"],
         &[("PURITANICAL_COMPRESS_TOOLS", " Bash, Read ,Grep")],
     ),
@@ -69,7 +69,7 @@ const CASES: [Case; 13] = [
         &["claude", "claude"],
         &[("PURITANICAL_COMPRESS_DEDUP", "0")],
     ),
-    ("claude-plain", &["claude", "claude"], NO_FILTERS),
+    ("claude-plain-uncut", &["claude", "claude"], NO_FILTERS),
     ("pi-default", &["pi", "pi"], &[]),
     (
         "pi-tools",
@@ -86,7 +86,7 @@ const CASES: [Case; 13] = [
 ];
 
 #[test]
-fn matches_what_the_script_printed() {
+fn replay_matches_the_full_reports() {
     for (name, args, env) in CASES {
         let (last, lead) = args.split_last().expect("a root");
         let mut args: Vec<String> = lead.iter().map(|a| (*a).to_string()).collect();
@@ -225,6 +225,12 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
         json!({"message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": id, "is_error": false, "content": output(500)}]}})
     };
+    let short = |id| {
+        json!({"message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": id, "content": output(35)}]}})
+    };
+    let mut sibling = short("s2");
+    sibling["agentId"] = json!("worker");
     write(
         &dir.path().join("session.jsonl"),
         &jsonl(&[
@@ -234,6 +240,15 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
             result("b2"),
             used("g1", "Grep"),
             result("g1"),
+            used("s1", "Glob"),
+            short("s1"),
+            used("s2", "Glob"),
+            sibling,
+            json!({"type":"system","subtype":"compact_boundary"}),
+            used("s3", "Glob"),
+            short("s3"),
+            used("s4", "Glob"),
+            short("s4"),
         ]),
     );
     let out = replay(
@@ -244,6 +259,79 @@ fn claude_replay_reports_per_tool_savings_with_dedup() {
     assert!(text.contains("deduped repeat outputs:      1 "));
     assert!(text.contains("  Bash                 2 outputs  "));
     assert!(text.contains("  Grep                 1 outputs  "));
+    assert!(
+        text.contains("  Glob                 1 outputs  "),
+        "{text}"
+    );
+}
+
+/// The replay report for a session of these Bash results in turn.
+fn replay_results(results: &[serde_json::Value]) -> String {
+    use serde_json::json;
+    let dir = tmp();
+    let mut entries = Vec::new();
+    for (id, content) in results.iter().enumerate() {
+        entries.push(json!({"message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}}));
+        entries.push(json!({"message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": id, "content": content}]}}));
+    }
+    write(&dir.path().join("session.jsonl"), &jsonl(&entries));
+    let out = replay(&[], &["claude", &dir.path().display().to_string()]);
+    ok(&out).to_string()
+}
+
+#[test]
+fn a_large_or_structured_result_ends_a_repeat() {
+    use serde_json::json;
+    let short = json!(output(35));
+    let blocks = json!([{"type": "text", "text": output(36)}]);
+    let same_blocks = json!([{"type": "text", "text": output(35)}]);
+    for (between, repeats) in [
+        (short.clone(), 2),
+        (json!(output(500)), 0),
+        (blocks, 0),
+        (same_blocks, 1),
+    ] {
+        let text = replay_results(&[short.clone(), between, short.clone()]);
+        assert!(
+            text.contains(&format!("deduped repeat outputs:      {repeats} ")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_output_at_the_size_limit_can_repeat_and_a_longer_one_cannot() {
+    for (size, repeats) in [(8000, 1), (8001, 0)] {
+        let same = serde_json::json!("x".repeat(size));
+        let text = replay_results(&[same.clone(), same]);
+        assert!(
+            text.contains(&format!("deduped repeat outputs:      {repeats} ")),
+            "{size}: {text}"
+        );
+    }
+}
+
+#[test]
+fn an_output_that_reaches_the_error_limit_counts_as_salvaged() {
+    for errors in [11, 12, 20] {
+        let lines: Vec<String> = (0..500)
+            .map(|i| {
+                let kind = if (100..100 + errors).contains(&i) {
+                    "error"
+                } else {
+                    "step"
+                };
+                format!("{kind} {i} of the build output")
+            })
+            .collect();
+        let text = replay_results(&[lines.join("\n").into()]);
+        assert!(
+            text.contains("salvaged from the cut: 1\n"),
+            "{errors}: {text}"
+        );
+    }
 }
 
 /// A Pi session of every persisted content shape, under `<home>/agent/sessions`.

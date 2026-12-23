@@ -24,6 +24,7 @@ use puritanical_core::compress::{
     unsafe_tool_name as core_unsafe_tool_name,
 };
 use serde_json::{Value, json};
+use state::dedup_forget_other;
 use std::path::Path;
 
 pub const DEFAULT_MAX_CHARS: usize = 8000;
@@ -316,22 +317,13 @@ pub fn compress_for_opencode(req: &OpenCodeInput<'_>, env: &Env) -> Option<Strin
         .or_else(|| opencode_state_dir(env, None))?;
     let limits = limits_for(env);
     let orig_u16 = to_u16(req.text);
-    if let Some(dup) = dedup_check(
-        req.tool_name,
-        req.text,
-        req.session_id,
-        req.call_id,
-        &state_dir,
-        true,
-        env,
-    ) {
-        let dup_u16 = to_u16(&dup);
-        if dup_u16.len() < orig_u16.len() {
-            return Some(
-                core_bound_for_opencode(&dup_u16, None, limits.max_chars)
-                    .map_or(dup, |b| from_u16(&b)),
-            );
-        }
+    let (name, sid) = (req.tool_name, req.session_id);
+    if !uncut(req.text, limits) {
+        dedup_forget_other(name, req.text, sid, &state_dir, true, env);
+    } else if let Some(dup) = dedup_check(name, req.text, sid, req.call_id, &state_dir, true, env)
+        && utf16_len(&dup) < orig_u16.len()
+    {
+        return Some(dup);
     }
     opencode_filter_and_bound(req, &orig_u16, &state_dir, limits, env)
 }
@@ -365,6 +357,26 @@ fn opencode_filter_and_bound(
     (orig_u16.len().saturating_sub(bounded.len()) >= MIN_WIN).then(|| from_u16(&bounded))
 }
 
+/// A sibling may be the only one that saw the original.
+pub(crate) fn same_context(payload: &Value) -> bool {
+    payload["agent_id"].is_null() && payload["agentId"].is_null() && payload["isSidechain"] != true
+}
+
+/// Partial results cannot establish that the full outputs match.
+pub(crate) fn is_complete(payload: &Value) -> bool {
+    payload["truncated"] != true
+        && payload["stashed"] != true
+        && payload["persistedOutputPath"].is_null()
+        && payload["toolResult"]["truncated"] != true
+}
+
+// Keep the recovery path on every cut. Stop counting at the limit.
+fn uncut(text: &str, limits: Limits) -> bool {
+    js::units(text)
+        .nth(limits.max_chars.min(DEFAULT_MAX_CHARS))
+        .is_none()
+}
+
 fn process_copilot_payload(
     payload: &Value,
     tool_name: &str,
@@ -375,16 +387,21 @@ fn process_copilot_payload(
         return None;
     }
     let dir = copilot_dir(env)?;
+    let limits = limits_for(env);
     let sid = payload.get("sessionId").and_then(Value::as_str);
-    if let Some(dup) = dedup_check(tool_name, text, sid, None, &dir, false, env)
-        && utf16_len(&dup) < utf16_len(text)
-    {
-        return Some(dup);
+    if same_context(payload) {
+        if !is_complete(payload) || !uncut(text, limits) {
+            dedup_forget_other(tool_name, text, sid, &dir, false, env);
+        } else if let Some(dup) = dedup_check(tool_name, text, sid, None, &dir, false, env)
+            && utf16_len(&dup) < utf16_len(text)
+        {
+            return Some(dup);
+        }
     }
     let cmd = command_of(payload.get("toolArgs"));
     transform(
         text,
-        limits_for(env),
+        limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),
@@ -418,17 +435,22 @@ pub fn process_payload(payload: &Value, mode: Option<&str>, env: &Env) -> Option
         return None;
     }
     let dir = claude_dir(env)?;
+    let limits = limits_for(env);
     let sid = payload.get("session_id").and_then(Value::as_str);
     let call_id = payload.get("tool_use_id").and_then(Value::as_str);
-    if let Some(dup) = dedup_check(tool_name, &text, sid, call_id, &dir, false, env)
-        && utf16_len(&dup) < utf16_len(&text)
-    {
-        return Some(dup);
+    if same_context(payload) {
+        if !response.is_string() || !is_complete(payload) || !uncut(&text, limits) {
+            dedup_forget_other(tool_name, &text, sid, &dir, false, env);
+        } else if let Some(dup) = dedup_check(tool_name, &text, sid, call_id, &dir, false, env)
+            && utf16_len(&dup) < utf16_len(&text)
+        {
+            return Some(dup);
+        }
     }
     let cmd = command_of(payload.get("tool_input"));
     transform(
         &text,
-        limits_for(env),
+        limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),

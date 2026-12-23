@@ -448,3 +448,77 @@ fn every_shape_keeps_what_main_kept_and_stays_bounded() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+#[test]
+fn the_marker_names_only_what_is_kept() {
+    for (diff_headers, salvaged, kept) in [
+        (0, 0, ""),
+        (0, 2, ", and 2 error-like line(s) below"),
+        (3, 0, ", and 3 diff header line(s) below"),
+        (3, 2, ", and 3 diff header and 2 error-like line(s) below"),
+    ] {
+        let marker = Kept {
+            diff_headers,
+            salvaged,
+            ..Kept::default()
+        };
+        assert_eq!(
+            str_from_u16_lossy(&build_elision_marker(80, 2, 3, &marker, None)),
+            format!("... [puritanical: elided 80 lines, kept first 2, last 3{kept}.] ...")
+        );
+    }
+}
+
+#[test]
+fn the_error_limit_is_visible_without_growing_the_marker() {
+    for unit in [None, Some("file"), Some("group")] {
+        for count in [MAX_SALVAGED - 1, MAX_SALVAGED] {
+            let kept = Kept {
+                salvaged: count,
+                grep_unit: unit,
+                ..Kept::default()
+            };
+            let marker = build_elision_marker(80, 2, 3, &kept, Some(&u16_from_str(SPILL)));
+            let marker = str_from_u16_lossy(&marker);
+            assert_eq!(marker.contains("lines (limit)"), count == MAX_SALVAGED);
+            assert_eq!(marker.contains("line(s) below"), count < MAX_SALVAGED);
+            assert!(marker.contains(SPILL));
+            let previous = marker.replace("lines (limit)", "line(s) below");
+            assert_eq!(marker.len(), previous.len());
+        }
+    }
+}
+
+#[test]
+fn generated_grep_diff_and_log_cuts_preserve_errors_and_counts() {
+    use std::fmt::Write as _;
+
+    // Move group boundaries across both ends of the cut and put diagnostics
+    // on different rows. Include short input and multi-byte error locations.
+    let mut bad = Vec::new();
+    for n in 4..=27 {
+        for shift in 0..4 {
+            let log = (0..n * 3).map(|i| format!("step {i} finished")).collect();
+            for (kind, mut lines) in [
+                ("raw", grep_files(0..n, true)),
+                ("grouped", grep_files(0..n, false)),
+                ("diff", diff_files(n % 5 + 1)),
+                ("log", log),
+            ] {
+                for (i, line) in lines.iter_mut().enumerate() {
+                    if (i + shift) % 5 == 0 && (kind != "grouped" || tag(line).is_some()) {
+                        write!(line, " error {i} in lib/資料.rs").unwrap();
+                    }
+                }
+                lines.splice(..0, (0..shift).map(|_| String::new()));
+                lines.extend((shift..3).map(|_| String::new()));
+                check(
+                    &format!("{kind}, size {n}, offset {shift}"),
+                    &lines,
+                    &mut bad,
+                );
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

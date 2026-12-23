@@ -94,6 +94,7 @@ test('Copilot dedup: identical consecutive output becomes a marker, isolated per
       toolResult: { resultType: 'success', textResultForLlm: 'FAIL test_x\n' + 'ctx '.repeat(1000) },
     });
     const first = processPayload(payload, 'on');
+    assert.equal(processPayload({ ...payload, agentId: 'other' }, 'on'), null);
     const second = processPayload(payload, 'on');
     assert.ok(second && second.includes('byte-identical to the previous bash result'));
     assert.notDeepEqual(first, second);

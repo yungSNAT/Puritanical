@@ -209,13 +209,17 @@ test('maxChars bounds short output and duplicate markers', () => {
   try {
     process.env.PURITANICAL_COMPRESS_MAX_CHARS = '1';
     assert.equal(compressForOpencode('bash', 'x'.repeat(100), { mode: 'on', stateDir }).length, 1);
-    process.env.PURITANICAL_COMPRESS_MAX_CHARS = '1000';
+    process.env.PURITANICAL_COMPRESS_MAX_CHARS = '5000';
     const text = Array(5).fill('x'.repeat(300)).join('\n') + '\n' + 'y'.repeat(3000);
-    const opts = { mode: 'on', stateDir, sessionId: 'bounded-dedup' };
-    compressForOpencode('bash', text, { ...opts, callId: 'first' });
-    const duplicate = compressForOpencode('bash', text, { ...opts, callId: 'second' });
-    assert.ok(duplicate.length <= 1000);
+    const run = (output, callId) => compressForOpencode('bash', output, { mode: 'on', stateDir, sessionId: 'bounded-dedup', callId });
+    run(text, 'first');
+    const duplicate = run(text, 'second');
+    assert.ok(duplicate.length <= 5000);
     assert.match(duplicate, /byte-identical/);
+    // Every cut keeps its recovery path and ends the earlier repeat.
+    const large = 'data '.repeat(4000);
+    for (const callId of ['third', 'fourth']) assert.match(run(large, callId), /Full output: /);
+    assert.doesNotMatch(String(run(text, 'fifth')), /byte-identical/);
   } finally {
     if (previous === undefined) delete process.env.PURITANICAL_COMPRESS_MAX_CHARS;
     else process.env.PURITANICAL_COMPRESS_MAX_CHARS = previous;
@@ -790,8 +794,9 @@ test('plugin runtime keeps spill, dedup, and stats under OPENCODE_CONFIG_DIR', (
       const big = Array.from({length:220},(_,i)=>'line '+i+' '+'x'.repeat(80)).join('\\n');
       import(${JSON.stringify('file://' + pluginPath)}).then(async (m) => {
         const hooks = await m.default({});
+        await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'root', callID: 'one' }, { output: 'x'.repeat(2100) });
         const out = { output: big, metadata: { exit: 23 } };
-        await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'root', callID: 'one' }, out);
+        await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'root', callID: 'two' }, out);
         process.stdout.write(out.output.length < big.length ? 'COMPRESSED' : 'NOOP');
       });
     `;

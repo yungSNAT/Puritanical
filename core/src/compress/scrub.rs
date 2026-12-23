@@ -6,8 +6,8 @@ use super::json::{minify_json, strip_ansi};
 use super::salvage::has_raw_salvage;
 use super::{NOISE_MIN, REPEAT_MIN, is_ascii_digit};
 use crate::utf16::{
-    find_ascii, is_js_whitespace, is_js_word, is_line_terminator, join_u16, push_ascii, push_usize,
-    split_lf, starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
+    find_ascii, is_js_whitespace, is_js_word, is_line_terminator, push_ascii, push_usize, split_lf,
+    split_lf_iter, starts_with_ascii, starts_with_ascii_ci, trim, trim_start,
 };
 
 const NOISE_PREFIX_WORDS: &[&[u8]] = &[
@@ -23,7 +23,8 @@ const NOISE_PREFIX_WORDS: &[&[u8]] = &[
     b"Progress",
 ];
 
-fn trim_trailing_ws_per_line(s: &[u16]) -> Vec<u16> {
+/// Strip trailing spaces and tabs at JS line boundaries and fold 3+ LFs into 2.
+fn normalise_whitespace_lines(s: &[u16]) -> Vec<u16> {
     let mut out = Vec::with_capacity(s.len());
     let mut i = 0;
     while i < s.len() {
@@ -37,30 +38,13 @@ fn trim_trailing_ws_per_line(s: &[u16]) -> Vec<u16> {
             }
             i = j;
         } else {
-            out.push(s[i]);
+            if s[i] != 0x000A || !out.ends_with(&[0x000A, 0x000A]) {
+                out.push(s[i]);
+            }
             i += 1;
         }
     }
     out
-}
-
-/// Strips `[ \t]+$` at every JS line boundary and collapses 3+ `\n` to `\n\n`.
-fn normalise_whitespace_lines(s: &[u16]) -> Vec<u16> {
-    let trimmed = trim_trailing_ws_per_line(s);
-    let mut collapsed = Vec::with_capacity(trimmed.len());
-    let mut nl_run = 0usize;
-    for u in trimmed {
-        if u == 0x000A {
-            nl_run += 1;
-            if nl_run <= 2 {
-                collapsed.push(u);
-            }
-        } else {
-            nl_run = 0;
-            collapsed.push(u);
-        }
-    }
-    collapsed
 }
 
 fn is_ok_num_prefix(after_ws: &[u16]) -> bool {
@@ -134,8 +118,9 @@ fn is_noise_line(line: &[u16]) -> bool {
     false
 }
 
-fn collapse_repeats(lines: &[&[u16]]) -> Vec<Vec<u16>> {
-    let mut out: Vec<Vec<u16>> = Vec::with_capacity(lines.len());
+fn collapse_runs(lines: &[&[u16]], mut out: Vec<u16>) -> Vec<u16> {
+    out.clear();
+    let mut start = 0;
     let mut i = 0;
     while i < lines.len() {
         let mut j = i;
@@ -144,57 +129,48 @@ fn collapse_repeats(lines: &[&[u16]]) -> Vec<Vec<u16>> {
         }
         let n = j - i;
         if n >= REPEAT_MIN && !trim(lines[i]).is_empty() {
-            out.push(lines[i].to_vec());
-            let mut note = Vec::new();
-            push_ascii(&mut note, "... [puritanical: line repeated ");
-            push_usize(&mut note, n);
-            note.push(0x00D7);
-            push_ascii(&mut note, "] ...");
-            out.push(note);
-        } else {
-            out.extend((0..n).map(|_| lines[i].to_vec()));
+            // The first copy can finish a progress run. The repeat marker ends it.
+            write_noise_runs(&mut out, &lines[..=i], start);
+            push_ascii(&mut out, "\n... [puritanical: line repeated ");
+            push_usize(&mut out, n);
+            out.push(0x00D7);
+            push_ascii(&mut out, "] ...");
+            start = j;
         }
         i = j;
     }
+    write_noise_runs(&mut out, lines, start);
     out
 }
 
-fn collapse_noise_runs(lines: &[Vec<u16>]) -> Vec<u16> {
-    let mut markers: Vec<Vec<u16>> = Vec::new();
-    let mut entries: Vec<(bool, usize)> = Vec::with_capacity(lines.len());
-    let mut idx = 0;
-    while idx < lines.len() {
-        let mut j = idx;
-        while j < lines.len() && is_noise_line(&lines[j]) {
-            j += 1;
-        }
-        if j - idx >= NOISE_MIN {
-            entries.push((false, idx));
-            entries.push((false, idx + 1));
-            let mut note = Vec::new();
-            push_ascii(&mut note, "... [puritanical: ");
-            push_usize(&mut note, j - idx - 3);
-            push_ascii(&mut note, " more passing/progress lines like these] ...");
-            entries.push((true, markers.len()));
-            markers.push(note);
-            entries.push((false, j - 1));
-        } else {
-            j = j.max(idx + 1);
-            entries.extend((idx..j).map(|pos| (false, pos)));
-        }
-        idx = j;
+fn write_line(out: &mut Vec<u16>, lines: &[&[u16]], pos: usize) {
+    if pos > 0 {
+        out.push(0x000A);
     }
-    let slices: Vec<&[u16]> = entries
-        .iter()
-        .map(|&(is_m, pos)| {
-            if is_m {
-                markers[pos].as_slice()
-            } else {
-                lines[pos].as_slice()
-            }
-        })
-        .collect();
-    join_u16(&slices, 0x000A)
+    out.extend_from_slice(lines[pos]);
+}
+
+fn write_noise_runs(out: &mut Vec<u16>, lines: &[&[u16]], start: usize) {
+    let mut idx = start;
+    for end in start..=lines.len() {
+        if end < lines.len() && is_noise_line(lines[end]) {
+            continue;
+        }
+        if end - idx >= NOISE_MIN {
+            write_line(out, lines, idx);
+            write_line(out, lines, idx + 1);
+            push_ascii(out, "\n... [puritanical: ");
+            push_usize(out, end - idx - 3);
+            push_ascii(out, " more passing/progress lines like these] ...");
+            idx = end - 1;
+        }
+        // Include the line that ended the run, unless we reached the end.
+        let next = (end + 1).min(lines.len());
+        for pos in idx..next {
+            write_line(out, lines, pos);
+        }
+        idx = next;
+    }
 }
 
 /// A line opening a patch hunk, whose counts cover every line after it.
@@ -213,15 +189,14 @@ fn is_hunk_header(line: &[u16]) -> bool {
 pub fn scrub(text: &[u16]) -> Vec<u16> {
     let no_ansi = strip_ansi(text);
     // Blank, repeated and progress-like lines of a patch are its content.
-    if split_lf(&no_ansi).iter().any(|l| is_hunk_header(l)) {
+    if split_lf_iter(&no_ansi).any(is_hunk_header) {
         return no_ansi;
     }
     let min = minify_json(&no_ansi);
     let source = min.as_deref().unwrap_or(&no_ansi);
     let normalised = normalise_whitespace_lines(source);
-    let lines = split_lf(&normalised);
-    let deduped = collapse_repeats(&lines);
-    collapse_noise_runs(&deduped)
+    // Reuse the ANSI buffer now that the slices borrow only normalised text.
+    collapse_runs(&split_lf(&normalised), no_ansi)
 }
 
 #[cfg(test)]
@@ -323,6 +298,27 @@ mod rab_tests {
             assert_eq!(scrubbed(&coloured), patch);
         }
         assert_eq!(scrubbed("x @@ -1 +1 @@ \n\n\n\ny"), "x @@ -1 +1 @@\n\ny");
+    }
+
+    #[test]
+    fn a_repeat_can_finish_a_progress_run_and_separate_it_from_the_next() {
+        let first = "ok 1\nok 2\nok 3\nok 4\nok 5\n";
+        let log = format!("suite\n{first}{}{first}", "ok 6\n".repeat(4));
+        assert_eq!(
+            scrubbed(&log),
+            format!(
+                "suite\nok 1\nok 2\n... [puritanical: 3 more passing/progress lines like these] ...\nok 6\n... [puritanical: line repeated 4×] ...\n{first}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_cut_at_the_last_repeat_keeps_blank_lines_and_the_exact_ending() {
+        for end in ["", "\n", "\n\n"] {
+            let log = format!("\n \t\n\t\nx \nx\tx\nx\nx\nx\nx{end}");
+            let expected = format!("\n\nx\nx\tx\nx\n... [puritanical: line repeated 4×] ...{end}");
+            assert_eq!(scrubbed(&log), expected);
+        }
     }
 
     #[test]

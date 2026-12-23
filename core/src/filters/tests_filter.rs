@@ -132,9 +132,13 @@ pub(crate) fn matches_test_drop(l: &[u16]) -> bool {
         || matches_cargo_scaffold_drop(l, ws)
 }
 
+fn go_name(s: &[u16]) -> &[u16] {
+    s.split(|&u| is_js_whitespace(u)).next().unwrap_or(&[])
+}
+
 /// Tests that failed, were skipped, or ran more often than they reported:
 /// `log.Fatal`, `os.Exit` or a timeout ends a run with no result line.
-fn collect_go_keep_names(lines: &[Vec<u16>]) -> BTreeMap<Vec<u16>, (isize, bool)> {
+fn collect_go_keep_names(lines: &[Vec<u16>]) -> Vec<&[u16]> {
     // Count unmatched runs by name. A later pass cannot erase a failure or skip.
     let mut keep = BTreeMap::<_, (isize, bool)>::new();
     for l in lines {
@@ -152,20 +156,18 @@ fn collect_go_keep_names(lines: &[Vec<u16>]) -> BTreeMap<Vec<u16>, (isize, bool)
         else {
             continue;
         };
-        let name: Vec<u16> = r
-            .iter()
-            .copied()
-            .take_while(|&u| !is_js_whitespace(u))
-            .collect();
-        let (pending, failed_or_skipped) = keep.entry(name).or_default();
+        let (pending, failed_or_skipped) = keep.entry(go_name(r)).or_default();
         *pending -= 1;
         *failed_or_skipped |= !starts_with_ascii(ws, b"--- PASS: ");
     }
-    keep.retain(|_, (pending, failed_or_skipped)| *pending > 0 || *failed_or_skipped);
-    keep
+    // BTreeMap yields sorted names for binary search without copying the text.
+    keep.into_iter()
+        .filter(|(_, (pending, failed_or_skipped))| *pending > 0 || *failed_or_skipped)
+        .map(|(name, _)| name)
+        .collect()
 }
 
-fn parse_go_frame_header(l: &[u16]) -> Option<(bool, Vec<u16>)> {
+fn parse_go_frame_header(l: &[u16]) -> Option<(bool, &[u16])> {
     if !starts_with_ascii(l, b"=== ") {
         return None;
     }
@@ -178,11 +180,7 @@ fn parse_go_frame_header(l: &[u16]) -> Option<(bool, Vec<u16>)> {
         if starts_with_ascii(&l[4..], tag) {
             let k = 4 + tag.len();
             if k < l.len() && is_js_whitespace(l[k]) {
-                let name: Vec<u16> = trim_start(&l[k..])
-                    .iter()
-                    .copied()
-                    .take_while(|&u| !is_js_whitespace(u))
-                    .collect();
+                let name = go_name(trim_start(&l[k..]));
                 if !name.is_empty() {
                     return Some((pause, name));
                 }
@@ -193,7 +191,7 @@ fn parse_go_frame_header(l: &[u16]) -> Option<(bool, Vec<u16>)> {
     None
 }
 
-pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
+pub(crate) fn go_verbose(mut lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     if !lines
         .iter()
         .any(|l| starts_with_ascii(l, b"=== RUN") && l.get(7).is_some_and(|&u| is_js_whitespace(u)))
@@ -201,28 +199,27 @@ pub(crate) fn go_verbose(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         return lines;
     }
     let keep = collect_go_keep_names(&lines);
-    let mut out = Vec::with_capacity(lines.len());
+    let mut visible = Vec::with_capacity(lines.len());
     let mut hide = false;
-    for l in lines {
-        if let Some((is_pause, name)) = parse_go_frame_header(&l) {
-            hide = !keep.contains_key(&name);
-            if !hide && !is_pause {
-                out.push(l);
-            }
+    for l in &lines {
+        if let Some((is_pause, name)) = parse_go_frame_header(l) {
+            hide = keep.binary_search(&name).is_err();
+            visible.push(!hide && !is_pause);
             continue;
         }
-        let ws = trim_start(&l);
+        let ws = trim_start(l);
         if starts_with_ascii(ws, b"--- PASS: ")
             || starts_with_ascii(ws, b"--- FAIL: ")
             || starts_with_ascii(ws, b"--- SKIP: ")
         {
             hide = false;
-        } else if hide && !has_tap_directive(ws) {
-            continue;
         }
-        out.push(l);
+        visible.push(!hide || has_tap_directive(ws));
     }
-    out
+    // Release borrowed names before compacting the original line buffer.
+    let mut visible = visible.into_iter();
+    lines.retain(|_| visible.next().unwrap_or(true));
+    lines
 }
 
 /// A TAP test line, passing or not, whatever follows its status.

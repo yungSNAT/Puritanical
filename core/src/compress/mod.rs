@@ -18,7 +18,7 @@ pub use scrub::scrub;
 
 use crate::utf16::{
     find_ascii_ci, join_u16, push_ascii, push_commas, push_usize, safe_prefix, safe_suffix,
-    split_lf,
+    split_lf, split_lf_iter,
 };
 use keep::{Kept, keep_middle};
 
@@ -174,6 +174,43 @@ fn compress_json(text: &[u16], max_chars: usize, spill_path: Option<&[u16]>) -> 
     Some(out)
 }
 
+/// Names what the cut keeps below its marker.
+fn push_kept(marker: &mut Vec<u16>, kept: &Kept) {
+    // Flag the recovery limit without making the marker any longer.
+    let suffix = if kept.salvaged == MAX_SALVAGED {
+        " lines (limit)"
+    } else {
+        " line(s) below"
+    };
+    if let Some(unit) = kept.grep_unit {
+        push_ascii(marker, ", and the first line of each ");
+        push_ascii(marker, unit);
+        if kept.salvaged > 0 {
+            push_ascii(marker, " and ");
+            push_usize(marker, kept.salvaged);
+            push_ascii(marker, " error-like");
+            push_ascii(marker, suffix);
+        } else {
+            push_ascii(marker, " below");
+        }
+        push_ascii(marker, ", with a count of the rest");
+    } else if kept.diff_headers > 0 || kept.salvaged > 0 {
+        push_ascii(marker, ", and ");
+        if kept.diff_headers > 0 {
+            push_usize(marker, kept.diff_headers);
+            push_ascii(marker, " diff header");
+        }
+        if kept.diff_headers > 0 && kept.salvaged > 0 {
+            push_ascii(marker, " and ");
+        }
+        if kept.salvaged > 0 {
+            push_usize(marker, kept.salvaged);
+            push_ascii(marker, " error-like");
+        }
+        push_ascii(marker, suffix);
+    }
+}
+
 fn build_elision_marker(
     elided_lines: usize,
     head_lines: usize,
@@ -188,29 +225,7 @@ fn build_elision_marker(
     push_usize(&mut marker, head_lines);
     push_ascii(&mut marker, ", last ");
     push_usize(&mut marker, tail_lines);
-    if kept.grep {
-        push_ascii(&mut marker, ", and the first line of each file");
-        if kept.salvaged > 0 {
-            push_ascii(&mut marker, " and ");
-            push_usize(&mut marker, kept.salvaged);
-            push_ascii(&mut marker, " error-like line(s)");
-        }
-        push_ascii(&mut marker, " below, with a count of the rest");
-    } else if kept.diff_headers > 0 || kept.salvaged > 0 {
-        push_ascii(&mut marker, ", and ");
-        if kept.diff_headers > 0 {
-            push_usize(&mut marker, kept.diff_headers);
-            push_ascii(&mut marker, " diff header");
-        }
-        if kept.diff_headers > 0 && kept.salvaged > 0 {
-            push_ascii(&mut marker, " and ");
-        }
-        if kept.salvaged > 0 {
-            push_usize(&mut marker, kept.salvaged);
-            push_ascii(&mut marker, " error-like");
-        }
-        push_ascii(&mut marker, " line(s) below");
-    }
+    push_kept(&mut marker, kept);
     marker.push(u16::from(b'.'));
     push_spill_recovery(&mut marker, spill_path);
     push_ascii(&mut marker, "] ...");
@@ -243,7 +258,7 @@ pub fn compress(
     let middle = &lines[head_lines..middle_end];
 
     // A diff or grep shape that keeps too much to shrink the text falls back
-    // to error-like lines alone.
+    // to error-like lines and any file names needed to place them.
     [true, false].into_iter().find_map(|structured| {
         let kept = keep_middle(&lines, head_lines, middle_end, structured);
         let marker = build_elision_marker(middle.len(), head_lines, tail_lines, &kept, spill_path);
@@ -283,7 +298,7 @@ fn collect_bound_salvage(text: &[u16], output_limit: usize, marker: Vec<u16>) ->
     let mut middle_joined_len = middle[0].len();
     let reserve = (output_limit / 4).min(2050);
 
-    for line in split_lf(text) {
+    for line in split_lf_iter(text) {
         if middle.len() > MAX_SALVAGED {
             break;
         }
