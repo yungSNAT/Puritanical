@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global require -- Node.js runtime */
+/* global process, require -- Node.js runtime */
 // Keep the launchers, help, documentation and generated artwork on the npm release.
 // Run: node --test tests/test_install_line.js
 

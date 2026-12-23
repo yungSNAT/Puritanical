@@ -326,32 +326,25 @@ pub(super) fn commands(t: &Theme) -> String {
         .map(|(_, c, _)| c.chars().count())
         .max()
         .unwrap_or(0);
-    let pad = (longest + 4) as f64;
+    let pad = longest + 4;
     // Shrink below 14 only when the widest row (padding, '# ' and note) would overflow the window.
     let widest = COMMANDS
         .iter()
-        .map(|(_, _, note)| note.chars().count())
-        .max()
-        .unwrap_or(0) as f64
-        + pad
-        + 2.0;
-    let fs = 14f64.min((808.0 / (widest * ADV) * 10.0).floor() / 10.0);
+        .map(|(_, _, note)| format!("{:pad$}# {note}", ""))
+        .max_by_key(|row| row.chars().count())
+        .unwrap_or_default();
+    let fs = fit_as(&widest, 14.0, 808.0, true);
     let mut sheet = Vec::with_capacity(COMMANDS.len());
     for (i, row @ (_, c, note)) in COMMANDS.into_iter().enumerate() {
-        o.extend(command_row(t, i, row, pad, fs));
+        o.extend(command_row(t, i, row, pad as f64, fs));
         sheet.push(format!("{c} ({note})."));
     }
     o.push("</g>".into());
     svg(t, 880.0, 312.0, &sheet.join(" "), &o, "")
 }
 
-fn command_row(
-    t: &Theme,
-    i: usize,
-    (p, c, note): (&str, &str, &str),
-    pad: f64,
-    fs: f64,
-) -> [String; 2] {
+fn command_row(t: &Theme, i: usize, row: (&str, &str, &str), pad: f64, fs: f64) -> [String; 2] {
+    let (p, c, note) = row;
     let (x, y0, lh) = (40.0, 84.0, 27.0);
     let y = y0 + i as f64 * lh;
     let t0 = 0.5 + i as f64 * 0.85;

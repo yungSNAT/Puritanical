@@ -362,7 +362,8 @@ test('standalone Claude hook wiring merges + uninstalls cleanly', () => {
     env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, NO_COLOR: noColor },
   });
   const plain = badge('1');
-  assert.match(plain, /^\[PURITANICAL\] [^\x1b\r\n]*1k tok$/);
+  assert.match(plain, /^\[PURITANICAL\] .*1k tok$/);
+  assert.ok(!plain.includes('\x1b'), 'NO_COLOR leaves no escape codes');
   assert.equal(badge(''), plain.replace('[PURITANICAL]', '\x1b[38;2;229;228;226;48;2;102;2;60m[PURITANICAL]\x1b[0m'));
 
   // Uninstall against the same dir must not corrupt the foreign settings.
