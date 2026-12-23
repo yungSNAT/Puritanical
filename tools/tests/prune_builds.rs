@@ -36,15 +36,17 @@ fn a_cut_that_breaks_a_build_the_check_skips_is_not_kept() {
     // `helper`'s only user is dead code `cargo test` never compiles: behind a
     // feature in a library, and outside `cfg(test)` in a binary.
     let tests = "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn api() {\n        assert_eq!(super::api(), 1);\n    }\n}\n";
-    for (file, line, src) in [
+    for (file, line, features, src) in [
         (
             "src/lib.rs",
             10,
+            " --all-features",
             "pub fn api() -> u32 {\n    1\n}\n\n#[cfg(feature = \"extra\")]\nfn old() {\n    helper()\n}\n\nfn helper() {}\n",
         ),
         (
             "src/main.rs",
             14,
+            "",
             "fn main() {\n    api();\n}\n\nfn api() -> u32 {\n    1\n}\n\n#[cfg(not(test))]\nfn old() {\n    helper()\n}\n\nfn helper() {}\n",
         ),
     ] {
@@ -59,7 +61,7 @@ fn a_cut_that_breaks_a_build_the_check_skips_is_not_kept() {
         assert_eq!(out.code, 0, "{}", out.stderr);
         assert!(
             out.stdout.ends_with(&format!(
-                "kept {file}:{line} function `helper` (the check or one of prune's builds failed without it)\n\
+                "kept {file}:{line} function `helper` (`cargo check --workspace --message-format=json --quiet{features}` failed without it)\n\
                  0 of 1 cut after 1 check run(s); nothing changed\n"
             )),
             "{}",
@@ -100,7 +102,7 @@ fn a_second_search_keeps_the_cuts_every_build_allows() {
         out.stdout.ends_with(
             "cut src/lib.rs:10 function `plain`\n\
              kept src/lib.rs:1 function `first` (the check failed without it)\n\
-             kept src/lib.rs:8 function `helper` (the check or one of prune's builds failed without it)\n\
+             kept src/lib.rs:8 function `helper` (`cargo check --workspace --message-format=json --quiet --all-features` failed without it)\n\
              1 of 3 cut after 5 check run(s); review with `git diff`; `prune undo` restores, `prune keep` accepts\n"
         ),
         "{}",
