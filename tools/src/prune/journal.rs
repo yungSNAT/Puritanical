@@ -4,13 +4,15 @@
 //! first edits it, and every write is an atomic replace, so `undo` can
 //! restore the original bytes after a finished, failed or crashed run.
 
+mod index;
 mod link;
 mod temp;
 
 use super::{io, safe_path, walk};
+use index::listed;
 use link::{Node, beneath_no_link, look, make_link, under_link};
 pub use link::{Saved, read_link_bytes};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
@@ -457,41 +459,6 @@ struct Entries {
     orig_links: Vec<usize>,
     now_links: Vec<usize>,
     complete: bool,
-}
-
-/// The entries of the journal in `dir`. A folder with no `journal.json` and
-/// no original copied yet (a crash as the run began) lists nothing.
-fn listed(dir: &Path) -> Result<Entries, String> {
-    let path = dir.join("journal.json");
-    plain_file(&path)?;
-    let none_copied = || fs::read_dir(dir.join("orig")).map_or(true, |mut d| d.next().is_none());
-    let text = match fs::read_to_string(&path) {
-        Err(e) if e.kind() == ErrorKind::NotFound && none_copied() => return Ok(Entries::default()),
-        r => r.map_err(io(&path))?,
-    };
-    let bad = || format!("{}: not a prune journal", path.display());
-    let v: Value = serde_json::from_str(&text).map_err(|_| bad())?;
-    let files = v["files"]
-        .as_array()
-        .ok_or_else(bad)?
-        .iter()
-        .map(|f| f.as_str().map(str::to_string).ok_or_else(bad))
-        .collect::<Result<_, _>>()?;
-    let nums = |k: &str| -> Vec<usize> {
-        let all = v[k].as_array().map_or(&[][..], Vec::as_slice);
-        all.iter()
-            .filter_map(Value::as_u64)
-            .map(|n| n as usize)
-            .collect()
-    };
-    Ok(Entries {
-        files,
-        created: nums("created"),
-        deleted: nums("deleted"),
-        orig_links: nums("orig_links"),
-        now_links: nums("now_links"),
-        complete: v["complete"] == true,
-    })
 }
 
 /// Entry `n`'s state before the run.

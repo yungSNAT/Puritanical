@@ -3,11 +3,14 @@
 //! One `--apply` run: the baseline check, the bisecting search over the
 //! cuts, and putting files back when the run stops.
 
+mod search;
+
 use super::check::{self, Counts};
 use super::edit::{self, Range};
 use super::journal::{self, Journal};
 use super::{ChangedPaths, Cut, Opts, changed_names, git, git_bytes, io, safe_path, status, walk};
 use crate::Out;
+use search::{Decisions, search};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Duration;
@@ -21,6 +24,9 @@ struct Session<'a> {
     journal: Journal,
     base: Counts,
     limit: Duration,
+    /// The limit for each of the finder's builds, which can take far longer
+    /// than the check.
+    build_limit: Duration,
     orig: BTreeMap<String, String>,
     disk: BTreeMap<String, String>,
     runs: usize,
@@ -90,31 +96,47 @@ impl Session<'_> {
         Ok(run.ok && check::holds(&self.base, &run.counts))
     }
 
-    /// Whether the finder's builds still pass with the `active` cuts.
-    fn builds(&mut self, active: &[usize]) -> Result<bool, String> {
-        let built = self
-            .set(active)?
-            .then(|| super::rust::compiles(self.root, self.env, self.all_features));
+    /// Why the check rejected these cuts, if it did.
+    fn check_failure(&mut self, active: &[usize]) -> Result<Option<String>, String> {
+        Ok((!self.pass(active)?).then(|| "the check".into()))
+    }
+
+    /// Which of the finder's builds failed with the `active` cuts, if any.
+    fn build_failure(&mut self, active: &[usize]) -> Result<Option<String>, String> {
+        if !self.set(active)? {
+            return Ok(Some("the parser".into()));
+        }
+        let log = self.journal.log("build.log");
+        let built = super::rust::failed_build(
+            self.root,
+            self.env,
+            self.all_features,
+            &log,
+            self.build_limit,
+        );
         // Looks before it propagates a failed build, as `pass` does.
         self.untouched("a build prune reran")?;
-        Ok(built.transpose()?.unwrap_or(false))
+        built
     }
 
     /// Searches the cuts the check allows; when those break one of the
     /// finder's builds (a cut whose only users are dead code the check never
     /// compiles), searches them again with the builds required as well.
-    /// Returns the kept cuts, those the check rejected and those rejected after.
-    fn try_cuts(&mut self) -> Result<[Vec<usize>; 3], String> {
-        let (kept, rejected) = search(self.cuts.len(), &mut |a| self.pass(a))?;
-        if kept.is_empty() || self.builds(&kept)? {
-            return Ok([kept, rejected, Vec::new()]);
+    fn try_cuts(&mut self) -> Result<Decisions, String> {
+        let (kept, mut rejected) = search(self.cuts.len(), &mut |a| self.check_failure(a))?;
+        if kept.is_empty() || self.build_failure(&kept)?.is_none() {
+            return Ok((kept, rejected));
         }
         let at = |v: &[usize]| -> Vec<usize> { v.iter().map(|&i| kept[i]).collect() };
         let (again, broke) = search(kept.len(), &mut |a| {
             let a = at(a);
-            Ok(self.builds(&a)? && self.pass(&a)?)
+            match self.build_failure(&a)? {
+                Some(reason) => Ok(Some(reason)),
+                None => self.check_failure(&a),
+            }
         })?;
-        Ok([at(&again), rejected, at(&broke)])
+        rejected.extend(broke.into_iter().map(|(i, reason)| (kept[i], reason)));
+        Ok((at(&again), rejected))
     }
 
     /// Stops the run when `who` (the check or a build) changed a file (one
@@ -196,47 +218,6 @@ impl Session<'_> {
                 "the other changed files",
             ),
         }
-    }
-}
-
-/// Tries `batch` on top of `kept`; on failure splits it in halves until each
-/// failing cut stands alone.
-fn bisect(
-    batch: &[usize],
-    kept: &mut Vec<usize>,
-    rejected: &mut Vec<usize>,
-    pass: &mut dyn FnMut(&[usize]) -> Result<bool, String>,
-) -> Result<(), String> {
-    let trial: Vec<usize> = kept.iter().chain(batch).copied().collect();
-    if pass(&trial)? {
-        kept.extend_from_slice(batch);
-        return Ok(());
-    }
-    if let [one] = batch {
-        rejected.push(*one);
-        return Ok(());
-    }
-    let (a, b) = batch.split_at(batch.len() / 2);
-    bisect(a, kept, rejected, pass)?;
-    bisect(b, kept, rejected, pass)
-}
-
-/// Cuts `0..n`, retrying the rejected ones after any pass that kept a cut.
-/// Returns the kept and rejected indices.
-fn search(
-    n: usize,
-    pass: &mut dyn FnMut(&[usize]) -> Result<bool, String>,
-) -> Result<(Vec<usize>, Vec<usize>), String> {
-    let mut kept = Vec::new();
-    let mut pending: Vec<usize> = (0..n).collect();
-    loop {
-        let before = kept.len();
-        let mut rejected = Vec::new();
-        bisect(&pending, &mut kept, &mut rejected, pass)?;
-        if rejected.is_empty() || kept.len() == before {
-            return Ok((kept, rejected));
-        }
-        pending = rejected;
     }
 }
 
@@ -426,6 +407,11 @@ fn baseline_dirty(
     Ok(Some((with_record_err(msg, rec), true)))
 }
 
+/// The time a rerun may take after a first run that took `took`.
+fn limit_after(took: Duration) -> Duration {
+    took * 3 + Duration::from_secs(60)
+}
+
 /// Runs the check before any cut; refuses when it fails, changes the tree, or
 /// prints no count above 0 without `--uncounted`. Returns `(err, keep_journal)`.
 fn baseline(
@@ -494,15 +480,20 @@ fn finish_apply(
     s: &mut Session<'_>,
     out: &mut Out,
     kept: &[usize],
-    rejected: (&[usize], &[usize]),
+    rejected: &[(usize, String)],
 ) -> Result<(), String> {
-    s.set(kept)?;
+    let result = s.set(kept).and_then(|valid| {
+        if !valid {
+            Err("the final cuts did not parse".into())
+        } else if kept.is_empty() {
+            s.journal.discard()
+        } else {
+            s.journal.finish()
+        }
+    });
+    result.map_err(|e| format!("{e}{}", s.abandon()))?;
     report(out, s.cuts, kept, rejected, s.runs);
-    if kept.is_empty() {
-        s.journal.discard()
-    } else {
-        s.journal.finish()
-    }
+    Ok(())
 }
 
 fn clear_and_err(root: &Path, err: String) -> String {
@@ -545,7 +536,8 @@ pub(super) fn apply<'a>(
         cuts,
         journal,
         base: base.counts,
-        limit: base.took * 3 + Duration::from_secs(60),
+        limit: limit_after(base.took),
+        build_limit: limit_after(base.took.max(found.slowest_build)),
         disk: orig.clone(),
         orig,
         runs: 0,
@@ -554,33 +546,24 @@ pub(super) fn apply<'a>(
         tree,
         all_features: found.all_features,
     };
-    let [kept, rejected, broke] = match s.try_cuts() {
+    let (kept, rejected) = match s.try_cuts() {
         Ok(r) => r,
         Err(e) => return Err(format!("{e}{}", s.abandon())),
     };
-    finish_apply(&mut s, &mut out, &kept, (&rejected, &broke))?;
+    finish_apply(&mut s, &mut out, &kept, &rejected)?;
     Ok((out, kept.iter().map(|&i| &cuts[i]).collect()))
 }
 
-fn report(
-    out: &mut Out,
-    cuts: &[Cut],
-    kept: &[usize],
-    (rejected, broke): (&[usize], &[usize]),
-    runs: usize,
-) {
+fn report(out: &mut Out, cuts: &[Cut], kept: &[usize], rejected: &[(usize, String)], runs: usize) {
     let mut kept = kept.to_vec();
     kept.sort_unstable();
     for &i in &kept {
         out.say(format!("cut {}", cuts[i].label()));
     }
-    let builds = broke
-        .iter()
-        .map(|i| (i, "the check or one of prune's builds"));
-    for (&i, who) in rejected.iter().map(|i| (i, "the check")).chain(builds) {
+    for (i, who) in rejected {
         out.say(format!(
             "kept {} ({who} failed without it)",
-            cuts[i].label()
+            cuts[*i].label()
         ));
     }
     let next = if kept.is_empty() {

@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn an_unindexed_original_is_preserved_and_named() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let root = d.path();
+    let orig = root.join(DIR).join("orig");
+    fs::create_dir_all(&orig).expect("originals");
+    fs::write(orig.join("0"), b"before").expect("backup");
+    fs::write(root.join("a.rs"), b"after").expect("file");
+    let error = undo(root).expect_err("no paths without an index");
+    assert!(
+        error.contains("journal.json") && error.contains("orig"),
+        "{error}"
+    );
+    assert_eq!(fs::read(orig.join("0")).expect("copy"), b"before");
+    assert_eq!(fs::read(root.join("a.rs")).expect("file"), b"after");
+    let wrote = root.join(DIR).join("wrote");
+    fs::rename(&orig, &wrote).expect("only wrote remains");
+    assert!(
+        undo(root)
+            .expect_err("retain written copies too")
+            .contains("wrote")
+    );
+    assert_eq!(fs::read(wrote.join("0")).expect("copy"), b"before");
+}
+
+/// Only a missing index means nothing was recorded; one that cannot be read
+/// is an error even when no copy is left.
+#[test]
+fn an_unreadable_index_is_an_error_and_not_an_empty_journal() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let index = d.path().join(DIR).join("journal.json");
+    fs::create_dir(d.path().join(DIR)).expect("journal");
+    fs::write(&index, b"\xff").expect("index");
+    let error = undo(d.path()).expect_err("not UTF-8");
+    assert!(error.contains("journal.json"), "{error}");
+    assert!(index.exists());
+}
+
 /// One whole run against `root`: the journal is created, prune edits `a.rs`
 /// twice, a check's changes to `b.rs` (changed) and `c.rs` (made) are
 /// recorded, `b.rs` is recorded again, and the run is marked finished.
