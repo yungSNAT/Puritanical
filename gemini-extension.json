@@ -1,6 +1,6 @@
 {
   "name": "puritanical",
-  "version": "4.5.2",
+  "version": "4.5.3",
   "description": "Maximum-efficiency dev mode for Gemini. Plain, answer-first Laconic prose + YAGNI-first code.",
   "contextFileName": "GEMINI.md"
 }
