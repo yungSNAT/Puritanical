@@ -2,7 +2,8 @@ name: GitHub release
 
 # Puritanical ships from its own tagged source on GitHub, with prebuilt
 # puritanical-tools binaries. A pull request that changes this workflow or the
-# crate's build inputs, or a manual run, builds the binaries without releasing.
+# crate's build inputs builds all but the Mac binary without releasing. A manual
+# run builds all 4.
 on:
   push:
     tags: ['v*']
@@ -50,17 +51,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
+        target:
           # musl: static Linux binaries with no glibc floor.
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
-    runs-on: ${{ matrix.os }}
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+          - x86_64-pc-windows-msvc
+          - aarch64-apple-darwin
+        exclude:
+          # Hosted Macs are scarce, so pull requests leave them to releases and manual runs.
+          - target: ${{ github.event_name == 'pull_request' && 'aarch64-apple-darwin' || 'none' }}
+    runs-on: >-
+      ${{ fromJSON('{
+        "x86_64-unknown-linux-musl": "ubuntu-24.04",
+        "aarch64-unknown-linux-musl": "ubuntu-24.04-arm",
+        "x86_64-pc-windows-msvc": "windows-latest",
+        "aarch64-apple-darwin": "macos-latest"
+      }')[matrix.target] }}
     timeout-minutes: 30
     defaults:
       run:
