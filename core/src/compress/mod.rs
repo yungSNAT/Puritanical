@@ -174,6 +174,43 @@ fn compress_json(text: &[u16], max_chars: usize, spill_path: Option<&[u16]>) -> 
     Some(out)
 }
 
+/// Names what the cut keeps below its marker.
+fn push_kept(marker: &mut Vec<u16>, kept: &Kept) {
+    // Flag the recovery limit without making the marker any longer.
+    let suffix = if kept.salvaged == MAX_SALVAGED {
+        " lines (limit)"
+    } else {
+        " line(s) below"
+    };
+    if let Some(unit) = kept.grep_unit {
+        push_ascii(marker, ", and the first line of each ");
+        push_ascii(marker, unit);
+        if kept.salvaged > 0 {
+            push_ascii(marker, " and ");
+            push_usize(marker, kept.salvaged);
+            push_ascii(marker, " error-like");
+            push_ascii(marker, suffix);
+        } else {
+            push_ascii(marker, " below");
+        }
+        push_ascii(marker, ", with a count of the rest");
+    } else if kept.diff_headers > 0 || kept.salvaged > 0 {
+        push_ascii(marker, ", and ");
+        if kept.diff_headers > 0 {
+            push_usize(marker, kept.diff_headers);
+            push_ascii(marker, " diff header");
+        }
+        if kept.diff_headers > 0 && kept.salvaged > 0 {
+            push_ascii(marker, " and ");
+        }
+        if kept.salvaged > 0 {
+            push_usize(marker, kept.salvaged);
+            push_ascii(marker, " error-like");
+        }
+        push_ascii(marker, suffix);
+    }
+}
+
 fn build_elision_marker(
     elided_lines: usize,
     head_lines: usize,
@@ -188,39 +225,7 @@ fn build_elision_marker(
     push_usize(&mut marker, head_lines);
     push_ascii(&mut marker, ", last ");
     push_usize(&mut marker, tail_lines);
-    // Flag the recovery limit without making the marker any longer.
-    let suffix = if kept.salvaged == MAX_SALVAGED {
-        " lines (limit)"
-    } else {
-        " line(s) below"
-    };
-    if let Some(unit) = kept.grep_unit {
-        push_ascii(&mut marker, ", and the first line of each ");
-        push_ascii(&mut marker, unit);
-        if kept.salvaged > 0 {
-            push_ascii(&mut marker, " and ");
-            push_usize(&mut marker, kept.salvaged);
-            push_ascii(&mut marker, " error-like");
-            push_ascii(&mut marker, suffix);
-        } else {
-            push_ascii(&mut marker, " below");
-        }
-        push_ascii(&mut marker, ", with a count of the rest");
-    } else if kept.diff_headers > 0 || kept.salvaged > 0 {
-        push_ascii(&mut marker, ", and ");
-        if kept.diff_headers > 0 {
-            push_usize(&mut marker, kept.diff_headers);
-            push_ascii(&mut marker, " diff header");
-        }
-        if kept.diff_headers > 0 && kept.salvaged > 0 {
-            push_ascii(&mut marker, " and ");
-        }
-        if kept.salvaged > 0 {
-            push_usize(&mut marker, kept.salvaged);
-            push_ascii(&mut marker, " error-like");
-        }
-        push_ascii(&mut marker, suffix);
-    }
+    push_kept(&mut marker, kept);
     marker.push(u16::from(b'.'));
     push_spill_recovery(&mut marker, spill_path);
     push_ascii(&mut marker, "] ...");

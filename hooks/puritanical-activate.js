@@ -167,7 +167,7 @@ function run(source) {
   // An earlier result may have fallen out of the resumed or compacted context.
   if (source === 'compact' || source === 'clear' || source === 'resume') {
     const last = path.join(claudeDir, '.puritanical-compress-last.json');
-    if (fs.existsSync(last)) safeAtomicWrite(last, '{}', claudeDir);
+    if (readJsonFile(last)) safeAtomicWrite(last, '{}', claudeDir);
   }
   const mode = getDefaultMode();
 

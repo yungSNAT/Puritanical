@@ -146,6 +146,11 @@ fn default_root(ctx: &Ctx, pi: bool) -> PathBuf {
     }
 }
 
+/// Whether a tool result is one whole string, which a later one can repeat.
+fn is_plain(entry: &Value, block: &Value) -> bool {
+    block["content"].is_string() && is_complete(entry) && is_complete(block)
+}
+
 impl Replay<'_> {
     fn walk(&mut self, dir: &Path) {
         let Ok(names) = js::read_dir(dir) else { return };
@@ -210,9 +215,7 @@ impl Replay<'_> {
                         let failed = block.get("is_error") == Some(&Value::Bool(true));
                         let text = block.get("content").and_then(extract);
                         let here = same_context(&entry) && same_context(block);
-                        let plain = block["content"].is_string()
-                            && is_complete(&entry)
-                            && is_complete(block);
+                        let plain = is_plain(&entry, block);
                         self.account(
                             name.map_or("?", String::as_str),
                             text.as_deref(),

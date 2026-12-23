@@ -286,11 +286,29 @@ fn a_large_or_structured_result_ends_a_repeat() {
     use serde_json::json;
     let short = json!(output(35));
     let blocks = json!([{"type": "text", "text": output(36)}]);
-    for (between, repeats) in [(short.clone(), 2), (json!(output(500)), 0), (blocks, 0)] {
+    let same_blocks = json!([{"type": "text", "text": output(35)}]);
+    for (between, repeats) in [
+        (short.clone(), 2),
+        (json!(output(500)), 0),
+        (blocks, 0),
+        (same_blocks, 1),
+    ] {
         let text = replay_results(&[short.clone(), between, short.clone()]);
         assert!(
             text.contains(&format!("deduped repeat outputs:      {repeats} ")),
             "{text}"
+        );
+    }
+}
+
+#[test]
+fn an_output_at_the_size_limit_can_repeat_and_a_longer_one_cannot() {
+    for (size, repeats) in [(8000, 1), (8001, 0)] {
+        let same = serde_json::json!("x".repeat(size));
+        let text = replay_results(&[same.clone(), same]);
+        assert!(
+            text.contains(&format!("deduped repeat outputs:      {repeats} ")),
+            "{size}: {text}"
         );
     }
 }

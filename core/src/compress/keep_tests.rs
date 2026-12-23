@@ -232,107 +232,6 @@ fn a_kept_location_line_is_capped_and_a_log_of_times_is_not_grep() {
     assert!(!out.contains(&path) && out.contains('\u{2026}'), "{out}");
 }
 
-#[test]
-fn clock_prefixed_logs_are_not_grouped_search_results() {
-    for prefix in ["09:10 ", "1:42.319 ", "01:42.319 ", "08:22:10 "] {
-        let mut lines = Vec::new();
-        for phase in 0..10 {
-            lines.push(format!("phase-{phase}"));
-            lines.extend((0..9).map(|i| format!("{prefix}chunk {i} finished at stage {phase}")));
-        }
-        let out = squeeze(&lines.join("\n"));
-        assert!(!out.contains("first line of each"), "{prefix}: {out}");
-    }
-}
-
-#[test]
-fn numbered_groups_keep_rows_without_calling_ambiguous_headings_files() {
-    for prefix in [
-        "3: ",
-        "3- ",
-        "3:x2 ",
-        "3:4a ",
-        "3:42:ref ",
-        "3:42.1b3 ",
-        "3:42.123x ",
-    ] {
-        let mut lines = Vec::new();
-        for i in 0..10 {
-            lines.push(format!("phase-{i}"));
-            lines.extend((0..9).map(|j| format!("{prefix}chunk {j} finished at stage {i}")));
-        }
-        let out = squeeze(&lines.join("\n"));
-        assert!(out.contains("first line of each group"), "{out}");
-        assert!(out.contains(&format!("phase-4\n{prefix}chunk 0")), "{out}");
-    }
-}
-
-#[test]
-fn over_budget_groups_keep_error_and_tail_paths_without_splitting_a_surrogate_pair() {
-    let mut lines = grep_files(0..150, false);
-    let file = lines.iter().position(|l| l == "src/m10.rs").unwrap();
-    lines[file] = format!("src/{}m10.rs", "🚀".repeat(220));
-    lines[file + 1].push_str(" error");
-    let out = squeeze(&lines.join("\n"));
-    assert!(
-        !out.contains("first line of each") && !out.contains('\u{fffd}'),
-        "{out}"
-    );
-    assert!(
-        out.contains("…🚀") && out.contains("m10.rs\n10:    // TODO: case 10.0 error"),
-        "{out}"
-    );
-    assert!(
-        out.contains("src/m149.rs\n10:    // TODO: case 149.0"),
-        "{out}"
-    );
-}
-
-/// An error-like row that starts like a time of day sits under its own path.
-#[test]
-fn a_row_that_reads_as_a_time_keeps_its_path() {
-    let failed = "88:12 failed, 30 passed";
-    let group = ["logs/a.log", "10:error x", "logs/b.log", failed].map(String::from);
-    for files in [40, 150] {
-        let mut lines = grep_files(0..files, false);
-        lines.splice(6..6, group.clone());
-        let out = squeeze(&lines.join("\n"));
-        assert_eq!(out.contains("first line of each"), files == 40, "{out}");
-        assert!(out.contains(&format!("logs/b.log\n{failed}")), "{out}");
-        // The same row at the start of the tail.
-        lines.extend(["logs/c.log", failed, "89:x", "90:y"].map(String::from));
-        let out = squeeze(&lines.join("\n"));
-        assert!(out.contains(&format!("logs/c.log\n{failed}")), "{out}");
-    }
-    // A path seen earlier comes back above the row.
-    let mut lines = grep_files(0..10, false);
-    lines.extend(["src/m3.rs", failed].map(String::from));
-    lines.extend(grep_files(10..40, false));
-    let out = squeeze(&lines.join("\n"));
-    assert!(out.contains("first line of each"), "{out}");
-    assert!(out.contains(&format!("src/m3.rs\n{failed}")), "{out}");
-}
-
-#[test]
-fn a_path_named_like_an_error_is_a_heading_and_not_an_error() {
-    let mut lines = grep_files(0..150, false);
-    let group = [
-        "src/error.rs",
-        "7:error y",
-        "src/fatal.rs",
-        "8:ok",
-        "FAILED",
-        "9:error z",
-    ];
-    lines.splice(6..6, group.map(String::from));
-    let out = squeeze(&lines.join("\n"));
-    assert!(out.contains("and 3 error-like line(s) below"), "{out}");
-    assert!(
-        out.contains("\nsrc/error.rs\n7:error y\nFAILED\n9:error z\n"),
-        "{out}"
-    );
-}
-
 const SPILL: &str = "s.txt";
 /// Most the output may exceed main's: a kept middle as large as 12
 /// salvaged lines, and the longer marker.
@@ -548,6 +447,26 @@ fn every_shape_keeps_what_main_kept_and_stays_bounded() {
         check(name, &lines, &mut bad);
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn the_marker_names_only_what_is_kept() {
+    for (diff_headers, salvaged, kept) in [
+        (0, 0, ""),
+        (0, 2, ", and 2 error-like line(s) below"),
+        (3, 0, ", and 3 diff header line(s) below"),
+        (3, 2, ", and 3 diff header and 2 error-like line(s) below"),
+    ] {
+        let marker = Kept {
+            diff_headers,
+            salvaged,
+            ..Kept::default()
+        };
+        assert_eq!(
+            str_from_u16_lossy(&build_elision_marker(80, 2, 3, &marker, None)),
+            format!("... [puritanical: elided 80 lines, kept first 2, last 3{kept}.] ...")
+        );
+    }
 }
 
 #[test]

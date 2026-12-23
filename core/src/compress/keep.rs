@@ -284,6 +284,31 @@ impl<'a> GrepPick<'a> {
             *self.counts.entry(key).or_insert(0) += 1;
         }
     }
+
+    /// The picks in order, each first line with the count of its file's others.
+    fn into_kept(self) -> Kept {
+        // Extensionless headings above numbered rows can also be log sections.
+        let files = self
+            .counts
+            .keys()
+            .any(|path| is_path(path) || path.contains(&0x005C));
+        let mut kept = Kept {
+            grep_unit: Some(if files { "file" } else { "group" }),
+            salvaged: self.salvaged,
+            ..Kept::default()
+        };
+        for (line, key) in self.picked {
+            kept.lines.push(line);
+            if let Some(&n) = key.and_then(|k| self.counts.get(k)).filter(|&&n| n > 0) {
+                let mut more = Vec::with_capacity(16);
+                push_ascii(&mut more, "... +");
+                push_commas(&mut more, n);
+                push_ascii(&mut more, " more");
+                kept.lines.push(more);
+            }
+        }
+        kept
+    }
 }
 
 /// Grep output: the first line of each file, wherever its lines are, with a
@@ -326,27 +351,7 @@ fn keep_grep(middle: &[&[u16]], grep: &Grep<'_>) -> Option<Kept> {
     if grep.tail_row {
         p.show_file();
     }
-    // Extensionless headings above numbered rows can also be log sections.
-    let files = p
-        .counts
-        .keys()
-        .any(|path| is_path(path) || path.contains(&0x005C));
-    let mut kept = Kept {
-        grep_unit: Some(if files { "file" } else { "group" }),
-        salvaged: p.salvaged,
-        ..Kept::default()
-    };
-    for (line, key) in p.picked {
-        kept.lines.push(line);
-        if let Some(&n) = key.and_then(|k| p.counts.get(k)).filter(|&&n| n > 0) {
-            let mut more = Vec::with_capacity(16);
-            push_ascii(&mut more, "... +");
-            push_commas(&mut more, n);
-            push_ascii(&mut more, " more");
-            kept.lines.push(more);
-        }
-    }
-    Some(kept)
+    Some(p.into_kept())
 }
 
 /// Error-like lines (at most `MAX_SALVAGED`, each with the location line
