@@ -2,7 +2,7 @@
 
 //! The ladder, install and commands panels.
 
-use super::strings as s;
+use super::strings::{self as s, COMMANDS, INSTALL};
 use super::{
     ADV, EASE, PLAIN, Theme, anim_n, esc, fit, fit_as, js, mono, n, r1, shown, svg, tspans, win,
 };
@@ -225,7 +225,7 @@ fn printed(x: f64, y: f64, segs: &[(&str, &str)], fs: f64, at: f64, d: f64) -> S
     )
 }
 
-// ── Install: what `npx --allow-git=root github:yungSNAT/Puritanical` prints (format copied from bin/install.js) ────
+// Install output follows bin/install.js.
 const AGENTS: [&str; 6] = [
     "Claude Code",
     "Gemini CLI",
@@ -259,30 +259,16 @@ pub(super) fn install(t: &Theme) -> String {
         d: I_D,
     };
     let o = [
-        win(
-            t,
-            16.0,
-            16.0,
-            848.0,
-            388.0,
-            "~/app — npx --allow-git=root github:yungSNAT/Puritanical",
-        ),
+        win(t, 16.0, 16.0, 848.0, 388.0, &format!("~/app $ {INSTALL}")),
         format!(
             "<g>{}{}{}</g>",
             anim_n("opacity", &[(out, 1.0), (out + 0.3, 0.0)], I_D, PLAIN),
-            typed(
-                t,
-                &cmd,
-                &[
-                    ("$ ", t.faint),
-                    ("npx --allow-git=root github:yungSNAT/Puritanical", t.text)
-                ]
-            ),
+            typed(t, &cmd, &[("$ ", t.faint), (INSTALL, t.text)]),
             install_output(t)
         ),
     ];
     let label = format!(
-        "Animated terminal: npx --allow-git=root github:yungSNAT/Puritanical detects {}, installs into each, and prints \"Done. Restart your agent.\"",
+        "{INSTALL} detects {}, installs into each and prints 'Done. Restart your agent.'",
         AGENTS.join(", ")
     );
     svg(t, 880.0, 420.0, &label, &o, "")
@@ -323,44 +309,6 @@ fn install_output(t: &Theme) -> String {
 }
 
 // ── Commands: a typed cheat sheet ─────────────────────────────────────────────
-const COMMANDS: [(&str, &str, &str); 8] = [
-    (
-        "$",
-        "npx --allow-git=root github:yungSNAT/Puritanical",
-        "wire every agent on this machine",
-    ),
-    (
-        "$",
-        "npx --allow-git=root github:yungSNAT/Puritanical --dry-run",
-        "preview first",
-    ),
-    (
-        "$",
-        "npx --allow-git=root github:yungSNAT/Puritanical --uninstall",
-        "put everything back",
-    ),
-    (">", "/puritanical off", "pause it"),
-    (
-        ">",
-        "/puritanical-review",
-        "over-engineering, one finding per line",
-    ),
-    (
-        ">",
-        "/puritanical-audit",
-        "bloated code and prose, biggest cut first",
-    ),
-    (
-        "$",
-        "npx --allow-git=root github:yungSNAT/Puritanical tools",
-        "tool schemas you pay for but never use",
-    ),
-    (
-        "$",
-        "npx --allow-git=root github:yungSNAT/Puritanical mcp wrap",
-        "trim MCP output in any agent",
-    ),
-];
 const C_D: f64 = 11.0;
 
 pub(super) fn commands(t: &Theme) -> String {
@@ -372,38 +320,32 @@ pub(super) fn commands(t: &Theme) -> String {
             anim_n("opacity", &[(out, 1.0), (out + 0.3, 0.0)], C_D, PLAIN)
         ),
     ];
-    for (i, &(p, c, _)) in COMMANDS.iter().enumerate() {
-        o.extend(command_row(t, i, (p, c), &s::NOTES));
-    }
-    o.push("</g>".into());
-    let sheet: Vec<String> = COMMANDS
-        .iter()
-        .map(|(_, c, note)| format!("{c}: {note}"))
-        .collect();
-    svg(
-        t,
-        880.0,
-        312.0,
-        &format!("Animated cheat sheet: {}.", sheet.join("; ")),
-        &o,
-        "",
-    )
-}
-
-/// Row `i`: the prompt and command typed out, then its note.
-fn command_row(t: &Theme, i: usize, (p, c): (&str, &str), notes: &[&str]) -> [String; 2] {
-    let (x, y0, lh) = (40.0, 84.0, 27.0);
     // Notes line up two characters after the prompt and the longest command.
     let longest = COMMANDS
         .iter()
         .map(|(_, c, _)| c.chars().count())
         .max()
         .unwrap_or(0);
-    let pad = (longest + 4) as f64;
+    let pad = longest + 4;
     // Shrink below 14 only when the widest row (padding, '# ' and note) would overflow the window.
-    let widest = notes.iter().map(|s| s.chars().count()).max().unwrap_or(0) as f64 + pad + 2.0;
-    let fs = 14f64.min((808.0 / (widest * ADV) * 10.0).floor() / 10.0);
-    let note = notes[i];
+    let widest = COMMANDS
+        .iter()
+        .map(|(_, _, note)| format!("{:pad$}# {note}", ""))
+        .max_by_key(|row| row.chars().count())
+        .unwrap_or_default();
+    let fs = fit_as(&widest, 14.0, 808.0, true);
+    let mut sheet = Vec::with_capacity(COMMANDS.len());
+    for (i, row @ (_, c, note)) in COMMANDS.into_iter().enumerate() {
+        o.extend(command_row(t, i, row, pad as f64, fs));
+        sheet.push(format!("{c} ({note})."));
+    }
+    o.push("</g>".into());
+    svg(t, 880.0, 312.0, &sheet.join(" "), &o, "")
+}
+
+fn command_row(t: &Theme, i: usize, row: (&str, &str, &str), pad: f64, fs: f64) -> [String; 2] {
+    let (p, c, note) = row;
+    let (x, y0, lh) = (40.0, 84.0, 27.0);
     let y = y0 + i as f64 * lh;
     let t0 = 0.5 + i as f64 * 0.85;
     let t1 = t0 + 0.45;

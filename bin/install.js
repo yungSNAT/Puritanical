@@ -87,10 +87,10 @@ function parseArgs(argv) {
     if (a === '--') continue; // npx sometimes forwards the literal end-of-options marker
     if (FLAGS.has(a)) { FLAGS.get(a)(opts); continue; }
     if (VALUE_FLAGS.has(a)) { VALUE_FLAGS.get(a)(opts, args.shift()); continue; }
-    die(`error: unknown flag: ${a}\nrun 'npx --allow-git=root github:yungSNAT/Puritanical --help' for usage`);
+    die(`error: unknown flag: ${a}\nrun 'npx @yungsnat/puritanical@latest --help' for usage`);
   }
   const known = new Set(PROVIDERS.map(p => p.id));
-  for (const id of opts.only) if (!known.has(id)) die(`error: unknown agent: ${id}\n  see 'npx --allow-git=root github:yungSNAT/Puritanical --list'`);
+  for (const id of opts.only) if (!known.has(id)) die(`error: unknown agent: ${id}\n  see 'npx @yungsnat/puritanical@latest --list'`);
   return opts;
 }
 
@@ -98,7 +98,12 @@ function parseArgs(argv) {
 function makeChalk(noColor) {
   const use = !noColor && process.stdout.isTTY && !process.env.NO_COLOR;
   const wrap = (c) => (s) => use ? `\x1b[${c}m${s}\x1b[0m` : s;
-  return { orange: wrap('38;5;172'), dim: wrap('2'), red: wrap('31'), green: wrap('32'), yellow: wrap('33') };
+  return {
+    label: wrap('38;2;229;228;226;48;2;102;2;60'),
+    muted: wrap('38;2;168;168;180;48;2;42;39;39'),
+    alert: wrap('38;2;229;228;226;48;2;153;0;36'),
+    passed: wrap('38;2;229;228;226;48;2;15;75;50'),
+  };
 }
 
 // ── detection ───────────────────────────────────────────────────────────────
@@ -135,7 +140,7 @@ function providerDetected(provider) {
 
 // ── what is already installed ───────────────────────────────────────────────
 // Every install path skips when Puritanical is already present, which is right for
-// `npx --allow-git=root github:yungSNAT/Puritanical` and useless for an upgrade: the run reports success and changes
+// `npx @yungsnat/puritanical@latest` and useless for an upgrade: the run reports success and changes
 // nothing. --update pairs this check with --force so a refresh touches exactly
 // the agents that already have it.
 // An install from before 4.0.0 counts too, under its old names, so --update
@@ -175,10 +180,10 @@ function migrateOld(opts) {
 
 // ── help / banner ───────────────────────────────────────────────────────────
 function printHelp(c) {
-  process.stdout.write(`${c.orange('puritanical')}: maximum-efficiency dev mode installer
+  process.stdout.write(`${c.label('puritanical')}: maximum-efficiency dev mode installer
 
 Usage:
-  npx --allow-git=root github:yungSNAT/Puritanical [flags]
+  npx @yungsnat/puritanical@latest [flags]
 
 Flags:
   --list           Detect agents and print them; install nothing
@@ -195,24 +200,24 @@ Flags:
 Agents: ${PROVIDERS.map(p => p.id).join(', ')}
 
 MCP output compression (opt-in, any agent that launches stdio MCP servers):
-  npx --allow-git=root github:yungSNAT/Puritanical mcp wrap   [--only <id>] [--file <mcp.json>] [--dry-run]
-  npx --allow-git=root github:yungSNAT/Puritanical mcp unwrap [--only <id>] [--file <mcp.json>] [--dry-run]
-  npx --allow-git=root github:yungSNAT/Puritanical mcp status
+  npx @yungsnat/puritanical@latest mcp wrap   [--only <id>] [--file <mcp.json>] [--dry-run]
+  npx @yungsnat/puritanical@latest mcp unwrap [--only <id>] [--file <mcp.json>] [--dry-run]
+  npx @yungsnat/puritanical@latest mcp status
   Targets: ${[...new Set(MCP.targets().map(t => t.id))].join(', ')}. Never Claude Code
   (its own hook already compresses MCP output).
 
 Tool schemas (Claude Code; every request carries every loaded tool's schema):
-  npx --allow-git=root github:yungSNAT/Puritanical tools            # schema size vs. your own calls, last 30 days
-  npx --allow-git=root github:yungSNAT/Puritanical tools trim       # deny the heavy tools you have not used [--days N] [--dry-run]
-  npx --allow-git=root github:yungSNAT/Puritanical tools restore    # remove exactly what trim added
+  npx @yungsnat/puritanical@latest tools            # schema size vs. your own calls, last 30 days
+  npx @yungsnat/puritanical@latest tools trim       # deny the heavy tools you have not used [--days N] [--dry-run]
+  npx @yungsnat/puritanical@latest tools restore    # remove exactly what trim added
 
 Examples:
-  npx --allow-git=root github:yungSNAT/Puritanical                  # auto-detect + install
-  npx --allow-git=root github:yungSNAT/Puritanical --only claude    # just Claude Code
-  npx --allow-git=root github:yungSNAT/Puritanical --dry-run        # preview
-  npx --allow-git=root github:yungSNAT/Puritanical --stats          # what the compressor has saved
-  npx --allow-git=root github:yungSNAT/Puritanical mcp wrap         # compress MCP tool output in Cursor, Codex, Gemini, ...
-  npx --allow-git=root github:yungSNAT/Puritanical --update  # upgrade what is already installed
+  npx @yungsnat/puritanical@latest                  # auto-detect + install
+  npx @yungsnat/puritanical@latest --only claude    # just Claude Code
+  npx @yungsnat/puritanical@latest --dry-run        # preview
+  npx @yungsnat/puritanical@latest --stats          # what the compressor has saved
+  npx @yungsnat/puritanical@latest mcp wrap         # compress MCP tool output in Cursor, Codex, Gemini, ...
+  npx @yungsnat/puritanical@latest --update         # refresh existing installations
 `);
 }
 
@@ -229,14 +234,14 @@ function printStats(c, opts) {
     : only === 'antigravity' ? ENV.antigravityDir()
     : ENV.claudeDir(opts);
   const p = path.join(dir, '.puritanical-compress-stats.json'); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-  process.stdout.write(c.orange('puritanical') + ': tool-output savings\n\n');
+  process.stdout.write(c.label('puritanical') + ': tool-output savings\n\n');
   const stats = readStats(dir);
 
   if (!stats || stats.events === 0) {
     process.stdout.write('  no compression recorded yet\n\n');
-    process.stdout.write(c.dim(`  ledger: ${p}\n`));
-    process.stdout.write(c.dim('  it fills as the compressor elides oversized tool output.\n'));
-    process.stdout.write(c.dim("  nothing there after real use? check `npx --allow-git=root github:yungSNAT/Puritanical --list` and that Puritanical is active.\n"));
+    process.stdout.write(c.muted(`  ledger: ${p}\n`));
+    process.stdout.write(c.muted('  it fills as the compressor elides oversized tool output.\n'));
+    process.stdout.write(c.muted("  nothing there after real use? check `npx @yungsnat/puritanical@latest --list` and that Puritanical is active.\n"));
     return;
   }
 
@@ -244,24 +249,24 @@ function printStats(c, opts) {
   const tokens = Math.floor(chars / 4);
   const per = Math.round(chars / stats.events);
   const fmt = (n) => n.toLocaleString('en-US');
-  process.stdout.write(`  saved:      ${c.green(fmt(chars) + ' chars')}  (~${fmt(tokens)} tokens)\n`);
+  process.stdout.write(`  saved:      ${c.label(fmt(chars) + ' chars')}  (~${fmt(tokens)} tokens)\n`);
   process.stdout.write(`  outputs:    ${fmt(stats.events)} compressed, ${fmt(per)} chars each on average\n\n`);
-  process.stdout.write(c.dim('  A floor, not an estimate: every saved byte also stops being re-sent\n'));
-  process.stdout.write(c.dim('  on every later request in that session.\n'));
-  process.stdout.write(c.dim('  Trims happen before the text is first sent, so they cannot invalidate a cached prefix.\n\n'));
-  process.stdout.write(c.dim(`  ledger: ${p}\n`));
-  process.stdout.write(c.dim('  per-transcript detail: cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay (in a repo clone)\n'));
+  process.stdout.write(c.muted('  A floor, not an estimate: every saved byte also stops being re-sent\n'));
+  process.stdout.write(c.muted('  on every later request in that session.\n'));
+  process.stdout.write(c.muted('  Trims happen before the text is first sent, so they cannot invalidate a cached prefix.\n\n'));
+  process.stdout.write(c.muted(`  ledger: ${p}\n`));
+  process.stdout.write(c.muted('  per-transcript detail: cargo run --quiet --locked --manifest-path tools/Cargo.toml -- replay (in a repo clone)\n'));
 }
 
 function printList(c) {
-  process.stdout.write(c.orange('puritanical') + ': detected agents:\n\n');
+  process.stdout.write(c.label('puritanical') + ': detected agents:\n\n');
   for (const p of PROVIDERS) {
     const found = providerDetected(p);
-    const mark = found ? c.green('✓') : c.dim('·');
-    const scope = p.scope === 'project' ? c.dim(' (project-scoped)') : '';
+    const mark = found ? c.passed('✓') : c.muted('·');
+    const scope = p.scope === 'project' ? c.muted(' (project-scoped)') : '';
     process.stdout.write(`  ${mark} ${p.label}${scope}\n`);
   }
-  process.stdout.write('\nRun ' + c.orange('npx --allow-git=root github:yungSNAT/Puritanical') + ' to install for the detected (✓) agents.\n');
+  process.stdout.write('\nRun ' + c.label('npx @yungsnat/puritanical@latest') + ' to install for the detected (✓) agents.\n');
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
@@ -276,13 +281,13 @@ function runTools() {
 function reportNothingToDo({ opts, warn, note }) {
   if (opts.update) {
     warn('Nothing to update: Puritanical is not installed for any detected agent.');
-    note('Run `npx --allow-git=root github:yungSNAT/Puritanical` to install it, or `npx --allow-git=root github:yungSNAT/Puritanical --list` to see what we look for.');
+    note('Run `npx @yungsnat/puritanical@latest` to install it, or `npx @yungsnat/puritanical@latest --list` to see what we look for.');
     note('Project-scoped agents (Cursor, Windsurf, Cline, Kiro, Copilot, Antigravity) are per-repo:');
     note('run this from the project that has the rule file.');
     return;
   }
   warn('No supported agents detected.');
-  note('Run `npx --allow-git=root github:yungSNAT/Puritanical --list` to see what we look for, or `--only <id>` to force one.');
+  note('Run `npx @yungsnat/puritanical@latest --list` to see what we look for, or `--only <id>` to force one.');
 }
 
 function installFor(ctx, p) {
@@ -294,11 +299,14 @@ function installFor(ctx, p) {
 function printSummary({ say, c, opts, results }) {
   const pad = opts.dryRun ? 14 : 10;
   const row = (label, val) => `  ${(label + ':').padEnd(pad)} ${val}`;
-  say(c.orange('── summary ──'));
+  say(c.label('── summary ──'));
   say(row('detected', results.detected));
-  if (results.installed.length) say(c.green(row(opts.dryRun ? 'would install' : 'installed', results.installed.join(', '))));
-  if (results.skipped.length)   say(c.dim(row('skipped', results.skipped.map(s => s[0]).join(', '))));
-  if (results.failed.length)    say(c.red(row('failed', results.failed.map(s => s[0] + ' (' + s[1] + ')').join(', '))));
+  if (results.installed.length) {
+    const style = opts.dryRun ? c.muted : c.passed;
+    say(style(row(opts.dryRun ? 'would install' : 'installed', results.installed.join(', '))));
+  }
+  if (results.skipped.length)   say(c.muted(row('skipped', results.skipped.map(s => s[0]).join(', '))));
+  if (results.failed.length)    say(c.alert(row('failed', results.failed.map(s => s[0] + ' (' + s[1] + ')').join(', '))));
   say('');
 }
 
@@ -311,8 +319,8 @@ function refreshMcpProxy({ note, warn }) {
 
 function install(ctx) {
   const { say, opts, results, c } = ctx;
-  say(c.orange(opts.update ? '╭─ Puritanical updater ─╮' : '╭─ Puritanical installer ─╮'));
-  say(c.dim(opts.dryRun ? '  (dry run, nothing will change)' : '  maximum signal, minimum noise'));
+  say(c.label(opts.update ? '╭─ Puritanical updater ─╮' : '╭─ Puritanical installer ─╮'));
+  say(c.muted(opts.dryRun ? '  (dry run, nothing will change)' : '  maximum signal, minimum noise'));
   say('');
 
   if (!opts.dryRun) refreshMcpProxy(ctx);
@@ -325,7 +333,7 @@ function install(ctx) {
   printSummary(ctx);
   const code = results.failed.length ? 1 : 0;
   if (!opts.dryRun && results.installed.length) {
-    say(c.orange('Done.') + ' Restart your agent. Type ' + c.orange('/puritanical') + ' in Claude Code or Pi, or just start coding.');
+    say(c.label('Done.') + ' Restart your agent. Type ' + c.label('/puritanical') + ' in Claude Code or Pi, or just start coding.');
     return askStar(ctx).catch(() => {}).then(() => process.exit(code));
   }
   return process.exit(code);
@@ -349,8 +357,8 @@ function main() {
 
   const results = { detected: 0, installed: [], skipped: [], failed: [] };
   const say = (s) => process.stdout.write(s + '\n');
-  const note = (s) => process.stdout.write(c.dim(s) + '\n');
-  const warn = (s) => process.stdout.write(c.yellow(s) + '\n');
+  const note = (s) => process.stdout.write(c.muted(s) + '\n');
+  const warn = (s) => process.stdout.write(c.alert(s) + '\n');
   const ctx = { say, note, warn, opts, results, c };
 
   if (opts.uninstall) return uninstall(ctx, PROVIDERS);

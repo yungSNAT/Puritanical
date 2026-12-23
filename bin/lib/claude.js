@@ -200,6 +200,7 @@ function wireHooks(settings, hooksDst, nativeBin, force = false) {
     { ...spec('run'), marker: 'puritanical-run', timeout: 30, matcher: 'Bash|PowerShell' });
   SETTINGS.addCommandHook(settings, 'PostToolUse',
     { ...spec('compress-output'), marker: 'puritanical-compress-output', timeout: 30,
+      previousMatcher: 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*',
       matcher: 'Bash|PowerShell|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
 }
 

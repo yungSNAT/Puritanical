@@ -61,6 +61,47 @@ test('update refreshes installed agents and preserves user rules and absent inte
   assert.equal(fs.existsSync('.hermes/skills/puritanical'), false);
 });
 
+test('standalone updates add PowerShell only to the previous compressor default', t => {
+  const env = isolatedConfig(t);
+  const run = (...args) => execFileSync(process.execPath, [installer, '--only', 'claude', ...args], {
+    env, encoding: 'utf8', timeout: 10000,
+  });
+  const file = 'claude/settings.json';
+  const read = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  run();
+  const settings = read();
+  const post = settings.hooks.PostToolUse;
+  const [compressor] = post[0].hooks;
+  const current = post[0].matcher;
+  assert.match(current, /\bPowerShell\b/);
+  const legacy = 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*';
+  post[0].matcher = legacy;
+  compressor.timeout = 45;
+  compressor.statusMessage = 'My compressor';
+  post.push(
+    { matcher: legacy, hooks: [compressor, { type: 'command', command: 'other' }] },
+    { matcher: 'Bash', hooks: [compressor] },
+    { matcher: legacy, hooks: [{ type: 'prompt', prompt: 'keep' }] },
+    { matcher: legacy, hooks: [{ type: 'command', command: 'echo puritanical-compress-output' }] },
+  );
+  fs.writeFileSync(file, JSON.stringify(settings));
+  run('--update', '--dry-run');
+  assert.deepEqual(read(), settings);
+  run();
+  post[0].matcher = current;
+  assert.deepEqual(read(), settings);
+  const older = read();
+  const entry = older.hooks.PostToolUse[0];
+  entry.matcher = legacy;
+  const node = process.platform === 'win32' ? 'C:\\old\\node.exe' : '/old/node';
+  entry.hooks[0].command = compressor.command.replace(process.execPath, node);
+  fs.writeFileSync(file, JSON.stringify(older));
+  run('--update');
+  assert.deepEqual(read(), settings);
+  run('--update');
+  assert.deepEqual(read(), settings);
+});
+
 test('tools reports empty sessions and rejects invalid options without writing configuration', t => {
   const env = isolatedConfig(t);
   const invoke = (...args) => spawnSync(process.execPath, [installer, 'tools', '--config-dir', 'claude', ...args], {
@@ -89,6 +130,32 @@ test('startup uses a cached major update offline and respects the configured sta
   assert.equal(fs.readFileSync('claude/.puritanical-active', 'utf8'), 'on');
   assert.equal(run('off'), 'OK');
   assert.equal(fs.existsSync('claude/.puritanical-active'), false);
+});
+
+test('installer uses paired colours only for terminal output and reserves green for success', t => {
+  const env = isolatedConfig(t);
+  fs.writeFileSync('terminal.cjs', 'process.stdout.isTTY = true;\n');
+  const run = (...args) => execFileSync(process.execPath, ['--require', './terminal.cjs', installer, ...args], {
+    env, encoding: 'utf8', timeout: 5000,
+  });
+  const plain = execFileSync(process.execPath, [installer, '--help'], { env, encoding: 'utf8', timeout: 5000 });
+  assert.ok(!plain.includes('\x1b'));
+  assert.equal(run('--help', '--no-color'), plain);
+  env.NO_COLOR = '1';
+  assert.equal(run('--help'), plain);
+  delete env.NO_COLOR;
+  assert.ok(run('--help').startsWith('\x1b[38;2;229;228;226;48;2;102;2;60mpuritanical\x1b[0m'));
+  const target = ['--only', 'hermes'];
+  assert.ok(run(...target, '--update').includes('\x1b[38;2;229;228;226;48;2;153;0;36mNothing to update'));
+  const dry = run(...target, '--dry-run');
+  assert.ok(dry.includes('\x1b[38;2;168;168;180;48;2;42;39;39m  would install:'));
+  const passed = '\x1b[38;2;229;228;226;48;2;15;75;50m';
+  assert.ok(!dry.includes(passed));
+  assert.ok(run(...target).includes(passed + '  installed:'));
+  const preview = run(...target, '--uninstall', '--dry-run');
+  assert.match(preview, /Would remove \d+ item/);
+  assert.ok(!preview.includes(passed));
+  assert.ok(run(...target, '--uninstall').includes(passed + '\nUninstalled.'));
 });
 
 function interactiveInstaller(t) {

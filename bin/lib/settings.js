@@ -201,16 +201,22 @@ function hasHook(settings, event, marker) {
 }
 
 // ── addCommandHook ─────────────────────────────────────────────────────────
+function refreshCommandHook(entry, opts) {
+  if (!Array.isArray(entry?.hooks)) return;
+  for (const hook of entry.hooks) {
+    if (hook?.type !== 'command') continue;
+    if (opts.replaceCommand?.(hook.command)) hook.command = opts.command;
+    // Changing a shared matcher would also change when the user's hooks run.
+    if (opts.previousMatcher && entry.matcher === opts.previousMatcher &&
+        entry.hooks.length === 1 && hook.command === opts.command) entry.matcher = opts.matcher;
+  }
+}
+
 function addCommandHook(settings, event, opts) {
   if (!settings.hooks) settings.hooks = {};
   if (!Array.isArray(eventHooks(settings, event))) Object.assign(settings.hooks, { [event]: [] });
-  if (opts.replaceCommand) {
-    for (const entry of eventHooks(settings, event)) {
-      if (!Array.isArray(entry?.hooks)) continue;
-      for (const hook of entry.hooks) {
-        if (hook?.type === 'command' && opts.replaceCommand(hook.command)) hook.command = opts.command;
-      }
-    }
+  if (opts.replaceCommand || opts.previousMatcher) {
+    for (const entry of eventHooks(settings, event)) refreshCommandHook(entry, opts);
   }
   const marker = opts.marker || opts.command;
   if (hasHook(settings, event, marker)) return false;

@@ -1,5 +1,5 @@
 # puritanical - statusline badge for Claude Code (Windows / PowerShell)
-# Mirrors puritanical-statusline.sh. Reads the mode flag and savings suffix, renders an orange badge.
+# Mirrors puritanical-statusline.sh. Show the badge and savings for the active mode.
 
 $ErrorActionPreference = 'SilentlyContinue'
 
@@ -26,9 +26,11 @@ switch ($mode) {
   default { exit 0 }
 }
 
-$esc = [char]27
-$orange = "$esc[38;5;172m"
-$reset = "$esc[0m"
+$badge = '[PURITANICAL]'
+if (-not $env:NO_COLOR) {
+  $esc = [char]27
+  $badge = "$esc[38;2;229;228;226;48;2;102;2;60m$badge$esc[0m"
+}
 
 # Input-side savings from the tool-output compressor ledger (mirrors the sh version).
 $suffix = ''
@@ -48,4 +50,4 @@ if ($sitem -and -not ($sitem.Attributes -band [IO.FileAttributes]::ReparsePoint)
 # One mode, one badge.
 # [Console]::Out.Write writes the text unchanged to stdout, without a newline,
 # which the statusline needs.
-[Console]::Out.Write("$orange[PURITANICAL]$reset$suffix")
+[Console]::Out.Write("$badge$suffix")
