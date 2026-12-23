@@ -26,14 +26,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 4 jobs share the mutants in tools, whose tests are slow enough that a large
+  # change's do not fit one job's time limit.
   mutants:
-    name: mutants (${{ matrix.crate }})
+    name: mutants (${{ matrix.crate }} ${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        crate: [core, tools]
+        include:
+          - { crate: core, shard: 0/1 }
+          - { crate: tools, shard: 0/4 }
+          - { crate: tools, shard: 1/4 }
+          - { crate: tools, shard: 2/4 }
+          - { crate: tools, shard: 3/4 }
     defaults:
       run:
         shell: bash
@@ -91,14 +98,16 @@ jobs:
         if: steps.diff.outputs.run == 'true'
         env:
           CRATE: ${{ matrix.crate }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
           code=0
           timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place \
+            --shard "$SHARD" --sharding round-robin \
             --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 || code=$?
           {
-            echo "## Mutation testing of changed lines in $CRATE"
+            echo "## Mutation testing of changed lines in $CRATE, part $SHARD"
             echo
             echo "cargo-mutants exit code: $code"
             echo
@@ -119,7 +128,7 @@ jobs:
         if: always() && steps.diff.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-out-${{ github.event.pull_request.number }}-${{ matrix.crate }}-${{ github.run_attempt }}
+          name: mutants-out-${{ github.event.pull_request.number }}-${{ matrix.crate }}-${{ github.run_attempt }}-${{ strategy.job-index }}
           path: ${{ matrix.crate }}/mutants.out
           if-no-files-found: ignore
           retention-days: 7
