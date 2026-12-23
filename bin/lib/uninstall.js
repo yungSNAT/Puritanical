@@ -64,7 +64,7 @@ function uninstallClaudeSettings(ctx, cfg) {
   return 1;
 }
 
-// Tool schemas denied by `npx --allow-git=root github:yungSNAT/Puritanical tools trim`: remove exactly those entries.
+// Tool schemas denied by `npx @yungsnat/puritanical@latest tools trim`: remove exactly those entries.
 function uninstallClaudeTools(ctx, cfg) {
   try {
     const restored = TOOLS.restore(cfg, { dryRun: ctx.opts.dryRun });
@@ -210,7 +210,7 @@ function uninstallAntigravity(ctx) {
   return n + 1;
 }
 
-// MCP servers routed through the proxy by `npx --allow-git=root github:yungSNAT/Puritanical mcp wrap`: restore
+// MCP servers routed through the proxy by `npx @yungsnat/puritanical@latest mcp wrap`: restore
 // their original commands before anything else could remove the proxy.
 function uninstallMcp(ctx) {
   let n = 0;
@@ -234,7 +234,7 @@ const STEPS = [
 
 function uninstall(ctx, providers) {
   const { say, note, opts, c } = ctx;
-  say(c.orange('Puritanical uninstall'));
+  say(c.label(opts.dryRun ? 'Puritanical uninstall (dry run)' : 'Puritanical uninstall'));
   const wants = id => !opts.only.length || opts.only.includes(id);
   let touched = 0;
   for (const [id, step] of STEPS) if (wants(id)) touched += step(ctx);
@@ -246,7 +246,9 @@ function uninstall(ctx, providers) {
     note('Project-scoped rule files (.cursor/, .windsurf/, .clinerules/, .kiro/, .agents/rules/, .github/copilot-instructions.md)');
     note('live in your project repos, so remove them per-project with git if you added them there.');
   }
-  say(touched ? c.green(`\nUninstalled. ${touched} item(s) cleaned.`) : c.yellow('\nNothing to uninstall.'));
+  if (!touched) say(c.muted('\nNothing to uninstall.'));
+  else if (opts.dryRun) say(c.muted(`\nWould remove ${touched} item(s).`));
+  else say(c.passed(`\nUninstalled. ${touched} item(s) cleaned.`));
 }
 
 function piSources(output) {

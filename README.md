@@ -19,10 +19,10 @@
 Puritanical guides coding agents towards the smallest correct change. It is for anyone who uses an AI coding agent (13 are supported, including Claude Code, Codex and Gemini CLI) and wants fewer needless edits. Install it with Node.js 18 or later:
 
 ```bash
-npx @yungsnat/puritanical --only codex
+npx @yungsnat/puritanical@latest --only codex
 ```
 
-Swap `codex` for another agent id, or drop `--only` to install for every agent it detects. Add `--dry-run` to preview. To install from GitHub, run `npx --allow-git=root github:yungSNAT/Puritanical --only codex` with the same flags. Child npm commands inherit `--allow-git=root`. [All install routes](INSTALL.md)
+Replace `codex` with another agent ID or drop `--only codex` to install for every detected agent. Add `--dry-run` to preview. [All install routes](INSTALL.md)
 
 It asks the agent to read the code and its callers, check whether a reported bug still exists and preserve the behaviour callers rely on. The name comes from the Puritan practice of stripping away what scripture did not warrant.
 
@@ -80,7 +80,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 ## FAQ
 
-**How do I remove it?** Run `npx --allow-git=root github:yungSNAT/Puritanical --uninstall`. Add `--dry-run` to either command to preview. [All install routes](INSTALL.md)
+**How do I remove it?** Run `npx @yungsnat/puritanical@latest --uninstall`. Add `--dry-run` to preview.
 
 **Will it make the agent write clever one-liners?** No. It prefers the plainest code that meets the request, and deleting code over adding it.
 
@@ -90,7 +90,7 @@ These checks show the code works as written. They do not measure token or cost s
 
 **Which agents does it support, and what does it need?** 13 agents, listed in [INSTALL.md](INSTALL.md). The installer needs Node.js 18 or later.
 
-**Is it on npm?** Yes: [`@yungsnat/puritanical`](https://www.npmjs.com/package/@yungsnat/puritanical) (`npx @yungsnat/puritanical`), or install from GitHub with `npx --allow-git=root github:yungSNAT/Puritanical`.
+**How do I update it?** Run `npx @yungsnat/puritanical@latest --update` to refresh existing installs with the [published npm installer](https://www.npmjs.com/package/@yungsnat/puritanical). [Per-agent instructions](INSTALL.md#per-agent)
 
 ## Development
 

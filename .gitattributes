@@ -11,6 +11,10 @@ hooks/*.wasm binary
 tests/fixtures/*.txt text eol=lf
 # Shell scripts are LF on every platform so bash tests work on Windows checkouts too.
 .github/scripts/*.sh text eol=lf
+hooks/*.sh text eol=lf
+install.sh text eol=lf
+# Keep the Node shebang executable without npm rewriting the first line.
+bin/install.js text eol=lf
 # Fixture repos are LF on every platform, so the live and stale pair differ only by the operator.
 benchmarks/agentic/fixtures/shipping-report-live/repo/** text eol=lf
 benchmarks/agentic/fixtures/shipping-report-stale/repo/** text eol=lf

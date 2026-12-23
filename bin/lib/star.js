@@ -66,16 +66,16 @@ function canPrompt(opts) {
 function starHeadline(opts, c) {
   const stats = readStats(claudeDir(opts));
   const tokens = stats ? Math.floor(stats.savedChars / 4) : 0;
-  if (tokens < 1000) return `${c.orange('★')} Puritanical is free and open source. A star helps other developers find it.`;
+  if (tokens < 1000) return `${c.label('★')} Puritanical is free and open source. A star helps other developers find it.`;
   const short = tokens >= 1000000 ? `${(tokens / 1000000).toFixed(1)}M` : `${Math.round(tokens / 1000)}k`;
-  return `${c.orange('★')} Puritanical has kept ~${short} tokens of tool output out of your context so far.`;
+  return `${c.label('★')} Puritanical has kept ~${short} tokens of tool output out of your context so far.`;
 }
 
 async function ask(c) {
   const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
   const answer = await new Promise(resolve => {
     rl.on('close', () => resolve(''));
-    rl.question(`  Star and follow on GitHub? ${c.dim('[y]es / [n]o / [L]ater')} `, resolve);
+    rl.question(`  Star and follow on GitHub? ${c.muted('[y]es / [n]o / [L]ater')} `, resolve);
   });
   rl.close();
   return answer.trim().toLowerCase();
@@ -92,7 +92,7 @@ function starAndFollow({ say, note, c }) {
   const me = hasGh ? (gh('api', 'user', '--jq', '.login').stdout || '').trim() : '';
   const self = me.toLowerCase() === OWNER.toLowerCase();
   const followed = !self && hasGh && gh('api', '-X', 'PUT', `user/following/${OWNER}`, '--silent').status === 0;
-  if (starred) say(`  ${c.orange('★')} Starred${followed ? ' and following' : ''}. Thank you!`);
+  if (starred) say(`  ${c.label('★')} Starred${followed ? ' and following' : ''}. Thank you!`);
   else note(`  Couldn't star through gh. Star it here: ${REPO_URL}`);
   if (followed || self) return;
   note(hasGh && starred

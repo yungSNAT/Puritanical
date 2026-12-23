@@ -2,7 +2,7 @@
 
 //! The banner and the stats panel.
 
-use super::strings as s;
+use super::strings::{self as s, INSTALL};
 use super::{
     ADV, DISCRETE, EASE, PLAIN, TRANSLATE, TRANSLATE_EASE, Theme, anim, anim_n, enter, esc, fit,
     fit_as, js, mono, n, r1, shown, strs, svg, text_w, win,
@@ -25,8 +25,6 @@ struct Placed<'a> {
     line: usize,
     col: usize,
 }
-
-const INSTALL: &str = "npx --allow-git=root github:yungSNAT/Puritanical";
 
 const B_X0: f64 = 616.0;
 const B_Y0: f64 = 140.0;
