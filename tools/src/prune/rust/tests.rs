@@ -152,7 +152,10 @@ fn the_finder_times_its_slowest_build() {
     )
     .expect("manifest");
     std::fs::write(d.path().join("lib.rs"), "fn dead() {}\n").expect("lib");
-    let found = find(d.path(), &std::env::vars().collect()).expect("found");
+    // `find` takes the root as `prune` passes it: a temp folder can be a link
+    // (macOS) or a short name (Windows).
+    let root = d.path().canonicalize().expect("root");
+    let found = find(&root, &std::env::vars().collect()).expect("found");
     assert_eq!(found.cuts.len(), 1);
     assert!(found.slowest_build > Duration::ZERO);
 }

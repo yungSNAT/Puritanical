@@ -9,6 +9,7 @@ fn oracle<'a>(
 ) -> impl FnMut(&[usize]) -> Result<Option<String>, String> + 'a {
     move |a| {
         *runs += 1;
+        assert!(*runs < 100, "the search does not end");
         let dep = needs.is_some_and(|(x, y)| a.contains(&x) && !a.contains(&y));
         Ok((dep || a.iter().any(|i| bad.contains(i))).then(|| format!("run {runs}")))
     }
@@ -70,6 +71,35 @@ fn stopped_fixture() -> (tempfile::TempDir, HashMap<String, String>, Journal) {
     git(d.path(), &env, &["init", "-q"]).expect("git init");
     let journal = Journal::create(d.path()).expect("journal");
     (d, env, journal)
+}
+
+/// A run over `cuts` in `a.rs`, which holds `source`, that gives a check and
+/// a build no time.
+fn session<'a>(
+    (root, env): (&'a Path, &'a HashMap<String, String>),
+    journal: Journal,
+    check: &'a [String],
+    cuts: &'a [Cut],
+    source: &str,
+) -> Session<'a> {
+    let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
+    Session {
+        root,
+        env,
+        check,
+        cuts,
+        journal,
+        base: Counts::new(),
+        limit: Duration::ZERO,
+        build_limit: Duration::ZERO,
+        disk: orig.clone(),
+        orig,
+        runs: 0,
+        stopped: Vec::new(),
+        has_non_utf8: false,
+        tree: String::new(),
+        all_features: true,
+    }
 }
 
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
@@ -233,6 +263,12 @@ fn a_path_that_is_not_plain_and_was_not_there_before_is_named_not_journalled() {
     assert!(!d.path().join(journal::DIR).join("orig/0").exists());
 }
 
+#[test]
+fn a_rerun_may_take_three_times_the_first_run_and_a_minute() {
+    let limits = [0, 10].map(|s| limit_after(Duration::from_secs(s)).as_secs());
+    assert_eq!(limits, [60, 90]);
+}
+
 /// Safety property: a trial check killed for running past its limit is never
 /// read as 'the check failed without the cut': the run stops with the limit
 /// named and prune's edit is put back.
@@ -250,25 +286,8 @@ fn a_trial_check_that_times_out_stops_the_run_and_puts_the_file_back() {
         line: 1,
         risky: None,
     }];
-    let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
     let check = ["git", "--version"].map(str::to_string);
-    let mut s = Session {
-        root: d.path(),
-        env: &env,
-        check: &check,
-        cuts: &cuts,
-        journal,
-        base: Counts::new(),
-        limit: Duration::ZERO,
-        build_limit: Duration::ZERO,
-        disk: orig.clone(),
-        orig,
-        runs: 0,
-        stopped: Vec::new(),
-        has_non_utf8: false,
-        tree: String::new(),
-        all_features: true,
-    };
+    let mut s = session((d.path(), &env), journal, &check, &cuts, source);
     let err = s.pass(&[0]).expect_err("a timeout is not a verdict");
     assert!(err.starts_with("a trial check ran past 0 s"), "{err}");
     let err = s
@@ -313,24 +332,7 @@ fn a_journal_step_that_fails_after_the_file_was_replaced_loses_nothing() {
         let a = d.path().join("a.rs");
         std::fs::write(&a, source).expect("write");
         let cuts = [cut_of_first_function()];
-        let orig = BTreeMap::from([("a.rs".to_string(), source.to_string())]);
-        let mut s = Session {
-            root: d.path(),
-            env: &env,
-            check: &[],
-            cuts: &cuts,
-            journal,
-            base: Counts::new(),
-            limit: Duration::ZERO,
-            build_limit: Duration::ZERO,
-            disk: orig.clone(),
-            orig,
-            runs: 0,
-            stopped: Vec::new(),
-            has_non_utf8: false,
-            tree: String::new(),
-            all_features: true,
-        };
+        let mut s = session((d.path(), &env), journal, &[], &cuts, source);
         journal::BUDGET.with(|b| b.set(step));
         journal::ONE_SHOT.with(|o| o.set(true));
         let mut out = Out::default();
@@ -369,26 +371,9 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
         line: 1,
         risky: None,
     }];
-    let orig = BTreeMap::from([("a.rs".to_string(), "fn a() {}\n".to_string())]);
     let env = HashMap::new();
     let journal = Journal::create(d.path()).expect("journal");
-    let mut s = Session {
-        root: d.path(),
-        env: &env,
-        check: &[],
-        cuts: &cuts,
-        journal,
-        base: Counts::new(),
-        limit: Duration::ZERO,
-        build_limit: Duration::ZERO,
-        disk: orig.clone(),
-        orig,
-        runs: 0,
-        stopped: Vec::new(),
-        has_non_utf8: false,
-        tree: String::new(),
-        all_features: true,
-    };
+    let mut s = session((d.path(), &env), journal, &[], &cuts, "fn a() {}\n");
     assert_eq!((s.pass(&[0]), s.runs), (Ok(false), 0));
     assert_eq!(s.build_failure(&[0]), Ok(Some("the parser".into())));
     let err = finish_apply(&mut s, &mut Out::default(), &[0], &[])

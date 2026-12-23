@@ -25,6 +25,19 @@ fn an_unindexed_original_is_preserved_and_named() {
     assert_eq!(fs::read(wrote.join("0")).expect("copy"), b"before");
 }
 
+/// Only a missing index means nothing was recorded; one that cannot be read
+/// is an error even when no copy is left.
+#[test]
+fn an_unreadable_index_is_an_error_and_not_an_empty_journal() {
+    let d = tempfile::tempdir().expect("temp dir");
+    let index = d.path().join(DIR).join("journal.json");
+    fs::create_dir(d.path().join(DIR)).expect("journal");
+    fs::write(&index, b"\xff").expect("index");
+    let error = undo(d.path()).expect_err("not UTF-8");
+    assert!(error.contains("journal.json"), "{error}");
+    assert!(index.exists());
+}
+
 /// One whole run against `root`: the journal is created, prune edits `a.rs`
 /// twice, a check's changes to `b.rs` (changed) and `c.rs` (made) are
 /// recorded, `b.rs` is recorded again, and the run is marked finished.
