@@ -2,6 +2,7 @@
 
 //! Which results the `compress-output` hook reports as repeats, and what ends one.
 
+use puritanical_core::compress::duplicate_marker;
 use puritanical_tools::hooks::compress::{OpenCodeInput, compress_for_opencode, process_payload};
 use puritanical_tools::hooks::config::Env;
 use serde_json::json;
@@ -96,11 +97,14 @@ fn a_large_or_partial_result_in_between_ends_a_repeat() {
     other["tool_response"] = large.clone();
     let mut partial = claude.clone();
     partial["tool_response"] = json!({"stdout": "other ".repeat(600), "stderr": ""});
+    let mut shortest = claude.clone();
+    shortest["tool_response"] = json!({"stdout": "o".repeat(2048), "stderr": ""});
     let mut other_copilot = copilot.clone();
     other_copilot["toolResult"]["textResultForLlm"] = large;
     for (plain, mut between) in [
         (&claude, other),
         (&claude, partial),
+        (&claude, shortest),
         (&copilot, other_copilot),
     ] {
         is_repeat(plain);
@@ -111,5 +115,27 @@ fn a_large_or_partial_result_in_between_ends_a_repeat() {
         between["agent_id"] = json!("worker");
         run(&between);
         assert!(is_repeat(plain), "{between}");
+    }
+}
+
+#[test]
+fn a_repeat_marker_replaces_only_a_longer_result() {
+    // The marker cuts the lines it quotes, so only a very long tool name can make it longer.
+    let text = "x".repeat(2048);
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let equal = units.len() - duplicate_marker(&[], &units, false).len();
+    for (name_len, repeats) in [(equal, false), (equal - 1, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let name = "t".repeat(name_len);
+        let mut env = env_in(root.path().to_str().unwrap());
+        env.insert("PURITANICAL_COMPRESS_TOOLS".to_string(), name.clone());
+        for payload in [
+            json!({"tool_name":name, "session_id":"s", "tool_response":text}),
+            json!({"toolName":name, "sessionId":"c", "toolResult":{"textResultForLlm":text}}),
+        ] {
+            assert_eq!(process_payload(&payload, Some("on"), &env), None);
+            let again = process_payload(&payload, Some("on"), &env);
+            assert_eq!(again.is_some(), repeats, "{payload}");
+        }
     }
 }
