@@ -117,7 +117,7 @@ npx @yungsnat/puritanical@latest tools trim --also Artifact   # also deny a rare
 npx @yungsnat/puritanical@latest tools restore                # remove exactly what trim added
 ```
 
-`trim` writes whole-tool entries to `permissions.deny` in `settings.json`, which drops those schemas from every request, and lists skills the model never invoked as `skillOverrides: { name: "name-only" }`, which keeps them listed and callable by name without their descriptions; it never denies core tools (Bash, Read, Edit, Write, Grep, Agent and the like) or MCP tools, and leaves your own deny rules and skill overrides alone. `--days N` changes the window, `--dry-run` previews. `npx @yungsnat/puritanical@latest --uninstall` also removes what `trim` added. On the agentic suite it cut cost per request by 10% with no trimmed tool ever needed.
+`trim` writes whole-tool entries to `permissions.deny` in `settings.json`, which drops those schemas from every request, and lists skills the model never invoked as `skillOverrides: { name: "name-only" }`, which keeps them listed and callable by name without their descriptions; it never denies core tools (Bash, Read, Edit, Write, Grep, Agent and the like) or MCP tools, and leaves your own deny rules and skill overrides alone. `--days N` changes the window, `--dry-run` previews. `npx @yungsnat/puritanical@latest --uninstall` also removes what `trim` added.
 
 ## Resume nudge (Claude Code)
 
