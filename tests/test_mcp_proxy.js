@@ -97,6 +97,31 @@ test('unit: responses to unknown ids and cancelled calls stay untouched', () => 
   assert.equal(rewriteLine('not json "result"', pending), 'not json "result"');
 });
 
+test('unit: lineSplitter preserves split CRLF, multi-line chunks, rest and size without rescanning', () => {
+  const { lineSplitter } = require('../hooks/puritanical-mcp-proxy');
+  const seen = [];
+  const sp = lineSplitter((line, eol) => seen.push([line, eol]));
+  assert.equal(sp.size, 0);
+  assert.equal(sp.rest(), '');
+  sp.push('ab');
+  assert.equal(sp.size, 2);
+  sp.push('c\r');
+  assert.equal(sp.size, 4);
+  sp.push('\ndef\nghi\r\npartial');
+  assert.equal(sp.size, 7);
+  assert.deepEqual(seen, [['abc', '\r\n'], ['def', '\n'], ['ghi', '\r\n']]);
+  assert.equal(sp.rest(), 'partial');
+  assert.equal(sp.size, 0);
+
+  const single = [];
+  const sp2 = lineSplitter((line, eol) => single.push([line.length, eol]));
+  const chunk = 'a'.repeat(4096);
+  for (let i = 0; i < 64; i++) sp2.push(chunk);
+  sp2.push('\n');
+  assert.deepEqual(single, [[4096 * 64, '\n']]);
+  assert.equal(sp2.size, 0);
+});
+
 // ── npx @yungsnat/puritanical@latest mcp ──────────────────────────────────────────────────────────
 
 function cli(args, env) {
