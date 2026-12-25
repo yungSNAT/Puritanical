@@ -53,6 +53,7 @@ const config = loadFrom([
 ]) || { getDefaultMode: () => 'on' };
 
 const compressForOpencode = core && core.compressForOpencode;
+const clearSessionSpills = core && core.clearSessionSpills;
 const recordSavings = core && core.recordSavings;
 const getDefaultMode = config.getDefaultMode || (() => 'on');
 const getOpencodeStateDir = config.getOpencodeStateDir || config.getOpencodeDir || (() => path.dirname(__dirname));
@@ -127,6 +128,16 @@ export default async () => {
           for (const part of parts) compressToolPart(part, mode);
         }
       } catch { /* leave messages untouched */ }
+    },
+
+    event: async (input) => {
+      try {
+        const event = input && input.event;
+        if (!clearSessionSpills || !event || event.type !== 'session.deleted') return;
+        const props = event.properties || {};
+        const sid = (props.info && props.info.id) || props.sessionID || null;
+        clearSessionSpills(getOpencodeStateDir(), sid);
+      } catch { /* best-effort cleanup */ }
     },
   };
 };

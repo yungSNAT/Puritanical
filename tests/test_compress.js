@@ -11,8 +11,10 @@ const {
 
 const {
   extractText, rebuildResponse, scrub, compress, transform, limitsFor, toolAllowed, processPayload, THRESHOLDS,
-  unsafeToolName, containsCredential,
+  unsafeToolName, containsCredential, pruneSpill, clearSessionSpills, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES,
 } = require('../hooks/puritanical-compress-output');
+const { handlePayload: handleSessionEnd } = require('../hooks/puritanical-session-end');
+const { spawnSync } = require('node:child_process');
 
 const FULL = THRESHOLDS;
 
@@ -748,4 +750,75 @@ test('the exclusion is case-insensitive and survives an empty override', () => {
   } finally {
     if (saved !== undefined) process.env.PURITANICAL_COMPRESS_TOOLS = saved;
   }
+});
+
+test('pruneSpill bounds spills by age and total byte size whilst retaining keep', () => {
+  withSpillDir((dir) => {
+    const out1 = transform(bigOutput(500, 'age-old'), FULL, 'Bash', dir, undefined, 'sess-old');
+    const out2 = transform(bigOutput(500, 'age-new'), FULL, 'Bash', dir, undefined, 'sess-new');
+    const f1 = out1.match(/Full output: (\S+)/)[1];
+    const f2 = out2.match(/Full output: (\S+)/)[1];
+    const sDir = under(dir, 'puritanical-spill');
+    const now = Date.now();
+    // Age-expire f1 whilst keeping f2 fresh.
+    const fs = require('node:fs');
+    const oldSec = (now - SPILL_MAX_AGE_MS - 60_000) / 1000;
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Isolated temp spill file in unit test.
+    fs.utimesSync(f1, oldSec, oldSec); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    pruneSpill(sDir, { now, maxAgeMs: SPILL_MAX_AGE_MS, maxBytes: SPILL_MAX_BYTES });
+    assert.equal(exists(f1), false, 'expired spill must be removed');
+    assert.equal(exists(f2), true, 'fresh spill must remain');
+
+    // Corrupt, non-array and path-traversal session index files are ignored safely.
+    writeText(under(sDir, '.session-000000000001.json'), '{not json');
+    writeText(under(sDir, '.session-000000000002.json'), '{"not":"array"}');
+    writeText(under(sDir, '.session-000000000003.json'), JSON.stringify(['../escape.txt', 'bad']));
+    pruneSpill(sDir, { now: Date.now(), maxAgeMs: SPILL_MAX_AGE_MS, maxBytes: SPILL_MAX_BYTES });
+    assert.equal(exists(under(sDir, '.session-000000000001.json')), false);
+    assert.equal(exists(under(sDir, '.session-000000000002.json')), false);
+    assert.equal(exists(under(sDir, '.session-000000000003.json')), false);
+
+    // Byte budget evicts older files even when count < 40, whilst always keeping `keep`.
+    const out3 = transform(bigOutput(500, 'size-keep'), FULL, 'Bash', dir);
+    const f3 = out3.match(/Full output: (\S+)/)[1];
+    const keepName = require('node:path').basename(f3);
+    pruneSpill(sDir, { keep: keepName, now: Date.now(), maxBytes: 100 });
+    assert.equal(exists(f3), true, 'just-written keep file must survive even over byte cap');
+    assert.equal(exists(f2), false, 'older spill over byte cap must be evicted');
+  });
+});
+
+test('clearSessionSpills deletes exclusive session spills, keeps shared spills and runs via SessionEnd hook', () => {
+  withSpillDir((dir) => {
+    // Missing spill directory is a quiet no-op and must not create the directory.
+    clearSessionSpills(dir, 'never-spilled');
+    assert.equal(exists(under(dir, 'puritanical-spill')), false);
+
+    const exclusiveText = bigOutput(500, 'only-session-a');
+    const sharedText = bigOutput(500, 'shared-by-a-and-b');
+    const otherText = bigOutput(500, 'only-session-b');
+    const fExcl = transform(exclusiveText, FULL, 'Bash', dir, undefined, 'sess-a').match(/Full output: (\S+)/)[1];
+    const fShared = transform(sharedText, FULL, 'Bash', dir, undefined, 'sess-a').match(/Full output: (\S+)/)[1];
+    transform(sharedText, FULL, 'Bash', dir, undefined, 'sess-b');
+    const fOther = transform(otherText, FULL, 'Bash', dir, undefined, 'sess-b').match(/Full output: (\S+)/)[1];
+
+    handleSessionEnd('\uFEFF' + JSON.stringify({ session_id: 'sess-a' }), dir);
+    assert.equal(exists(fExcl), false, 'exclusive spill of ended session must be deleted');
+    assert.equal(exists(fShared), true, 'shared spill still owned by live session must stay');
+    assert.equal(exists(fOther), true, 'other live session spill must stay');
+
+    // Also test CLI entrypoint (and invalid JSON fallback) via subprocess.
+    const hookScript = repoPath('hooks', 'puritanical-session-end.js');
+    const res = spawnSync(process.execPath, [hookScript], {
+      input: JSON.stringify({ session_id: 'sess-b' }),
+      encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CONFIG_DIR: dir },
+      timeout: 10000,
+    });
+    assert.equal(res.status, 0);
+    assert.equal(exists(fShared), false, 'shared spill deleted once last owner ends');
+    assert.equal(exists(fOther), false, 'sess-b spill deleted on SessionEnd');
+
+    handleSessionEnd('not json', dir);
+  });
 });
