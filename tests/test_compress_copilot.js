@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global __dirname, process, require -- Node.js runtime */
+/* global process, require -- Node.js runtime */
 // Tool-output compressor — GitHub Copilot CLI payload-shape tests.
 // Run: node --test tests/test_compress_copilot.js
 //
@@ -11,15 +11,31 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
 const { spawnSync } = require('child_process');
 
 const {
   isCopilotPayload, copilotToolAllowed, processPayload, SAFE_TOOLS_COPILOT,
 } = require('../hooks/puritanical-compress-output');
-const { bigOutput } = require('./helpers/sandbox');
+const {
+  bigOutput, repoPath, restoreEnvironment, saveEnvironment, tempRoot,
+} = require('./helpers/sandbox');
+
+const COMPRESS_SCRIPT = repoPath('hooks', 'puritanical-compress-output.js');
+
+function withCopilotHome(t, prefix) {
+  const saved = saveEnvironment(['COPILOT_HOME']);
+  t.after(() => restoreEnvironment(saved));
+  process.env.COPILOT_HOME = tempRoot(t, prefix);
+}
+
+function runCopilotHook(t, prefix, payload) {
+  const dir = tempRoot(t, prefix);
+  return spawnSync(process.execPath, [COMPRESS_SCRIPT], {
+    input: JSON.stringify(payload),
+    encoding: 'utf8',
+    env: Object.assign({}, process.env, { COPILOT_HOME: dir }),
+  });
+}
 
 function copilotPayload(overrides) {
   return Object.assign({
@@ -62,17 +78,10 @@ test('Copilot: PURITANICAL_COMPRESS_TOOLS overrides the Copilot allowlist too', 
 
 // ── processPayload — Copilot branch of the full pipeline ────────────────────
 
-test('processPayload compresses a big Copilot bash output', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-'));
-  const saved = process.env.COPILOT_HOME;
-  process.env.COPILOT_HOME = dir;
-  try {
-    const out = processPayload(copilotPayload(), 'on');
-    assert.ok(out && out.includes('[puritanical: elided'));
-  } finally {
-    if (saved !== undefined) process.env.COPILOT_HOME = saved; else delete process.env.COPILOT_HOME;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('processPayload compresses a big Copilot bash output', (t) => {
+  withCopilotHome(t, 'puritanical-copilot-');
+  const out = processPayload(copilotPayload(), 'on');
+  assert.ok(out && out.includes('[puritanical: elided'));
 });
 
 test('processPayload passes small Copilot outputs through (null)', () => {
@@ -85,44 +94,30 @@ test('processPayload never touches view/create/edit for Copilot', () => {
   assert.equal(out, null);
 });
 
-test('Copilot dedup: identical consecutive output becomes a marker, isolated per state dir', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-dedup-'));
-  const saved = process.env.COPILOT_HOME;
-  process.env.COPILOT_HOME = dir;
-  try {
-    const payload = copilotPayload({
-      toolResult: { resultType: 'success', textResultForLlm: 'FAIL test_x\n' + 'ctx '.repeat(1000) },
-    });
-    const first = processPayload(payload, 'on');
-    assert.equal(processPayload({ ...payload, agentId: 'other' }, 'on'), null);
-    const second = processPayload(payload, 'on');
-    assert.ok(second && second.includes('byte-identical to the previous bash result'));
-    assert.notDeepEqual(first, second);
+test('Copilot dedup: identical consecutive output becomes a marker, isolated per state dir', (t) => {
+  withCopilotHome(t, 'puritanical-copilot-dedup-');
+  const payload = copilotPayload({
+    toolResult: { resultType: 'success', textResultForLlm: 'FAIL test_x\n' + 'ctx '.repeat(1000) },
+  });
+  const first = processPayload(payload, 'on');
+  assert.equal(processPayload({ ...payload, agentId: 'other' }, 'on'), null);
+  const second = processPayload(payload, 'on');
+  assert.ok(second && second.includes('byte-identical to the previous bash result'));
+  assert.notDeepEqual(first, second);
 
-    // New session must not dedup against the old one.
-    const newSession = processPayload({ ...payload, sessionId: 'copilot-sess-2' }, 'on');
-    assert.ok(newSession == null || !newSession.includes('byte-identical'));
-  } finally {
-    if (saved !== undefined) process.env.COPILOT_HOME = saved; else delete process.env.COPILOT_HOME;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  // New session must not dedup against the old one.
+  const newSession = processPayload({ ...payload, sessionId: 'copilot-sess-2' }, 'on');
+  assert.ok(newSession == null || !newSession.includes('byte-identical'));
 });
 
-test('Copilot dedup is skipped silently when sessionId is absent', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-nosess-'));
-  const saved = process.env.COPILOT_HOME;
-  process.env.COPILOT_HOME = dir;
-  try {
-    const payload = copilotPayload({ sessionId: undefined, toolResult: { resultType: 'success', textResultForLlm: 'z '.repeat(2000) } });
-    delete payload.sessionId;
-    const first = processPayload(payload, 'on');
-    const second = processPayload(payload, 'on');
-    assert.ok(first == null || !first.includes('byte-identical'));
-    assert.ok(second == null || !second.includes('byte-identical'));
-  } finally {
-    if (saved !== undefined) process.env.COPILOT_HOME = saved; else delete process.env.COPILOT_HOME;
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('Copilot dedup is skipped silently when sessionId is absent', (t) => {
+  withCopilotHome(t, 'puritanical-copilot-nosess-');
+  const payload = copilotPayload({ sessionId: undefined, toolResult: { resultType: 'success', textResultForLlm: 'z '.repeat(2000) } });
+  delete payload.sessionId;
+  const first = processPayload(payload, 'on');
+  const second = processPayload(payload, 'on');
+  assert.ok(first == null || !first.includes('byte-identical'));
+  assert.ok(second == null || !second.includes('byte-identical'));
 });
 
 test('PURITANICAL_COMPRESS=0 kill switch also applies to the Copilot branch', () => {
@@ -137,62 +132,35 @@ test('PURITANICAL_COMPRESS=0 kill switch also applies to the Copilot branch', ()
 // { modifiedResult: { textResultForLlm } } output builder is to run the
 // script as Copilot CLI itself would: JSON on stdin, JSON on stdout.
 
-test('main(): Copilot payload on stdin produces modifiedResult on stdout', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-main-'));
-  try {
-    const scriptPath = path.join(__dirname, '..', 'hooks', 'puritanical-compress-output.js');
-    const payload = copilotPayload();
-    const r = spawnSync(process.execPath, [scriptPath], {
-      input: JSON.stringify(payload),
-      encoding: 'utf8',
-      env: Object.assign({}, process.env, { COPILOT_HOME: dir }),
-    });
-    assert.equal(r.status, 0);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.modifiedResult.resultType, 'success');
-    assert.ok(out.modifiedResult.textResultForLlm.includes('[puritanical: elided'));
-    assert.equal(out.hookSpecificOutput, undefined); // never the Claude/Pi shape
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('main(): Copilot payload on stdin produces modifiedResult on stdout', (t) => {
+  const r = runCopilotHook(t, 'puritanical-copilot-main-', copilotPayload());
+  assert.equal(r.status, 0);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.modifiedResult.resultType, 'success');
+  assert.ok(out.modifiedResult.textResultForLlm.includes('[puritanical: elided'));
+  assert.equal(out.hookSpecificOutput, undefined); // never the Claude/Pi shape
 });
 
-test('main(): small Copilot output produces no stdout at all', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-main-noop-'));
-  try {
-    const scriptPath = path.join(__dirname, '..', 'hooks', 'puritanical-compress-output.js');
-    const payload = copilotPayload({ toolResult: { resultType: 'success', textResultForLlm: 'tiny' } });
-    const r = spawnSync(process.execPath, [scriptPath], {
-      input: JSON.stringify(payload),
-      encoding: 'utf8',
-      env: Object.assign({}, process.env, { COPILOT_HOME: dir }),
-    });
-    assert.equal(r.status, 0);
-    assert.equal(r.stdout, '');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('main(): small Copilot output produces no stdout at all', (t) => {
+  const r = runCopilotHook(
+    t,
+    'puritanical-copilot-main-noop-',
+    copilotPayload({ toolResult: { resultType: 'success', textResultForLlm: 'tiny' } }),
+  );
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
 });
 
-test('main(): a failed tool call keeps its resultType through compression', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'puritanical-copilot-main-err-'));
-  try {
-    const scriptPath = path.join(__dirname, '..', 'hooks', 'puritanical-compress-output.js');
-    const payload = copilotPayload({
-      toolResult: { resultType: 'error', textResultForLlm: bigOutput(500) },
-    });
-    const r = spawnSync(process.execPath, [scriptPath], {
-      input: JSON.stringify(payload),
-      encoding: 'utf8',
-      env: Object.assign({}, process.env, { COPILOT_HOME: dir }),
-    });
-    assert.equal(r.status, 0);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.modifiedResult.resultType, 'error'); // not relabeled 'success'
-    assert.ok(out.modifiedResult.textResultForLlm.includes('[puritanical: elided'));
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('main(): a failed tool call keeps its resultType through compression', (t) => {
+  const r = runCopilotHook(
+    t,
+    'puritanical-copilot-main-err-',
+    copilotPayload({ toolResult: { resultType: 'error', textResultForLlm: bigOutput(500) } }),
+  );
+  assert.equal(r.status, 0);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.modifiedResult.resultType, 'error'); // not relabeled 'success'
+  assert.ok(out.modifiedResult.textResultForLlm.includes('[puritanical: elided'));
 });
 
 // Same invariant as the Claude path: the allowlist override must not be able to
