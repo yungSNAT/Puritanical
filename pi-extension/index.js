@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getDefaultMode, getSections, filterSections, OLD_NAME, migrateOldConfig } = require('../hooks/puritanical-config');
-const { commandOf, duplicateMarker, envToolList, limitsFor, transform, unsafeToolName } = require('../hooks/puritanical-compress-output');
+const { clearSessionSpills, commandOf, duplicateMarker, envToolList, limitsFor, transform, unsafeToolName } = require('../hooks/puritanical-compress-output');
 const { requestedMode } = require('../hooks/puritanical-mode');
 
 const RULES_TYPE = 'puritanical-rules';
@@ -167,9 +167,11 @@ function puritanicalExtension(pi) {
   pi.on('session_start', async (_event, ctx) => restoreBranch(ctx));
   pi.on('session_tree', async (_event, ctx) => restoreBranch(ctx));
 
+  const sessionId = crypto.randomUUID();
   pi.on('session_shutdown', async (_event, ctx) => {
     lastByToolBlock.clear();
     dedupBaseline.clear();
+    clearSessionSpills(undefined, sessionId);
     stopRulesSignal();
     stopModeSignal();
     if (ctx.hasUI) ctx.ui.setStatus('puritanical', undefined);
@@ -237,7 +239,7 @@ function puritanicalExtension(pi) {
           lastByToolBlock.set(key, hash);
           if (sameDigest(previous, hash)) updated = duplicateMarker(event.toolName, text, 'earlier');
         }
-        if (updated == null) updated = transform(text, limitsFor(), event.toolName, undefined, commandOf(event.input));
+        if (updated == null) updated = transform(text, limitsFor(), event.toolName, undefined, commandOf(event.input), sessionId);
         if (updated == null || updated.length >= text.length) return block;
         changed = true;
         savedChars += text.length - updated.length;

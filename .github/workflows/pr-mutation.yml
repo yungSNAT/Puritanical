@@ -1,21 +1,19 @@
 name: Pull request mutation
 
-# Mutation tests the lines a pull request changes in core/src/ and tools/src/,
-# one job per crate. A missed or timed-out mutant fails the run, as does a
-# failing baseline, a tool error or a run cut off before every mutant was
+# Mutation tests the lines a pull request changes in core/src/ and tools/src/.
+# The plan job counts discovered candidate mutants per changed crate and shards
+# large diffs round-robin across up to 4 parallel 45-minute jobs per crate (1 job
+# for 25 or fewer mutants in core, or 10 or fewer in tools). A missed or timed-out mutant fails the run, as does
+# a failing baseline, a tool error or a run cut off before every mutant was
 # tested. Unviable mutants (ones that do not build) pass. Plain pull_request
 # with read-only contents and no secrets, so pull requests from forks are safe.
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened]
     paths:
-      - 'core/**/*.rs'
-      - 'tools/**/*.rs'
-      - core/Cargo.toml
-      - core/Cargo.lock
-      - tools/Cargo.toml
-      - tools/Cargo.lock
+      - 'core/src/**/*.rs'
+      - 'tools/src/**/*.rs'
       - .github/workflows/pr-mutation.yml
 
 permissions:
@@ -25,29 +23,19 @@ concurrency:
   group: pr-mutation-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: never
+
 jobs:
-  # 4 jobs share the mutants in tools, whose tests are slow enough that a large
-  # change's do not fit one job's time limit.
-  mutants:
-    name: mutants (${{ matrix.crate }} ${{ matrix.shard }})
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { crate: core, shard: 0/1 }
-          - { crate: tools, shard: 0/4 }
-          - { crate: tools, shard: 1/4 }
-          - { crate: tools, shard: 2/4 }
-          - { crate: tools, shard: 3/4 }
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
-        working-directory: ${{ matrix.crate }}
-    env:
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_TERM_COLOR: never
+    outputs:
+      base: ${{ steps.diff.outputs.base }}
+      entries: ${{ steps.plan.outputs.entries }}
     steps:
       # The head commit, so the tree matches the new side of the diff.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,37 +45,116 @@ jobs:
           persist-credentials: false
       # From the merge base with the base branch tip, so commits that landed on
       # the base, or that the branch merged in from it, are not counted. Paths
-      # are made relative to the crate, where cargo-mutants runs.
-      - name: Collect the Rust diff
+      # are made relative to each crate, where cargo-mutants runs.
+      - name: Collect the Rust diffs
         id: diff
         env:
           BASE_REF: origin/${{ github.event.pull_request.base.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          CRATE: ${{ matrix.crate }}
         run: |
           set -euo pipefail
           base=$(git merge-base "$BASE_REF" "$HEAD_SHA")
-          git diff --relative "$base" "$HEAD_SHA" -- 'src/*.rs' > "$RUNNER_TEMP/pr.diff"
-          if [ -s "$RUNNER_TEMP/pr.diff" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No Rust change under $CRATE/src/ since ${base:0:12}, so there is nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          run=false
+          for crate in core tools; do
+            git diff --relative="$crate" "$base" "$HEAD_SHA" -- "$crate/src/*.rs" > "$RUNNER_TEMP/$crate.diff"
+            if [ -s "$RUNNER_TEMP/$crate.diff" ]; then
+              run=true
+            fi
+          done
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [ "$run" != 'true' ]; then
+            echo "No Rust change under core/src/ or tools/src/ since ${base:0:12}, so there is nothing to mutate." >> "$GITHUB_STEP_SUMMARY"
           fi
-      # rustup installs the toolchain pinned in the crate's rust-toolchain.toml.
+      # Both crates pin 1.100.0; --list needs only the host target.
       - name: Install the Rust toolchain
         if: steps.diff.outputs.run == 'true'
-        run: rustup toolchain install
-      # Never saves, so pull requests cannot evict main's caches. It restores
-      # nothing either: CI's caches hold coverage and clippy builds, and
-      # CARGO_PROFILE_TEST_DEBUG=0 here would rebuild every dependency.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.diff.outputs.run == 'true'
-        with:
-          workspaces: ${{ matrix.crate }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+        run: rustup toolchain install 1.100.0 --profile minimal
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: steps.diff.outputs.run == 'true'
+        with:
+          tool: cargo-mutants@27.1.0
+          fallback: none
+      - name: Plan mutation shards
+        id: plan
+        env:
+          RUN: ${{ steps.diff.outputs.run }}
+        run: |
+          set -euo pipefail
+          if [ "$RUN" != 'true' ]; then
+            echo "entries=[]" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
+          entries='[]'
+          for crate in core tools; do
+            diff_file="$RUNNER_TEMP/$crate.diff"
+            if [ ! -s "$diff_file" ]; then
+              continue
+            fi
+            n=$(cd "$crate" && RUSTUP_TOOLCHAIN=1.100.0 cargo mutants --no-config --no-shuffle --list --json \
+              --in-diff "$diff_file" | jq -s 'add // [] | length')
+            if [ "$n" -eq 0 ]; then
+              echo "No mutants left for changed lines in $crate." >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+            if [ "$crate" = 'tools' ]; then
+              per_shard=10
+            else
+              per_shard=25
+            fi
+            shards=$(( (n + per_shard - 1) / per_shard ))
+            if [ "$shards" -gt 4 ]; then
+              shards=4
+            fi
+            for (( s = 0; s < shards; s++ )); do
+              if [ "$shards" -eq 1 ]; then
+                label="mutants ($crate)"
+              else
+                label="mutants ($crate $s/$shards)"
+              fi
+              entries=$(jq -c --arg crate "$crate" --argjson s "$s" --argjson shards "$shards" --arg label "$label" \
+                '. + [{crate: $crate, shard: $s, shards: $shards, label: $label}]' <<< "$entries")
+            done
+            echo "Planned $n candidate mutant(s) in $crate across $shards shard(s)." >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "entries=$entries" >> "$GITHUB_OUTPUT"
+
+  mutants:
+    needs: plan
+    if: needs.plan.outputs.entries != '[]'
+    name: ${{ matrix.entry.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        entry: ${{ fromJSON(needs.plan.outputs.entries) }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.entry.crate }}
+    env:
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      # The head commit, so the tree matches the new side of the diff.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Collect the Rust diff
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git diff --relative "$BASE" "$HEAD_SHA" -- 'src/*.rs' > "$RUNNER_TEMP/pr.diff"
+          [ -s "$RUNNER_TEMP/pr.diff" ]
+      # rustup installs the toolchain pinned in the crate's rust-toolchain.toml.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-mutants@27.1.0
           fallback: none
@@ -95,19 +162,25 @@ jobs:
       # disposable checkout. Exit codes: 0 every viable mutant caught, 2 missed,
       # 3 timeout, 4 failing baseline, 124 stopped at the soft limit.
       - name: Mutate the changed lines
-        if: steps.diff.outputs.run == 'true'
         env:
-          CRATE: ${{ matrix.crate }}
-          SHARD: ${{ matrix.shard }}
+          CRATE: ${{ matrix.entry.crate }}
+          SHARD: ${{ matrix.entry.shard }}/${{ matrix.entry.shards }}
+          SHARDS: ${{ matrix.entry.shards }}
         run: |
           set -euo pipefail
           [[ $(cargo mutants --version) == "cargo-mutants 27.1.0" ]] || exit 1
+          shard_args=()
+          heading="## Mutation testing of changed lines in $CRATE"
+          if [ "$SHARDS" -gt 1 ]; then
+            shard_args=(--shard "$SHARD" --sharding round-robin)
+            heading="$heading, part $SHARD"
+          fi
           code=0
           timeout -k 30s 38m cargo mutants --no-config --no-shuffle --in-place \
-            --shard "$SHARD" --sharding round-robin \
+            "${shard_args[@]}" \
             --in-diff "$RUNNER_TEMP/pr.diff" --cargo-arg=--locked --timeout 90 || code=$?
           {
-            echo "## Mutation testing of changed lines in $CRATE, part $SHARD"
+            echo "$heading"
             echo
             echo "cargo-mutants exit code: $code"
             echo
@@ -125,10 +198,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Keep the mutants output
-        if: always() && steps.diff.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutants-out-${{ github.event.pull_request.number }}-${{ matrix.crate }}-${{ github.run_attempt }}-${{ strategy.job-index }}
-          path: ${{ matrix.crate }}/mutants.out
+          name: mutants-out-${{ github.event.pull_request.number }}-${{ matrix.entry.crate }}-${{ github.run_attempt }}-${{ matrix.entry.shard }}
+          path: ${{ matrix.entry.crate }}/mutants.out
           if-no-files-found: ignore
           retention-days: 7

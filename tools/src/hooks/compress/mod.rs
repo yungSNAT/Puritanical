@@ -5,12 +5,20 @@
 //! calling `puritanical-core` natively with zero WASM overhead.
 
 mod parse;
+mod spill;
 mod state;
 
-pub use parse::{command_of, extract_text, powershell_command, rebuild_response, utf16_len};
+pub use parse::{
+    NEVER_COMPRESS, NEVER_COMPRESS_COPILOT, SAFE_TOOLS, SAFE_TOOLS_COPILOT, SAFE_TOOLS_OPENCODE,
+    UNSAFE_TOOLS_OPENCODE, command_of, extract_text, powershell_command, rebuild_response,
+    utf16_len,
+};
+pub use spill::{
+    SPILL_DIR, SPILL_KEEP, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget, clear_session_spills,
+    prune_spill_with, spill, spill_for_session,
+};
 pub use state::{
-    DEDUP_DIR, DEDUP_MIN, DEDUP_SESSION_KEEP, SPILL_DIR, SPILL_KEEP, dedup_check, record_savings,
-    sha256_hex, spill,
+    DEDUP_DIR, DEDUP_MIN, DEDUP_SESSION_KEEP, dedup_check, record_savings, sha256_hex,
 };
 
 use crate::hooks::config::{
@@ -32,60 +40,6 @@ pub const DEFAULT_HEAD_LINES: usize = 60;
 pub const DEFAULT_TAIL_LINES: usize = 40;
 pub const SCRUB_MIN: usize = 1024;
 pub const MIN_WIN: usize = 64;
-
-pub const SAFE_TOOLS: [&str; 7] = [
-    "Bash",
-    "PowerShell",
-    "Agent",
-    "WebFetch",
-    "WebSearch",
-    "Grep",
-    "Glob",
-];
-pub const NEVER_COMPRESS: [&str; 6] = [
-    "read",
-    "edit",
-    "write",
-    "multiedit",
-    "notebookedit",
-    "notebookread",
-];
-pub const SAFE_TOOLS_COPILOT: [&str; 7] = [
-    "bash",
-    "powershell",
-    "grep",
-    "glob",
-    "web_fetch",
-    "web_search",
-    "task",
-];
-pub const NEVER_COMPRESS_COPILOT: [&str; 5] = ["view", "create", "edit", "str_replace", "insert"];
-pub const SAFE_TOOLS_OPENCODE: [&str; 7] = [
-    "bash",
-    "shell",
-    "grep",
-    "glob",
-    "webfetch",
-    "websearch",
-    "list",
-];
-pub const UNSAFE_TOOLS_OPENCODE: [&str; 15] = [
-    "read",
-    "edit",
-    "write",
-    "patch",
-    "apply_patch",
-    "multiedit",
-    "notebookedit",
-    "notebookread",
-    "notebook_write",
-    "notebook_edit",
-    "create",
-    "str_replace",
-    "insert",
-    "todowrite",
-    "todoread",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -225,6 +179,18 @@ pub fn transform(
     command: Option<&str>,
     env: &Env,
 ) -> Option<String> {
+    transform_for_session(text, limits, tool_name, state_dir, command, None, env)
+}
+
+fn transform_for_session(
+    text: &str,
+    limits: Limits,
+    tool_name: Option<&str>,
+    state_dir: Option<&Path>,
+    command: Option<&str>,
+    session_id: Option<&str>,
+    env: &Env,
+) -> Option<String> {
     if text.is_empty() {
         return None;
     }
@@ -246,7 +212,8 @@ pub fn transform(
     if cur.len() > limits.max_chars {
         let spill_path = match (tool_name, state_dir) {
             (Some(t), Some(dir)) if !t.is_empty() => {
-                spill(text, &orig_u16, t, dir, env).map(|p| to_u16(&p.to_string_lossy()))
+                spill_for_session(text, &orig_u16, t, dir, session_id, env)
+                    .map(|p| to_u16(&p.to_string_lossy()))
             }
             _ => None,
         };
@@ -340,7 +307,16 @@ fn opencode_filter_and_bound(
         return None;
     }
     let spill_u16 = (orig_u16.len() > limits.max_chars && !req.tool_name.is_empty())
-        .then(|| spill(req.text, orig_u16, req.tool_name, state_dir, env))
+        .then(|| {
+            spill_for_session(
+                req.text,
+                orig_u16,
+                req.tool_name,
+                state_dir,
+                req.session_id,
+                env,
+            )
+        })
         .flatten()
         .map(|p| to_u16(&p.to_string_lossy()));
     let cur = opencode_scrub_and_elide(
@@ -399,12 +375,13 @@ fn process_copilot_payload(
         }
     }
     let cmd = command_of(payload.get("toolArgs"));
-    transform(
+    transform_for_session(
         text,
         limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),
+        sid,
         env,
     )
 }
@@ -448,12 +425,13 @@ pub fn process_payload(payload: &Value, mode: Option<&str>, env: &Env) -> Option
         }
     }
     let cmd = command_of(payload.get("tool_input"));
-    transform(
+    transform_for_session(
         &text,
         limits,
         Some(tool_name),
         Some(&dir),
         cmd.as_deref(),
+        sid,
         env,
     )
 }

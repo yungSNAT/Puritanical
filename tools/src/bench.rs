@@ -4,6 +4,9 @@
 //! child processes with Node's deadline and buffer rules, and the few
 //! JavaScript patterns the runners matched on model output and rule files.
 
+#[path = "bench_path.rs"]
+mod path;
+
 use crate::{Ctx, js};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -457,7 +460,7 @@ pub fn command(
     program: impl AsRef<std::ffi::OsStr>,
     extra: &[(&str, &Path)],
 ) -> Command {
-    let mut cmd = Command::new(program);
+    let mut cmd = Command::new(path::program_for_os(ctx, program.as_ref(), extra));
     cmd.env_clear().envs(&ctx.env);
     for (k, v) in extra {
         cmd.env(k, v);

@@ -102,3 +102,17 @@ test('claude: a new settings.json gets 2 spaces, LF and a final newline', () => 
   assert.match(written, /^\{\n {2}"\S/);
   assert.ok(written.endsWith('}\n') && !written.includes('\r'));
 });
+
+test('codex: uninstall leaves an unclosed begin marker unchanged and reports it', () => {
+  const home = path.resolve('codex-unclosed');
+  const md = under(home, '.codex', 'AGENTS.md');
+  makeDir(path.dirname(md), { recursive: true });
+  const before = `notes\n${FENCE.FENCE_BEGIN}\nrules\n`;
+  writeText(md, before);
+  const env = { HOME: home, USERPROFILE: home, PURITANICAL_HOME: home, PATH: '' };
+  const off = runCLI(['--uninstall', '--only', 'codex'], env);
+  assert.equal(off.status, 0, off.out);
+  assert.match(off.out, /puritanical-begin marker with no puritanical-end/);
+  assert.doesNotMatch(off.out, /removed puritanical block/);
+  assert.equal(readText(md), before);
+});

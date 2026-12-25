@@ -15,7 +15,7 @@ const NATIVE = require('./native-hooks');
 const { OLD_NAME, isOldStatusLine } = require('../../hooks/puritanical-config');
 
 const HOOK_FILES = ['package.json', 'puritanical-config.js', 'puritanical-activate.js',
-  'puritanical-mode.js', 'puritanical-mode-tracker.js', 'puritanical-compress-output.js', 'puritanical-command-filters.js',
+  'puritanical-mode.js', 'puritanical-mode-tracker.js', 'puritanical-compress-output.js', 'puritanical-session-end.js', 'puritanical-command-filters.js',
   'puritanical-core-wasm.cjs', 'puritanical-core.wasm', 'puritanical-run.js', 'puritanical-run.ps1', 'puritanical-statusline.sh', 'puritanical-statusline.ps1'];
 
 function settingsPathFor(opts) { return path.join(ENV.claudeDir(opts), 'settings.json'); } // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
@@ -130,7 +130,7 @@ function installPlugin(ctx) {
 // dedups first-seen output against itself.
 function dropStandaloneHooks(ctx) {
   const { note, opts } = ctx;
-  note('  hooks: plugin manifest handles SessionStart + UserPromptSubmit + PreToolUse + PostToolUse');
+  note('  hooks: plugin manifest handles SessionStart + UserPromptSubmit + PreToolUse + PostToolUse + SessionEnd');
   const settingsPath = settingsPathFor(opts);
   const settings = SETTINGS.readSettings(settingsPath);
   if (!settings) return;
@@ -202,6 +202,8 @@ function wireHooks(settings, hooksDst, nativeBin, force = false) {
     { ...spec('compress-output'), marker: 'puritanical-compress-output', timeout: 30,
       previousMatcher: 'Bash|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*',
       matcher: 'Bash|PowerShell|Agent|WebFetch|WebSearch|Grep|Glob|mcp__.*', statusMessage: 'Compressing tool output...' });
+  SETTINGS.addCommandHook(settings, 'SessionEnd',
+    { command: hook('puritanical-session-end.js'), marker: 'puritanical-session-end', timeout: 10 });
 }
 
 function statusLineCommand(hooksDst) {
@@ -231,7 +233,7 @@ function installClaudeHooks(ctx) {
 
   if (opts.dryRun) {
     note(`  would copy ${HOOK_FILES.length} hook files → ${hooksDst}`);
-    note(`  would merge SessionStart + UserPromptSubmit + PreToolUse + PostToolUse + statusline → ${settingsPath}`);
+    note(`  would merge SessionStart + UserPromptSubmit + PreToolUse + PostToolUse + SessionEnd + statusline → ${settingsPath}`);
     return 'ok';
   }
 

@@ -4,13 +4,11 @@
 //! recovery spill files and savings ledger.
 
 use crate::hooks::config::{
-    Env, MAX_STATE_BYTES, SafeRead, env_get, is_link, remove_files_in_secure_dir,
-    safe_atomic_write, safe_read_text, secure_directory,
+    Env, MAX_STATE_BYTES, SafeRead, env_get, remove_files_in_secure_dir, safe_atomic_write,
+    safe_read_text, secure_directory,
 };
 use crate::js;
-use puritanical_core::compress::{
-    contains_credential as core_contains_credential, duplicate_marker as core_duplicate_marker,
-};
+use puritanical_core::compress::duplicate_marker as core_duplicate_marker;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -20,8 +18,6 @@ use std::time::UNIX_EPOCH;
 pub const DEDUP_MIN: usize = 2048;
 pub const DEDUP_SESSION_KEEP: usize = 20;
 pub const DEDUP_DIR: &str = "puritanical-dedup";
-pub const SPILL_DIR: &str = "puritanical-spill";
-pub const SPILL_KEEP: usize = 40;
 
 #[must_use]
 pub fn sha256_hex(text: &str) -> String {
@@ -34,7 +30,7 @@ pub fn sha256_hex(text: &str) -> String {
     out
 }
 
-fn mtime_nanos(meta: &fs::Metadata) -> u128 {
+pub(super) fn mtime_nanos(meta: &fs::Metadata) -> u128 {
     meta.modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
@@ -190,70 +186,6 @@ pub(super) fn dedup_forget_other(
     }
 }
 
-fn prune_spill(dir: &Path, root: &Path, keep: Option<&str>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut files: Vec<(String, u128)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let name = e.file_name().into_string().ok()?;
-            if !name.ends_with(".txt") || keep == Some(name.as_str()) {
-                return None;
-            }
-            let p = e.path();
-            let st = fs::symlink_metadata(&p).ok()?;
-            (!is_link(&p) && st.is_file()).then(|| (name, mtime_nanos(&st)))
-        })
-        .collect();
-    files.sort_by_key(|a| std::cmp::Reverse(a.1));
-    let retain = SPILL_KEEP.saturating_sub(usize::from(keep.is_some()));
-    let drop_names: Vec<String> = files.into_iter().skip(retain).map(|(n, _)| n).collect();
-    remove_files_in_secure_dir(dir, root, &drop_names);
-}
-
-/// Spills `text` to `<state_dir>/puritanical-spill/<tool>-<hash12>.txt` unless
-/// spilling is disabled or `text` contains a credential.
-#[must_use]
-pub fn spill(
-    text: &str,
-    text_u16: &[u16],
-    tool_name: &str,
-    state_dir: &Path,
-    env: &Env,
-) -> Option<PathBuf> {
-    if env_get(env, "PURITANICAL_COMPRESS_SPILL") == Some("0") || core_contains_credential(text_u16)
-    {
-        return None;
-    }
-    let dir = state_dir.join(SPILL_DIR);
-    if !secure_directory(&dir, Some(state_dir)) {
-        return None;
-    }
-    let hash = sha256_hex(text);
-    let safe_tool: String = tool_name
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-        .collect();
-    let safe_tool = if safe_tool.is_empty() {
-        "tool"
-    } else {
-        &safe_tool
-    };
-    let file_name = format!("{safe_tool}-{}.txt", &hash[..12]);
-    let file = dir.join(&file_name);
-    let lossy = js::lossy(text);
-    match fs::symlink_metadata(&file) {
-        Ok(st) if !is_link(&file) && st.is_file() => {}
-        Err(e)
-            if e.kind() == std::io::ErrorKind::NotFound
-                && safe_atomic_write(&file, &lossy, Some(state_dir)) => {}
-        _ => return None,
-    }
-    prune_spill(&dir, state_dir, Some(&file_name));
-    Some(file)
-}
-
 /// Updates `<state_dir>/.puritanical-compress-stats.json` atomically.
 pub fn record_savings(saved: usize, state_dir: &Path) {
     if !secure_directory(state_dir, Some(state_dir)) {
@@ -291,6 +223,5 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("nope");
         prune_dedup_sessions(&missing, dir.path());
-        prune_spill(&missing, dir.path(), None);
     }
 }

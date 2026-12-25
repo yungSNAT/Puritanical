@@ -423,9 +423,9 @@ fn an_undo_stopped_after_the_link_is_back_can_be_run_again() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Safety property: a path part that Windows resolves to `.git` (a trailing
-/// dot or space, other case, or the short name) is refused, so `undo` never
-/// writes into the repository's metadata.
+/// Safety property: a path part that Windows or HFS+ resolves to `.git` (a
+/// trailing dot or space, other case, HFS+ ignorable characters or the short
+/// name) is refused, so `undo` never writes into the repository's metadata.
 #[test]
 fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
     for rel in [
@@ -434,6 +434,9 @@ fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
         ".git /p",
         "GIT~1/p",
         "git~1./p",
+        ".g\u{200C}it/hooks/p",
+        ".git.\u{FEFF}/hooks/p",
+        "git~1\u{202E}/p",
     ] {
         let d = tempfile::tempdir().expect("temp dir");
         fs::create_dir_all(d.path().join(".git/hooks")).expect(".git");
@@ -446,5 +449,38 @@ fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
             Err(format!("{rel}: not a plain path inside the repository"))
         );
         assert!(!d.path().join(".git/p").exists() && !d.path().join(".git/hooks/p").exists());
+    }
+}
+
+#[test]
+fn hfs_ignorable_characters_are_stripped_before_dot_git() {
+    let root = Path::new("r");
+    let ignored_chars = ('\u{200C}'..='\u{200F}')
+        .chain('\u{202A}'..='\u{202E}')
+        .chain('\u{206A}'..='\u{206F}')
+        .chain(std::iter::once('\u{FEFF}'));
+    for ignored in ignored_chars {
+        for bad in [
+            format!(".g{ignored}it/config"),
+            format!(".git.{ignored}/config"),
+            format!("git~1{ignored}/config"),
+        ] {
+            assert!(
+                super::super::safe_path(root, &bad).is_err(),
+                "U+{:04X} ({bad:?})",
+                ignored as u32
+            );
+        }
+    }
+    for neighbour in [
+        '\u{200B}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{2069}', '\u{2070}', '\u{FEFE}',
+        '\u{FF00}',
+    ] {
+        let plain = format!(".g{neighbour}it/config");
+        assert!(
+            super::super::safe_path(root, &plain).is_ok(),
+            "neighbour U+{:04X}",
+            neighbour as u32
+        );
     }
 }

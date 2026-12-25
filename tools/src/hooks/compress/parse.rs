@@ -10,6 +10,60 @@ use puritanical_core::filters::{
 };
 use serde_json::{Map, Value};
 
+pub const SAFE_TOOLS: [&str; 7] = [
+    "Bash",
+    "PowerShell",
+    "Agent",
+    "WebFetch",
+    "WebSearch",
+    "Grep",
+    "Glob",
+];
+pub const NEVER_COMPRESS: [&str; 6] = [
+    "read",
+    "edit",
+    "write",
+    "multiedit",
+    "notebookedit",
+    "notebookread",
+];
+pub const SAFE_TOOLS_COPILOT: [&str; 7] = [
+    "bash",
+    "powershell",
+    "grep",
+    "glob",
+    "web_fetch",
+    "web_search",
+    "task",
+];
+pub const NEVER_COMPRESS_COPILOT: [&str; 5] = ["view", "create", "edit", "str_replace", "insert"];
+pub const SAFE_TOOLS_OPENCODE: [&str; 7] = [
+    "bash",
+    "shell",
+    "grep",
+    "glob",
+    "webfetch",
+    "websearch",
+    "list",
+];
+pub const UNSAFE_TOOLS_OPENCODE: [&str; 15] = [
+    "read",
+    "edit",
+    "write",
+    "patch",
+    "apply_patch",
+    "multiedit",
+    "notebookedit",
+    "notebookread",
+    "notebook_write",
+    "notebook_edit",
+    "create",
+    "str_replace",
+    "insert",
+    "todowrite",
+    "todoread",
+];
+
 /// UTF-16 code-unit length, matching JavaScript `String.prototype.length`.
 #[must_use]
 pub fn utf16_len(s: &str) -> usize {

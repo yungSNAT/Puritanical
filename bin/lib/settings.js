@@ -44,6 +44,20 @@ function indexOrEnd(src, token, from) {
   return at < 0 ? src.length : at;
 }
 
+// Next index at or after `from` that is not whitespace or a comment.
+function nextTokenIndex(src, from) {
+  let j = from;
+  while (j < src.length) {
+    const ch = src.charAt(j);
+    const pair = src.slice(j, j + 2);
+    if (/\s/.test(ch)) j++;
+    else if (pair === '//') j = indexOrEnd(src, '\n', j + 2);
+    else if (pair === '/*') j = Math.min(src.length, indexOrEnd(src, '*/', j + 2) + 2);
+    else return j;
+  }
+  return j;
+}
+
 function stripJsonComments(src) {
   if (typeof src !== 'string') return src;
   let out = '';
@@ -59,12 +73,16 @@ function stripJsonComments(src) {
       i = indexOrEnd(src, '\n', i + 2);   // the newline itself is kept
     } else if (pair === '/*') {
       i = Math.min(src.length, indexOrEnd(src, '*/', i + 2) + 2);
+    } else if (c === ',') {
+      const next = nextTokenIndex(src, i + 1);
+      if (next < src.length && (src.charAt(next) === '}' || src.charAt(next) === ']')) i++;
+      else { out += c; i++; }
     } else {
       out += c;
       i++;
     }
   }
-  return out.replace(/,(\s*[}\]])/g, '$1');
+  return out;
 }
 
 // ── readSettings ───────────────────────────────────────────────────────────
@@ -94,10 +112,28 @@ function readSettings(p) {
 // ── writeSettings ──────────────────────────────────────────────────────────
 // Atomic: temp + rename. mode 0600 (settings often holds tokens).
 function writeAtomically(p, text, { mode = 0o600, noReplace = false } = {}) {
-  const dir = path.dirname(p);
+  let target = p;
+  if (!noReplace) {
+    let isLink = false;
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Checks whether the installer target is a symlink so dotfiles links stay intact.
+      isLink = fs.lstatSync(p).isSymbolicLink(); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (isLink) {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Resolves the symlink target so rename updates the dotfiles file rather than replacing the link.
+      target = fs.realpathSync(p); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Refuses non-regular symlink targets such as directories.
+      if (!fs.statSync(target).isFile()) { // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+        throw new Error(`refusing to replace non-regular symlink target: ${p}`);
+      }
+    }
+  }
+  const dir = path.dirname(target);
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Parent directory of a settings, MCP config or trim record file chosen by the installer.
   fs.mkdirSync(dir, { recursive: true }); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-  const tmp = path.join(dir, `.${path.basename(p)}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  const tmp = path.join(dir, `.${path.basename(target)}.${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Exclusive create of a random temporary name beside the installer's target file.
   const fd = fs.openSync(tmp, 'wx', mode); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   let renamed = false;
@@ -108,10 +144,10 @@ function writeAtomically(p, text, { mode = 0o600, noReplace = false } = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    if (noReplace) publishNew(tmp, p);
+    if (noReplace) publishNew(tmp, target);
     else {
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- Atomically replaces the installer's target file with the complete temporary file.
-      fs.renameSync(tmp, p); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+      fs.renameSync(tmp, target); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
       renamed = true;
     }
   } finally {

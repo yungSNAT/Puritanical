@@ -358,18 +358,32 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(std::fs::read_link(format!("/proc/self/fd/{fd}"))?.starts_with(root))
 }
 
-/// macOS: the kernel's path for the open file (`F_GETPATH`), with every link
-/// resolved and no name looked up again, so no swap can mislead it. `root` is
-/// canonical, which on macOS includes `/private` for `/var` and `/tmp`. Like
-/// Linux, the check is by path, and a hard link by the name it was opened by:
-/// an outside file linked into `root` counts as inside it.
+#[cfg(all(unix, any(not(target_os = "linux"), test)))]
+#[path = "mcp_path.rs"]
+mod path;
+#[cfg(all(unix, any(not(target_os = "linux"), test)))]
+use path::path_names_open_file;
+
+/// macOS: for a single-link file (`nlink == 1`), `F_GETPATH` gives the kernel's
+/// path with every link resolved and no name looked up again. For hard-linked
+/// or unlinked files (`nlink != 1`), XNU's `F_GETPATH` reads the vnode's name
+/// cache (which can hold another link or a stale name), so `path_names_open_file`
+/// walks `path` from `root` without following links and matches `(dev, ino)`.
 #[cfg(target_os = "macos")]
-fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+// Skipped for `cargo-mutants` because the Linux runner never compiles macOS.
+#[cfg_attr(false, mutants::skip)]
+fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     use std::ffi::c_int;
-    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
     const F_GETPATH: c_int = 50;
     unsafe extern "C" {
         fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    }
+    let meta = f.metadata()?;
+    if meta.nlink() != 1 {
+        return path_names_open_file(root, path, &meta);
     }
     // `MAXPATHLEN`, the least size `F_GETPATH` accepts.
     let mut buf = [0u8; 1024];
@@ -382,16 +396,14 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(Path::new(std::ffi::OsStr::from_bytes(&buf[..len])).starts_with(root))
 }
 
-/// Other Unix (the BSDs, iOS and the rest): the checked path, resolved again
-/// after the open, must lie inside `root` and name the open file (same device
-/// and inode). A link swapped in for the open, out for the resolution and in
-/// again for the identity lookup is not caught.
+/// Other Unix (the BSDs, iOS and the rest): walk `path` beneath `root` without
+/// following any symbolic link (`openat(..., O_NOFOLLOW)` and `statat`), then
+/// check that the final entry matches the open file's `(dev, ino)`.
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+// Skipped for `cargo-mutants` because the Linux runner never compiles other Unix targets.
+#[cfg_attr(false, mutants::skip)]
 fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
-    use std::os::unix::fs::MetadataExt;
-    let named = path.canonicalize()?;
-    let (opened, now) = (f.metadata()?, std::fs::metadata(&named)?);
-    Ok(named.starts_with(root) && (opened.dev(), opened.ino()) == (now.dev(), now.ino()))
+    path_names_open_file(root, path, &f.metadata()?)
 }
 
 /// Windows: the handle's final path, with every link and junction resolved

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global require -- Node.js runtime */
+/* global process, require -- Node.js runtime */
 // Tests for bin/lib/settings.js — the settings.json mutation logic.
 // This touches real user config in production, so the merge/uninstall round
 // trip must be airtight.
@@ -7,6 +7,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
 const fs = require('fs');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
 
@@ -110,4 +111,47 @@ test('writeSettings removes its temporary file when replacement fails', () => {
   assert.throws(() => S.writeSettings('settings.json', { a: 1 }));
   assert.deepEqual(fs.readdirSync('.'), ['settings.json']);
   assert.equal(fs.readFileSync('settings.json/original', 'utf8'), 'preserve');
+});
+
+test('readSettings preserves comma-brace sequences inside JSONC strings and drops trailing commas across comments', () => {
+  const src = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node x.js && echo \', }\'"}]}]},"esc":"a\\", }","slash":"a\\\\, ]","arr":[1, // trailing\n], /* block */ } // user comment';
+  fs.writeFileSync('strings.jsonc', src);
+  const parsed = S.readSettings('strings.jsonc');
+  assert.equal(parsed.hooks.SessionStart[0].hooks[0].command, "node x.js && echo ', }'");
+  assert.equal(parsed.esc, 'a", }');
+  assert.equal(parsed.slash, 'a\\, ]');
+  assert.deepEqual(parsed.arr, [1]);
+  assert.equal(S.stripJsonComments('{"a": 1, /* }'), '{"a": 1, ');
+  assert.throws(() => JSON.parse(S.stripJsonComments('[1,,]')));
+});
+
+test('writeSettings preserves a symlink to a regular file and refuses dangling or directory symlinks', (t) => {
+  fs.mkdirSync('dotfiles');
+  const realTarget = path.join('dotfiles', 'settings.json');
+  fs.writeFileSync(realTarget, '{"a":1}\n'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  try {
+    fs.symlinkSync(realTarget, 'linked.json', 'file'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  } catch (error) {
+    if (error.code === 'EPERM' || error.code === 'EACCES') {
+      t.skip('symlinks require elevated privileges on this host');
+      return;
+    }
+    throw error;
+  }
+  S.writeSettings('linked.json', { a: 2 });
+  assert.equal(fs.lstatSync('linked.json').isSymbolicLink(), true);
+  assert.equal(fs.realpathSync('linked.json'), fs.realpathSync(realTarget)); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  assert.deepEqual(JSON.parse(fs.readFileSync(realTarget, 'utf8')), { a: 2 }); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  assert.deepEqual(fs.readdirSync('dotfiles'), ['settings.json']);
+
+  fs.symlinkSync(path.join('dotfiles', 'missing.json'), 'dangling.json', 'file'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  assert.throws(() => S.writeSettings('dangling.json', { a: 3 }), { code: 'ENOENT' });
+  assert.equal(fs.lstatSync('dangling.json').isSymbolicLink(), true);
+  assert.deepEqual(fs.readdirSync('dotfiles'), ['settings.json']);
+
+  fs.symlinkSync('dotfiles', 'dirlink.json', process.platform === 'win32' ? 'junction' : 'dir');
+  assert.throws(() => S.writeSettings('dirlink.json', { a: 4 }), /non-regular symlink target/);
+  assert.equal(fs.lstatSync('dirlink.json').isSymbolicLink(), true);
+  assert.deepEqual(fs.readdirSync('dotfiles'), ['settings.json']);
+  assert.equal(fs.readdirSync('.').some(name => name.endsWith('.tmp')), false);
 });
