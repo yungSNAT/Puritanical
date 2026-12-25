@@ -4,21 +4,11 @@ Every published result, in full. Each figure is recomputed from the committed ra
 
 ## Chisle 3.14 (2026-11-19)
 
-The full suite again, with Chisle 3.13 beside 3.14. The two ship the same ruleset (unchanged since 3.10), so wherever only the ruleset is measured, the gap between them is run-to-run noise; they differ only in the hooks, which the agentic and input-axis sections measure. Some results go against Chisle and are reported as measured.
+Chisle 3.14 carries the same ruleset as 3.13 (unchanged since 3.10) with updated hooks, compared beside 3.13 on the input-axis replay below.
 
 **Sonnet 5.5.** Bare vs Chisle 3.14, 12 prompts × 2 seeds ([raw cells](../benchmarks/results/raw-314-sonnet/), [every prompt and answer](../benchmarks/results/raw-314-sonnet/ANSWERS.md)): billed **53%** (95% CI 44–63%), answer length 49% (40–59%), lines 51%, reasoning 102%, backfires 4 / 24. The 13th prompt, `authflow`, is out of both arms: the bare model's answer ran past the runner's 4-minute limit on three tries.
 
 **Accuracy.** Maths + coding, 52 problems × 3 seeds, Haiku 4.5 ([raw](../benchmarks/quality/raw-314/)): bare 156/156, Chisle 3.14 156/156, no item scored differently. Chisle used 85% of the bare model's output tokens and wrote answers 79% as long.
-
-**Agentic.** 7 fixtures × 5 seeds, Haiku 4.5, ruleset plus each version's own hooks, paired by fixture and seed ([raw cells](../benchmarks/agentic/raw-314/); the 3.13 arm ran from a `v3.13.0` checkout with its own runner and `plugin.json`). Ratios are pooled vs the bare agent with 95% paired-bootstrap intervals.
-
-| | passed | context / run | cost / run | turns | tool output read |
-|---|--:|--:|--:|--:|--:|
-| bare agent | 31 / 35 | 147.5k | $0.0487 | 5.80 | 6,924 chars |
-| Chisle 3.13 | 32 / 35 | 163.6k (111%, 95–127%) | $0.0531 (**109%, 102–117%**) | 6.17 | 7,442 chars |
-| **Chisle 3.14** | 31 / 35 | **143.3k (97%, 83–110%)** | $0.0510 (105%, 95–114%) | 5.46 | 5,965 chars |
-
-3.14 vs 3.13 directly: context **88%** (78–98%), tool output read **80%** (54–94%), turns 88% (77–100%), cost 96% (89–104%). The change is the PreToolUse wrapper: on `noisylog`, whose `npm test` fails, the agent read 76,111 chars of tool output bare, 57,548 with 3.13 and **6,862** with 3.14. Against the bare agent, 3.13 cost 9% more (an interval clear of 100%); 3.14's 5% is inside the noise. Pass rates do not separate (Fisher p = 1.0).
 
 **Input axis.** Deterministic, no model calls.
 
@@ -27,8 +17,6 @@ The full suite again, with Chisle 3.13 beside 3.14. The two ship the same rulese
 ```bash
 MODEL=claude-sonnet-5-5 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation benchmarks/results/raw-314-sonnet 2 4 vanilla chisle=skills/chisle/SKILL.md
 RAW_DIR=benchmarks/quality/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- quality-run claude-haiku-4-5-20251001 3 4
-ARMS=vanilla,chisle-hook RAW_DIR=benchmarks/agentic/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 5 5
-ARMS=vanilla,chisle-hook-3.13,chisle-hook RAW_DIR=benchmarks/agentic/raw-314 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
 ```
 
 ## Output axis: Chisle 3.9 (2026-11-06)
@@ -46,35 +34,13 @@ Chisle 3.9 is leanest on every column (tied with 3.8.1 on backfires), but the ga
 
 **Sonnet 5.5.** Bare vs Chisle 3.9, 34 cells ([raw cells](../benchmarks/results/raw-nov-sonnet/)): billed **57%** (95% CI 50–64%), answer length 54%, lines 55%, reasoning **84%**, backfires 5 / 34. Sonnet chooses how long to think, and with the ruleset it thinks less, so unlike Haiku nothing eats the shorter answers.
 
-**Accuracy on Chisle 3.9.** Maths + coding ([raw](../benchmarks/quality/raw-nov/)): 156/156 vs bare 154/156, Fisher p = 0.498. Agentic, 7 fixtures × 6 seeds ([raw](../benchmarks/agentic/raw-nov/)): 38/42 vs 36/42 passed, p = 0.738, context 144.7k vs 148.5k tokens, $0.0503 vs $0.0506 per run. The coding grader used to mark a correct `deepEqual` wrong: test arguments crossed the `vm` realm boundary and failed a plain-object prototype check. Fixed before these cells were graded.
+**Accuracy on Chisle 3.9.** Maths + coding ([raw](../benchmarks/quality/raw-nov/)): 156/156 vs bare 154/156, Fisher p = 0.498. The coding grader used to mark a correct `deepEqual` wrong: test arguments crossed the `vm` realm boundary and failed a plain-object prototype check. Fixed before these cells were graded.
 
 ```bash
 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla caveman=<caveman SKILL.md> ponytail=<ponytail SKILL.md> chisle-3.8.1=<v3.8.1 SKILL.md> chisle=skills/chisle/SKILL.md
 ARMS=vanilla,caveman,ponytail,chisle-3.8.1,chisle cargo run --quiet --locked --manifest-path tools/Cargo.toml -- pooled <dir>/*/
 MODEL=claude-sonnet-5-5 cargo run --quiet --locked --manifest-path tools/Cargo.toml -- ablation <dir> 2 4 vanilla chisle=skills/chisle/SKILL.md
 ```
-
-## Tool schemas: `npx chisle tools trim` (2026-11-07)
-
-Same 7 agentic fixtures × 6 seeds, Haiku 4.5. `chisle-trim` is Chisle 3.9 plus the `permissions.deny` list `tools trim` writes for tools a coding loop never calls (Workflow, ScheduleWakeup, ReportFindings, ShareOnboardingGuide, SendFeedback) ([raw cells](../benchmarks/agentic/raw-nov/), `ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score`).
-
-| | passed | first request | context per request | $ per request |
-|---|--:|--:|--:|--:|
-| bare | 36 / 42 | 21.8k | 24.7k | — |
-| Chisle 3.9 | 38 / 42 | 22.0k | 25.8k | $0.00894 |
-| **Chisle 3.9 + trim** | 36 / 42 | **18.9k** | **22.7k** | **$0.00801** |
-
-The trim takes 3.1k tokens off every request (−14% on the first, −12% per request on average) and 10% off cost per request. Per run the cost looks flat ($0.0507 vs $0.0503) only because this arm happened to take more turns (6.29 vs 6.02). `Artifact`, the largest schema on the maintainer's machine (~10k tokens), loads only in interactive sessions and is not in this measurement.
-
-**Where 38/42 became 36/42.** The trim arm failed `yagni` on 3 of 6 seeds and `dupepaths` on 3; Chisle 3.9 failed `dupepaths` on 4 and `yagni` on none. All three `yagni` failures are the fixture's planted trap: `RETRY_COUNT=0` returns 3 because the fix used `parseInt(x) || 3` instead of a null check. The bare model fell into the same trap on 3 of 6 seeds in the same run, and no arm ever called a denied tool, so the trim cannot have caused it: 6/6 for Chisle 3.9 was the lucky draw (p = 0.18 for 6/6 vs 3/6).
-
-| fixture | bare | Chisle 3.9 | Chisle 3.9 + trim |
-|---|--:|--:|--:|
-| dupepaths | 3/6 | 2/6 | 3/6 |
-| yagni | 3/6 | 6/6 | 3/6 |
-| other five | 30/30 | 30/30 | 30/30 |
-
-**Skill descriptions.** `tools trim` also lists skills the model never invoked as `skillOverrides: "name-only"`. Base request ("Say OK", Haiku 4.5): with the maintainer's config, 65 unused skills name-only took it from 24,185 to 23,248 tokens (−937). In the isolated benchmark harness, which loads only Claude Code's bundled skills, the saving is ~110 tokens, below that harness's startup variance (it loads 15–31 skills depending on sync timing, about ±1k tokens), so no agentic arm was run for it. Errors cannot rise from it: across all 126 agentic runs no skill was ever invoked, and a name-only skill stays callable.
 
 ## Input axis: tool output and the prompt cache (2026-11-07)
 

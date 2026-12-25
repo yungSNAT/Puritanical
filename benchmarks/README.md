@@ -13,10 +13,9 @@ rules, which no run here has measured.
 |-------|-----------------|--------|
 | [Side by side](#1-side-by-side-and-live-suites) | Does the ruleset cut billed output, against the rivals? | 71% of bare on Haiku 4.5 (3.8.1: 75%, caveman 87%, ponytail 90%); 57% on Sonnet 5.5 |
 | [Correctness](#2-correctness-maths--coding-auto-graded) | Does terseness make the model wrong? | 156/156 vs bare 154/156, Fisher p = 0.498 |
-| [Agentic](#3-agentic-real-repos-hidden-tests) | Does it hold up in a real repo loop? | 38/42 vs bare 36/42, p = 0.738; with `tools trim`, −10% cost per request |
 | [Replay](#4-input-axis-replay-deterministic-free) | How much tool output is safely elided? | ~48% per oversized output, 7.1% of session content |
 
-The correctness and agentic results are deliberate null results: the claim is
+The correctness result is a deliberate null result: the claim is
 that Chisle cuts cost **without** costing correctness, not that it makes the
 model smarter.
 
@@ -62,14 +61,14 @@ RAW_DIR=benchmarks/quality/raw-nov cargo run --quiet --locked --manifest-path to
 
 ## 3. Agentic (real repos, hidden tests)
 
-Nine fixture repos with planted traps (7 scored; the 2 newest are unscored), driven by the real agent with real
+Nine fixture repos with planted traps, driven by the real agent with real
 tools; the test arrives only after the run. Arms: `vanilla`, `chisle`,
 `chisle-hook`, `chisle-trim`, `ponytail`. Details:
 [agentic/README.md](agentic/README.md).
 
 ```bash
-ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 6 3
-ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
+ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-run claude-haiku-4-5-20251001 6 3
+ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score
 ```
 
 ## 4. Input-axis replay (deterministic, free)
