@@ -16,8 +16,15 @@ const SCRIPT = repoPath('hooks', 'puritanical-statusline.sh');
 
 function findBash() {
   if (process.platform !== 'win32') {
-    const check = spawnSync('bash', ['--version'], { encoding: 'utf8' });
-    return check.status === 0 ? 'bash' : null;
+    const which = spawnSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' });
+    const resolved = which.status === 0 ? (which.stdout || '').trim() : '';
+    const candidates = [resolved, '/bin/bash', '/usr/bin/bash'].filter(exe => exe.startsWith('/'));
+    for (const exe of candidates) {
+      if (!exists(exe)) continue;
+      const check = spawnSync(exe, ['--version'], { encoding: 'utf8' });
+      if (check.status === 0) return exe;
+    }
+    return null;
   }
   const candidates = [
     'C:\\Program Files\\Git\\bin\\bash.exe',
@@ -110,7 +117,7 @@ function canSymlink(root) {
 }
 
 test('statusline.sh handles active, inactive, case, whitelist and NO_COLOR modes', (t) => {
-  if (!BASH) return t.skip('bash unavailable');
+  if (!BASH) { t.skip('bash unavailable'); return; }
   const root = tempRoot(t, 'puritanical-sl-modes-');
   const ansi = '\x1b[38;2;229;228;226;48;2;102;2;60m[PURITANICAL]\x1b[0m';
 
@@ -142,7 +149,7 @@ test('statusline.sh handles active, inactive, case, whitelist and NO_COLOR modes
 });
 
 test('statusline.sh renders rate limits, reset times, cost fallback and stats', (t) => {
-  if (!BASH) return t.skip('bash unavailable');
+  if (!BASH) { t.skip('bash unavailable'); return; }
   const root = tempRoot(t, 'puritanical-sl-data-');
   const now = Math.floor(Date.now() / 1000);
   const minBase = now - (now % 60) + 30;
@@ -274,7 +281,7 @@ test('statusline.sh renders rate limits, reset times, cost fallback and stats', 
 });
 
 test('statusline.sh enforces byte caps, symlink refusal, directory checks and path handling', (t) => {
-  if (!BASH) return t.skip('bash unavailable');
+  if (!BASH) { t.skip('bash unavailable'); return; }
   const root = tempRoot(t, 'puritanical-sl-sec-');
 
   // 64-byte flag cap
@@ -351,7 +358,7 @@ test('statusline.sh enforces byte caps, symlink refusal, directory checks and pa
 });
 
 test('statusline.sh Bash 3.2 lowercase fallback matches ASCII lowercasing', (t) => {
-  if (!BASH) return t.skip('bash unavailable');
+  if (!BASH) { t.skip('bash unavailable'); return; }
   const src = readText(SCRIPT);
   const start = src.indexOf('  local s=$1 ch idx');
   const end = src.indexOf('\n}\n', start);
