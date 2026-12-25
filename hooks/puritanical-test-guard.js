@@ -8,8 +8,8 @@ const fs = require('fs');
 
 const ASSERT_LINE = /\b(?:assert(?:_eq|_ne|_matches)?\b|expect ?\(|t\.(?:Error|Errorf|Fatal|Fatalf) ?\(|pytest\.raises ?\()/;
 const SKIP_LINE = /\b(?:it|test|describe|context|suite)\.(?:skip|only) ?\(|\b(?:xit|xdescribe|fit|fdescribe) ?\(|#\[ ?ignore\b|@pytest\.mark\.skip(?:if)?\b|\bt\.Skip(?:Now|f)? ?\(/;
-const RUST_EMPTY_ERR = /\bif let Err\( ?_ ?\) = [^{;]+\{ ?\}/;
-const RUST_EMPTY_ERR_OPEN = /\bif let Err\( ?_ ?\) = [^{;]+\{$/;
+const RUST_ERR_PREFIX = 'if let Err(';
+const WORD_CHAR = /\w/;
 const COMMENT_LINE = /^\s*(?:\/\/|#(?![[!])|\/\*|\*|--)/;
 const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'spec']);
 const ESC_MAP = new Map([
@@ -126,12 +126,40 @@ function hasCatchKind(compact, target) {
   return false;
 }
 
+function matchRustEmptyErr(compact, idx, target) {
+  if (idx > 0 && WORD_CHAR.test(compact.charAt(idx - 1))) return { matched: false, next: idx + RUST_ERR_PREFIX.length };
+  let cur = skipSpaces(compact, idx + RUST_ERR_PREFIX.length);
+  if (compact.charAt(cur) !== '_') return { matched: false, next: idx + RUST_ERR_PREFIX.length };
+  cur = skipSpaces(compact, cur + 1);
+  if (!compact.startsWith(') = ', cur)) return { matched: false, next: cur };
+  cur += 4;
+  let end = cur;
+  while (end < compact.length && compact.charAt(end) !== '{' && compact.charAt(end) !== ';') end += 1;
+  if (end > cur && compact.charAt(end) === '{') {
+    const after = skipSpaces(compact, end + 1);
+    if (target === 'open' ? end === compact.length - 1 : compact.charAt(after) === '}') return { matched: true, next: end + 1 };
+  }
+  return { matched: false, next: end + 1 };
+}
+
+function hasRustEmptyErr(compact, target) {
+  let pos = 0;
+  while (pos < compact.length) {
+    const idx = compact.indexOf(RUST_ERR_PREFIX, pos);
+    if (idx < 0) return false;
+    const step = matchRustEmptyErr(compact, idx, target);
+    if (step.matched) return true;
+    pos = step.next;
+  }
+  return false;
+}
+
 function isSwallowedInline(compact) {
-  return hasCatchKind(compact, 'inline') || RUST_EMPTY_ERR.test(compact);
+  return hasCatchKind(compact, 'inline') || hasRustEmptyErr(compact, 'inline');
 }
 
 function isSwallowedOpen(compact) {
-  return hasCatchKind(compact, 'open') || RUST_EMPTY_ERR_OPEN.test(compact);
+  return hasCatchKind(compact, 'open') || hasRustEmptyErr(compact, 'open');
 }
 
 function isTestFile(file) {
