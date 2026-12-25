@@ -358,15 +358,118 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(std::fs::read_link(format!("/proc/self/fd/{fd}"))?.starts_with(root))
 }
 
-/// macOS: the kernel's path for the open file (`F_GETPATH`), with every link
-/// resolved and no name looked up again, so no swap can mislead it. `root` is
-/// canonical, which on macOS includes `/private` for `/var` and `/tmp`. Like
-/// Linux, the check is by path, and a hard link by the name it was opened by:
-/// an outside file linked into `root` counts as inside it.
+/// Whether `error` is a BSD-specific `O_NOFOLLOW` symlink errno (`EMLINK` on
+/// FreeBSD/DragonFly BSD, `EFTYPE` on NetBSD).
+#[cfg(all(unix, any(target_os = "freebsd", target_os = "dragonfly")))]
+// Skipped for `cargo-mutants` because the Linux runner never compiles FreeBSD/DragonFly.
+#[cfg_attr(false, mutants::skip)]
+fn is_bsd_symlink_errno(error: rustix::io::Errno) -> bool {
+    error == rustix::io::Errno::MLINK
+}
+
+#[cfg(target_os = "netbsd")]
+// Skipped for `cargo-mutants` because the Linux runner never compiles NetBSD.
+#[cfg_attr(false, mutants::skip)]
+fn is_bsd_symlink_errno(error: rustix::io::Errno) -> bool {
+    error == rustix::io::Errno::FTYPE
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "freebsd", target_os = "dragonfly", target_os = "netbsd")),
+    any(not(target_os = "linux"), test)
+))]
+fn is_bsd_symlink_errno(_: rustix::io::Errno) -> bool {
+    false
+}
+
+/// Whether `error` indicates a missing path, non-directory intermediate or
+/// symbolic link refused by `O_NOFOLLOW` across Unix systems.
+#[cfg(all(unix, any(not(target_os = "linux"), test)))]
+fn is_missing_or_link(error: rustix::io::Errno) -> bool {
+    use rustix::io::Errno;
+    matches!(error, Errno::NOENT | Errno::NOTDIR | Errno::LOOP) || is_bsd_symlink_errno(error)
+}
+
+/// Maps a missing, non-directory or symlink lookup error to `Ok(None)`,
+/// keeping unexpected OS errors (`ENAMETOOLONG`, `EACCES`, ...) as `Err`.
+#[cfg(all(unix, any(not(target_os = "linux"), test)))]
+fn map_lookup<T>(result: rustix::io::Result<T>) -> std::io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(error) if is_missing_or_link(error) => Ok(None),
+        Err(error) => Err(std::io::Error::from(error)),
+    }
+}
+
+/// Walks `path` beneath `root` without following any symbolic link, returning
+/// `true` if and only if `path` lies inside `root` and names the same file
+/// `(dev, ino)` as `opened`. Used on macOS for hard-linked and unlinked files
+/// (where `F_GETPATH` reads XNU's vnode name cache) and on other Unix systems
+/// where no descriptor-path call exists.
+#[cfg(all(unix, any(not(target_os = "linux"), test)))]
+fn path_names_open_file(
+    root: &Path,
+    path: &Path,
+    opened: &std::fs::Metadata,
+) -> std::io::Result<bool> {
+    use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, openat, statat};
+    use std::os::unix::fs::MetadataExt;
+
+    let Ok(rel) = path.strip_prefix(root) else {
+        return Ok(false);
+    };
+    let mut parts = Vec::new();
+    for component in rel.components() {
+        match component {
+            Component::Normal(segment) => parts.push(segment),
+            Component::CurDir => {}
+            _ => return Ok(false),
+        }
+    }
+    let Some((file, dirs)) = parts.split_last() else {
+        return Ok(false);
+    };
+    let dir_flags = OFlags::RDONLY
+        .union(OFlags::DIRECTORY)
+        .union(OFlags::CLOEXEC)
+        .union(OFlags::NOFOLLOW);
+    let mut dir = openat(CWD, root, dir_flags, Mode::empty()).map_err(std::io::Error::from)?;
+    for segment in dirs {
+        let Some(next) = map_lookup(openat(&dir, *segment, dir_flags, Mode::empty()))? else {
+            return Ok(false);
+        };
+        dir = next;
+    }
+    let Some(stat) = map_lookup(statat(&dir, *file, AtFlags::SYMLINK_NOFOLLOW))? else {
+        return Ok(false);
+    };
+    #[allow(
+        clippy::unnecessary_cast,
+        reason = "st_dev and st_ino integer widths vary across Unix targets"
+    )]
+    let identity = (stat.st_dev as u64, stat.st_ino as u64);
+    Ok(FileType::from_raw_mode(stat.st_mode) != FileType::Symlink
+        && identity == (opened.dev(), opened.ino()))
+}
+
+/// macOS: for a single-link file (`nlink == 1`), `F_GETPATH` gives the kernel's
+/// path with every link resolved and no name looked up again. For hard-linked
+/// or unlinked files (`nlink != 1`), XNU's `F_GETPATH` reads the vnode's name
+/// cache (which can hold another link or a stale name), so `path_names_open_file`
+/// walks `path` from `root` without following links and matches `(dev, ino)`.
 #[cfg(target_os = "macos")]
-fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
+// Skipped for `cargo-mutants` because the Linux runner never compiles macOS.
+#[cfg_attr(false, mutants::skip)]
+fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
     use std::ffi::c_int;
-    use std::os::{fd::AsRawFd, unix::ffi::OsStrExt};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    let meta = f.metadata()?;
+    if meta.nlink() != 1 {
+        return path_names_open_file(root, path, &meta);
+    }
     const F_GETPATH: c_int = 50;
     unsafe extern "C" {
         fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
@@ -382,16 +485,14 @@ fn opened_inside(root: &Path, _path: &Path, f: &std::fs::File) -> std::io::Resul
     Ok(Path::new(std::ffi::OsStr::from_bytes(&buf[..len])).starts_with(root))
 }
 
-/// Other Unix (the BSDs, iOS and the rest): the checked path, resolved again
-/// after the open, must lie inside `root` and name the open file (same device
-/// and inode). A link swapped in for the open, out for the resolution and in
-/// again for the identity lookup is not caught.
+/// Other Unix (the BSDs, iOS and the rest): walk `path` beneath `root` without
+/// following any symbolic link (`openat(..., O_NOFOLLOW)` and `statat`), then
+/// check that the final entry matches the open file's `(dev, ino)`.
 #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+// Skipped for `cargo-mutants` because the Linux runner never compiles other Unix targets.
+#[cfg_attr(false, mutants::skip)]
 fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result<bool> {
-    use std::os::unix::fs::MetadataExt;
-    let named = path.canonicalize()?;
-    let (opened, now) = (f.metadata()?, std::fs::metadata(&named)?);
-    Ok(named.starts_with(root) && (opened.dev(), opened.ino()) == (now.dev(), now.ino()))
+    path_names_open_file(root, path, &f.metadata()?)
 }
 
 /// Windows: the handle's final path, with every link and junction resolved
