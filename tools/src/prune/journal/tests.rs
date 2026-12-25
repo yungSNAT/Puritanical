@@ -451,3 +451,36 @@ fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
         assert!(!d.path().join(".git/p").exists() && !d.path().join(".git/hooks/p").exists());
     }
 }
+
+#[test]
+fn hfs_ignorable_characters_are_stripped_before_dot_git() {
+    let root = Path::new("r");
+    let ignored_chars = ('\u{200C}'..='\u{200F}')
+        .chain('\u{202A}'..='\u{202E}')
+        .chain('\u{206A}'..='\u{206F}')
+        .chain(std::iter::once('\u{FEFF}'));
+    for ignored in ignored_chars {
+        for bad in [
+            format!(".g{ignored}it/config"),
+            format!(".git.{ignored}/config"),
+            format!("git~1{ignored}/config"),
+        ] {
+            assert!(
+                super::super::safe_path(root, &bad).is_err(),
+                "U+{:04X} ({bad:?})",
+                ignored as u32
+            );
+        }
+    }
+    for neighbour in [
+        '\u{200B}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{2069}', '\u{2070}', '\u{FEFE}',
+        '\u{FF00}',
+    ] {
+        let plain = format!(".g{neighbour}it/config");
+        assert!(
+            super::super::safe_path(root, &plain).is_ok(),
+            "neighbour U+{:04X}",
+            neighbour as u32
+        );
+    }
+}

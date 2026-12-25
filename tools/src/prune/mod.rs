@@ -547,44 +547,4 @@ mod tests {
             assert!(safe_path(root, bad).is_err(), "{bad}");
         }
     }
-
-    #[test]
-    fn hfs_ignorable_characters_are_stripped_before_dot_git() {
-        let root = Path::new("r");
-        let ignored_chars = ('\u{200C}'..='\u{200F}')
-            .chain('\u{202A}'..='\u{202E}')
-            .chain('\u{206A}'..='\u{206F}')
-            .chain(std::iter::once('\u{FEFF}'));
-        for ignored in ignored_chars {
-            let hidden = format!(".g{ignored}it/config");
-            assert!(
-                safe_path(root, &hidden).is_err(),
-                "U+{:04X}",
-                ignored as u32
-            );
-            let trailing = format!(".git.{ignored}/config");
-            assert!(
-                safe_path(root, &trailing).is_err(),
-                "trailing U+{:04X}",
-                ignored as u32
-            );
-            let short = format!("git~1{ignored}/config");
-            assert!(
-                safe_path(root, &short).is_err(),
-                "short U+{:04X}",
-                ignored as u32
-            );
-        }
-        for neighbour in [
-            '\u{200B}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{2069}', '\u{2070}', '\u{FEFE}',
-            '\u{FF00}',
-        ] {
-            let plain = format!(".g{neighbour}it/config");
-            assert!(
-                safe_path(root, &plain).is_ok(),
-                "neighbour U+{:04X}",
-                neighbour as u32
-            );
-        }
-    }
 }
