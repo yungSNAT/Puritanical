@@ -307,11 +307,7 @@ mod runs {
 }
 
 #[cfg(windows)]
-#[test]
-fn windows_pi_cmd_shim_runs_and_keeps_events() {
-    use crate::bench::tests::{ctx, streamed};
-    let dir = tempfile::tempdir().unwrap();
-    let d = dir.path();
+fn windows_pi_home(d: &Path) -> (PathBuf, PathBuf) {
     for name in ["caveman", "ponytail"] {
         crate::write(
             &d.join(format!(".agents/skills/{name}/SKILL.md")),
@@ -320,22 +316,30 @@ fn windows_pi_cmd_shim_runs_and_keeps_events() {
         .unwrap();
     }
     crate::write(&d.join(".pi/agent/auth.json"), "{}").unwrap();
-    crate::write(
-        &d.join("chisle.md"),
-        "---\nname: chisle\n---\nchisle rules\n",
-    )
-    .unwrap();
+    crate::write(&d.join("chisle.md"), "---\nname: chisle\n---\nrules\n").unwrap();
     let bin = d.join("bin");
     crate::write(&bin.join("pi.cmd"), "@echo {\"type\":\"agent_end\"}\r\n").unwrap();
     let tmp = d.join("tmp");
     std::fs::create_dir_all(&tmp).unwrap();
+    (bin, tmp)
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_pi_cmd_shim_runs_and_keeps_events() {
+    use crate::bench::tests::{ctx, streamed};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let (bin, tmp) = windows_pi_home(d);
     let raw = d.join("raw-pi");
-    let home = d.to_string_lossy().into_owned();
-    let tmp_s = tmp.to_string_lossy().into_owned();
-    let skill = d.join("chisle.md").to_string_lossy().into_owned();
-    let raw_s = raw.to_string_lossy().into_owned();
-    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| format!(r"{sys}\System32\cmd.exe"));
+    let (home, tmp_s, skill, raw_s) = (
+        d.to_string_lossy().into_owned(),
+        tmp.to_string_lossy().into_owned(),
+        d.join("chisle.md").to_string_lossy().into_owned(),
+        raw.to_string_lossy().into_owned(),
+    );
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| format!("{sys}\\System32\\cmd.exe"));
     let path_env =
         std::env::join_paths([bin.as_path(), Path::new(&sys).join("System32").as_path()])
             .unwrap()

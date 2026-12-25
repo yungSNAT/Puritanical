@@ -413,7 +413,13 @@ fn windows_shim_resolution_follows_path_and_extension_precedence() {
     ] {
         assert_eq!(path::resolve_in_path(os(prog), &path), want, "{prog}");
     }
+}
 
+#[test]
+fn find_path_env_prefers_extra_case_insensitively() {
+    let dir = tempfile::tempdir().unwrap();
+    let (d1, d2) = (dir.path().join("first"), dir.path().join("second"));
+    let os = std::ffi::OsStr::new;
     let c = ctx(dir.path(), &[("Path", &d1.to_string_lossy())]);
     assert_eq!(path::find_path_env(&c, &[]), Some(d1.as_os_str()));
     assert_eq!(
