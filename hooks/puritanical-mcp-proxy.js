@@ -105,20 +105,34 @@ function observeRequest(line, pending) {
 
 // Splits a byte stream into lines, calling onLine(lineWithoutNewline, eol).
 function lineSplitter(onLine) {
-  let buf = '';
+  let parts = [];
+  let len = 0;
   return {
     push(chunk) {
-      buf += chunk;
+      let start = 0;
       let i;
-      while ((i = buf.indexOf('\n')) !== -1) {
-        const raw = buf.slice(0, i);
-        buf = buf.slice(i + 1);
+      while ((i = chunk.indexOf('\n', start)) !== -1) {
+        const seg = chunk.slice(start, i);
+        const raw = parts.length ? parts.join('') + seg : seg;
+        parts = [];
+        len = 0;
         const cr = raw.endsWith('\r');
         onLine(cr ? raw.slice(0, -1) : raw, cr ? '\r\n' : '\n');
+        start = i + 1;
+      }
+      if (start < chunk.length) {
+        const tail = chunk.slice(start);
+        parts.push(tail);
+        len += tail.length;
       }
     },
-    rest() { const r = buf; buf = ''; return r; },
-    get size() { return buf.length; },
+    rest() {
+      const r = parts.length ? parts.join('') : '';
+      parts = [];
+      len = 0;
+      return r;
+    },
+    get size() { return len; },
   };
 }
 

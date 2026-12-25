@@ -177,7 +177,7 @@ function compressForOpencode(toolName, text, opts) {
   if (dup != null && dup.length < text.length) return dup;
   const filtered = commandFilter(opts.command, text);
   if (filtered == null && text.length <= SCRUB_MIN && text.length <= limits.maxChars) return null;
-  const spillPath = text.length > limits.maxChars && toolName ? spill(text, toolName, stateDir) : null;
+  const spillPath = text.length > limits.maxChars && toolName ? spill(text, toolName, stateDir, opts.sessionId) : null;
   const updated = boundForOpencode(scrubAndElide(filtered || text, limits, spillPath), spillPath, limits.maxChars);
   if (text.length > limits.maxChars) return updated;
   return text.length - updated.length >= MIN_WIN ? updated : null;
@@ -386,32 +386,149 @@ function dedupCheck(toolName, text, sessionId, toolUseId, stateDir, perSession, 
 // happens, it just loses the escape hatch.
 const SPILL_DIR = 'puritanical-spill';
 const SPILL_KEEP = 40;
+const SPILL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SPILL_MAX_BYTES = 16 * 1024 * 1024;
+const SPILL_FILE_RE = /^[A-Za-z0-9_-]+-[0-9a-f]{12}\.txt$/;
+const SESSION_SPILL_RE = /^\.session-[0-9a-f]{12}\.json$/;
 
 function spillDir(stateDir) {
   return path.join(stateDir || getClaudeDir(), SPILL_DIR); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
 }
 
-// Keep the directory bounded. Oldest-first by mtime; cheap enough at this size
-// and it runs at most once per elided output.
-function pruneSpill(dir) {
+function sessionSpillFileName(sessionId) {
+  return `.session-${sha256(sessionId).slice(0, 12)}.json`;
+}
+
+function readSessionSpillList(p) {
+  const { text, unsafe } = safeReadText(p);
+  if (unsafe || text == null) return [];
   try {
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- The puritanical-spill folder under the hook's state directory, verified by secureDirectory.
-    const files = fs.readdirSync(dir) // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-      .filter(f => f.endsWith('.txt'))
-      .map(f => {
-        const p = path.join(dir, f); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-        // eslint-disable-next-line security/detect-non-literal-fs-filename -- A .txt spill file inside the verified spill folder; links are skipped.
-        const st = fs.lstatSync(p); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-        return st.isFile() && !st.isSymbolicLink() ? { p, t: st.mtimeMs } : null;
-      })
-      .filter(Boolean)
-      .sort((a, b) => b.t - a.t);
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Removes an old regular spill file from the verified spill folder.
-    for (const f of files.slice(SPILL_KEEP)) { try { fs.unlinkSync(f.p); } catch {} } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    const parsed = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed.filter(n => typeof n === 'string' && SPILL_FILE_RE.test(n)) : [];
+  } catch { return []; }
+}
+
+const cmpAscii = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+function recordSessionSpill(dir, root, sessionId, fileName) {
+  if (!sessionId || typeof sessionId !== 'string') return null;
+  const sessionFile = sessionSpillFileName(sessionId);
+  const p = path.join(dir, sessionFile); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  const list = readSessionSpillList(p);
+  if (!list.includes(fileName)) {
+    list.push(fileName);
+    list.sort(cmpAscii);
+  }
+  return safeAtomicWrite(p, JSON.stringify(list), root) ? sessionFile : null;
+}
+
+function scanSpillDir(dir, keep) {
+  const texts = [];
+  const sessions = [];
+  const keptNames = new Set();
+  let keptCount = 0;
+  let keptBytes = 0;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- The puritanical-spill folder under the hook's state directory, verified by secureDirectory.
+  for (const name of fs.readdirSync(dir)) { // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    const isTxt = name.endsWith('.txt');
+    const isSess = !isTxt && SESSION_SPILL_RE.test(name);
+    if (!isTxt && !isSess) continue;
+    const p = path.join(dir, name); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Regular spill or session-index entry inside the verified spill folder; links are skipped.
+    let st; try { st = fs.lstatSync(p); } catch { continue; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    if (!st.isFile() || st.isSymbolicLink()) continue;
+    if (isSess) { sessions.push({ name, p, t: st.mtimeMs }); continue; }
+    if (keep && name === keep) {
+      keptCount += 1;
+      keptBytes += st.size;
+      keptNames.add(name);
+    } else {
+      texts.push({ name, p, t: st.mtimeMs, size: st.size });
+    }
+  }
+  return { texts, sessions, keptNames, keptCount, keptBytes };
+}
+
+function pruneStaleSessions(sessions, keepSession, keptNames, now, maxAgeMs) {
+  for (const s of sessions) {
+    if (keepSession && s.name === keepSession) continue;
+    const stale = now - s.t > maxAgeMs || !readSessionSpillList(s.p).some(n => keptNames.has(n));
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Removes a stale session spill index inside the verified spill folder.
+    if (stale) { try { fs.unlinkSync(s.p); } catch {} } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  }
+}
+
+// Keep the spill directory bounded by age (24 h), total byte size (16 MiB)
+// and file count (40), always retaining the just-written `keep` file.
+function pruneSpill(dir, opts = {}) {
+  try {
+    const keep = opts.keep || null;
+    const keepSession = opts.keepSession || null;
+    const now = typeof opts.now === 'number' ? opts.now : Date.now();
+    const maxAgeMs = typeof opts.maxAgeMs === 'number' ? opts.maxAgeMs : SPILL_MAX_AGE_MS;
+    const maxBytes = typeof opts.maxBytes === 'number' ? opts.maxBytes : SPILL_MAX_BYTES;
+    const maxCount = typeof opts.maxCount === 'number' ? opts.maxCount : SPILL_KEEP;
+    const scan = scanSpillDir(dir, keep);
+    scan.texts.sort((a, b) => b.t - a.t || cmpAscii(a.name, b.name));
+    for (const f of scan.texts) {
+      const within = now - f.t <= maxAgeMs && scan.keptCount < maxCount && scan.keptBytes + f.size <= maxBytes;
+      if (within) {
+        scan.keptCount += 1;
+        scan.keptBytes += f.size;
+        scan.keptNames.add(f.name);
+      } else {
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- Removes an expired or over-budget regular spill file from the verified spill folder.
+        try { fs.unlinkSync(f.p); } catch {} // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+      }
+    }
+    pruneStaleSessions(scan.sessions, keepSession, scan.keptNames, now, maxAgeMs);
   } catch {}
 }
 
-function spill(text, toolName, stateDir) {
+function collectReferencedSpills(dir) {
+  const referenced = new Set();
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- Scans remaining session indexes inside the verified spill folder.
+  for (const name of fs.readdirSync(dir)) { // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    if (!SESSION_SPILL_RE.test(name)) continue;
+    for (const ref of readSessionSpillList(path.join(dir, name))) referenced.add(ref); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+  }
+  return referenced;
+}
+
+function unlinkOwnedSpills(dir, owned, referenced) {
+  for (const name of owned) {
+    if (referenced.has(name)) continue;
+    const p = path.join(dir, name); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Unlinks a regular spill file owned solely by the ended session.
+      const st = fs.lstatSync(p); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Unlinks a regular spill file owned solely by the ended session.
+      if (st.isFile() && !st.isSymbolicLink()) fs.unlinkSync(p); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    } catch {}
+  }
+}
+
+// Removes spill files owned exclusively by `sessionId` and prunes expired or
+// over-budget spills left behind by ended or crashed sessions.
+function clearSessionSpills(stateDir, sessionId, opts = {}) {
+  try {
+    const root = stateDir || getClaudeDir();
+    const dir = spillDir(stateDir);
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Checks whether the spill folder exists without creating it on session end.
+    try { fs.lstatSync(dir); } catch { return; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+    if (!secureDirectory(dir, root)) return;
+    if (sessionId && typeof sessionId === 'string') {
+      const targetPath = path.join(dir, sessionSpillFileName(sessionId)); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      const owned = readSessionSpillList(targetPath);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- Removes this session's own spill index inside the verified spill folder.
+      try { fs.unlinkSync(targetPath); } catch {} // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+      if (owned.length) unlinkOwnedSpills(dir, owned, collectReferencedSpills(dir));
+    }
+    pruneSpill(dir, opts);
+  } catch {}
+}
+
+function spill(text, toolName, stateDir, sessionId) {
   if (process.env.PURITANICAL_COMPRESS_SPILL === '0' || containsCredential(text)) return null;
   try {
     const root = stateDir || getClaudeDir();
@@ -419,7 +536,8 @@ function spill(text, toolName, stateDir) {
     if (!secureDirectory(dir, root)) return null;
     const hash = sha256(text).slice(0, 12);
     const safeTool = String(toolName || 'tool').replace(/[^A-Za-z0-9_-]/g, '') || 'tool';
-    const file = path.join(dir, `${safeTool}-${hash}.txt`); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    const fileName = `${safeTool}-${hash}.txt`;
+    const file = path.join(dir, fileName); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
     // Same hash → same content (atomic writes never leave a partial file), so
     // an existing regular file is reused. Re-reading to compare would also
     // fail on lone surrogates, which UTF-8 cannot round-trip.
@@ -427,7 +545,8 @@ function spill(text, toolName, stateDir) {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Spill file named from a sanitised tool name and content hash in the verified spill folder.
     try { st = fs.lstatSync(file); } catch (e) { if (e.code !== 'ENOENT') return null; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
     if (st ? st.isSymbolicLink() || !st.isFile() : !safeAtomicWrite(file, text, root)) return null;
-    pruneSpill(dir);
+    const keepSession = recordSessionSpill(dir, root, sessionId, fileName);
+    pruneSpill(dir, { keep: fileName, keepSession });
     return file;
   } catch { return null; }
 }
@@ -488,7 +607,7 @@ function powershellCommand(command) {
   return kinds && kinds.has('ls') ? null : command;
 }
 
-function transform(text, limits, toolName, stateDir, command) {
+function transform(text, limits, toolName, stateDir, command, sessionId) {
   if (!text) return null;
   const shell = String(toolName).toLowerCase() === 'powershell' ? powershellCommand(command) : command;
   let t = commandFilter(shell, text) || text;
@@ -497,7 +616,7 @@ function transform(text, limits, toolName, stateDir, command) {
   const filtered = t.length < text.length;
   if (t.length > SCRUB_MIN && process.env.PURITANICAL_COMPRESS_SCRUB !== '0') t = scrub(t);
   if (t.length > limits.maxChars) {
-    const elided = compress(t, limits, toolName ? spill(text, toolName, stateDir) : null);
+    const elided = compress(t, limits, toolName ? spill(text, toolName, stateDir, sessionId) : null);
     if (elided != null) t = elided;
   }
   return text.length - t.length >= MIN_WIN || (filtered && t.length < text.length) ? t : null;
@@ -553,7 +672,7 @@ function processPayload(payload, mode) {
     const dup = sameContext(payload)
       ? dedupCheck(toolName, text, payload.sessionId, null, stateDir, false, canRepeat(payload, text, limits)) : null;
     if (dup != null && dup.length < text.length) return dup;
-    return transform(text, limits, toolName, stateDir, commandOf(payload.toolArgs));
+    return transform(text, limits, toolName, stateDir, commandOf(payload.toolArgs), payload.sessionId);
   }
 
   if (!toolAllowed(payload.tool_name)) return null;
@@ -565,7 +684,7 @@ function processPayload(payload, mode) {
   const dup = sameContext(payload)
     ? dedupCheck(payload.tool_name, text, payload.session_id, payload.tool_use_id, dir, false, canRepeat(payload, response, limits)) : null;
   if (dup != null && dup.length < text.length) return dup;
-  return transform(text, limits, payload.tool_name, dir, commandOf(payload.tool_input));
+  return transform(text, limits, payload.tool_name, dir, commandOf(payload.tool_input), payload.session_id);
 }
 
 function main() {
@@ -626,5 +745,6 @@ module.exports = {
   // OpenCode-specific additions (plugin uses tool.execute.after +
   // experimental.chat.messages.transform):
   opencodeToolAllowed, compressForOpencode, SAFE_TOOLS_OPENCODE, UNSAFE_TOOLS_OPENCODE,
-  boundForOpencode, recordSavings,
+  boundForOpencode, recordSavings, pruneSpill, clearSessionSpills,
+  SPILL_KEEP, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES,
 };

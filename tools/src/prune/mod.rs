@@ -85,10 +85,24 @@ pub fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// Whether Windows resolves `part` to `.git`: other case, trailing dots and
-/// spaces, or its short name. Refused on every system, so a journal reads alike.
+/// Unicode characters HFS+ ignores when comparing path names (the 16 code
+/// points Git strips in `is_hfs_dotgit`).
+const fn is_hfs_ignorable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200C}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{206A}'..='\u{206F}'
+            | '\u{FEFF}'
+    )
+}
+
+/// Whether Windows or HFS+ resolves `part` to `.git`: HFS+ ignorable
+/// characters, other case, trailing dots and spaces, or its short name.
+/// Refused on every system, so a journal reads alike.
 fn is_dot_git(part: &str) -> bool {
-    let name = part.trim_end_matches(['.', ' ']);
+    let stripped: String = part.chars().filter(|&c| !is_hfs_ignorable(c)).collect();
+    let name = stripped.trim_end_matches(['.', ' ']);
     name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
 }
 
