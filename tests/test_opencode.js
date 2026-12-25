@@ -857,6 +857,22 @@ test('plugin hooks leave output alone when reading it throws', async () => {
   await hooks['experimental.chat.messages.transform']({}, { messages });
   await hooks.event({ event: { type: 'session.updated' } });
   await hooks.event({ get event() { throw new Error('unreadable event'); } });
+  const root = makeTempDir('puritanical-oc-inproc-');
+  const prevOc = process.env.OPENCODE_CONFIG_DIR;
+  const prevState = process.env.PURITANICAL_STATE_DIR;
+  try {
+    process.env.OPENCODE_CONFIG_DIR = root;
+    delete process.env.PURITANICAL_STATE_DIR;
+    await hooks.event({ event: { type: 'session.deleted', properties: { info: { id: 'inproc-1' } } } });
+    await hooks.event({ event: { type: 'session.deleted', properties: { sessionID: 'inproc-2' } } });
+    await hooks.event({ event: { type: 'session.deleted' } });
+  } finally {
+    if (prevOc === undefined) delete process.env.OPENCODE_CONFIG_DIR;
+    else process.env.OPENCODE_CONFIG_DIR = prevOc;
+    if (prevState === undefined) delete process.env.PURITANICAL_STATE_DIR;
+    else process.env.PURITANICAL_STATE_DIR = prevState;
+    remove(root, { recursive: true, force: true });
+  }
 });
 
 test('plugin session.deleted event removes spills owned by the ended OpenCode session', () => {

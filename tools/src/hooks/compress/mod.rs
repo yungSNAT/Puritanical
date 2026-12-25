@@ -5,13 +5,16 @@
 //! calling `puritanical-core` natively with zero WASM overhead.
 
 mod parse;
+mod spill;
 mod state;
 
 pub use parse::{command_of, extract_text, powershell_command, rebuild_response, utf16_len};
+pub use spill::{
+    SPILL_DIR, SPILL_KEEP, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget, clear_session_spills,
+    prune_spill_with, spill, spill_for_session,
+};
 pub use state::{
-    DEDUP_DIR, DEDUP_MIN, DEDUP_SESSION_KEEP, SPILL_DIR, SPILL_KEEP, SPILL_MAX_AGE_MS,
-    SPILL_MAX_BYTES, SpillBudget, clear_session_spills, dedup_check, prune_spill_with,
-    record_savings, sha256_hex, spill, spill_for_session,
+    DEDUP_DIR, DEDUP_MIN, DEDUP_SESSION_KEEP, dedup_check, record_savings, sha256_hex,
 };
 
 use crate::hooks::config::{
@@ -19,12 +22,12 @@ use crate::hooks::config::{
     read_flag,
 };
 use crate::js;
-use parse::{command_filter, from_u16, to_u16};
+use parse::{command_filter, finish_claude_output, finish_copilot_output, from_u16, to_u16};
 use puritanical_core::compress::{
     bound_for_opencode as core_bound_for_opencode, compress as core_compress, scrub as core_scrub,
     unsafe_tool_name as core_unsafe_tool_name,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use state::dedup_forget_other;
 use std::path::Path;
 
@@ -500,49 +503,4 @@ pub fn handle_hook_stdin(input: &str, env: &Env) -> Option<String> {
         return finish_copilot_output(&payload, &updated, env);
     }
     finish_claude_output(&payload, &updated, env)
-}
-
-fn finish_copilot_output(payload: &Value, updated: &str, env: &Env) -> Option<String> {
-    let tr = payload.get("toolResult")?;
-    let orig = tr.get("textResultForLlm")?.as_str()?;
-    record_savings(
-        utf16_len(orig).saturating_sub(utf16_len(updated)),
-        &copilot_dir(env)?,
-    );
-    let result_type = tr
-        .get("resultType")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("success");
-    Some(js::stringify(
-        &json!({
-            "modifiedResult": {
-                "resultType": result_type,
-                "textResultForLlm": updated,
-            }
-        }),
-        0,
-    ))
-}
-
-fn finish_claude_output(payload: &Value, updated: &str, env: &Env) -> Option<String> {
-    let response = payload
-        .get("tool_response")
-        .filter(|v| !v.is_null())
-        .or_else(|| payload.get("tool_output"))?;
-    let rebuilt = rebuild_response(response, updated)?;
-    let orig = extract_text(response)?;
-    record_savings(
-        utf16_len(&orig).saturating_sub(utf16_len(updated)),
-        &claude_dir(env)?,
-    );
-    Some(js::stringify(
-        &json!({
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "updatedToolOutput": rebuilt,
-            }
-        }),
-        0,
-    ))
 }
