@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_only: ${{ steps.detect.outputs.docs_only == 'true' && 'true' || 'false' }}
+      core_changed: ${{ steps.scope.outputs.core_changed == 'false' && 'false' || 'true' }}
+      macos_changed: ${{ steps.scope.outputs.macos_changed == 'false' && 'false' || 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request'
@@ -45,6 +47,76 @@ jobs:
             exit 0
           fi
           bash .github/scripts/detect-docs-only.sh
+      - name: Classify crate and macOS scope
+        id: scope
+        if: github.event_name == 'pull_request' && steps.detect.outputs.docs_only != 'true'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          emit_full() {
+            {
+              echo "core_changed=true"
+              echo "macos_changed=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [[ ! "$BASE_SHA" =~ ^[0-9a-fA-F]{40}$ || ! "$HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            emit_full
+          fi
+          if ! head_p1=$(git rev-parse --verify -q HEAD^1 2>/dev/null) || ! head_p2=$(git rev-parse --verify -q HEAD^2 2>/dev/null); then
+            emit_full
+          fi
+          if [[ "$head_p1" != "$BASE_SHA" || "$head_p2" != "$HEAD_SHA" ]]; then
+            emit_full
+          fi
+          diff_file=$(mktemp)
+          trap 'rm -f "$diff_file"' EXIT
+          if ! git -c core.quotepath=false diff -z --no-renames --name-only "$head_p1" HEAD > "$diff_file" 2>/dev/null; then
+            emit_full
+          fi
+          check_macos_blob() {
+            local rev=$1 path=$2
+            if ! git cat-file -e "${rev}:${path}" 2>/dev/null; then
+              return 1
+            fi
+            local content
+            if ! content=$(git show "${rev}:${path}" 2>/dev/null); then
+              emit_full
+            fi
+            grep -Eqi 'macos|apple|target_os|cfg\(.*unix' <<< "$content"
+          }
+          count=0
+          core_changed=false
+          macos_changed=false
+          while IFS= read -r -d '' path; do
+            count=$((count + 1))
+            case "$path" in
+              .github/scripts/*|.github/workflows/rust.yml|.github/workflows/test.yml|codecov.yml)
+                core_changed=true
+                macos_changed=true
+                ;;
+              core/*|fuzz/*|hooks/puritanical-core.wasm|tests/fixtures/*)
+                core_changed=true
+                ;;
+              tools/src/mcp*.rs|tools/Cargo.toml|tools/Cargo.lock|tools/clippy.toml|tools/.cargo/*|tools/rust-toolchain|tools/rust-toolchain.toml)
+                macos_changed=true
+                ;;
+              tools/*.rs)
+                if check_macos_blob HEAD "$path" || check_macos_blob "$head_p1" "$path"; then
+                  macos_changed=true
+                fi
+                ;;
+            esac
+          done < "$diff_file"
+          if [[ "$count" -eq 0 ]]; then
+            emit_full
+          fi
+          {
+            echo "core_changed=$core_changed"
+            echo "macos_changed=$macos_changed"
+          } >> "$GITHUB_OUTPUT"
       - name: Run full workflow on non-pull_request trigger
         if: github.event_name != 'pull_request'
         run: echo "docs_only=false (non-pull_request trigger always runs full Rust workflow)"
@@ -52,7 +124,7 @@ jobs:
   core:
     name: core (${{ matrix.os }})
     needs: changes
-    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true'
+    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.core_changed != 'false'
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -127,8 +199,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Hosted Macs are scarce, so pull requests leave them to main.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # Hosted Macs are scarce, so pull requests run macOS only when macOS-gated
+        # files or Rust toolchain/lockfiles change; main always runs all 3 OSes.
+        os: ${{ fromJSON((github.event_name == 'pull_request' && needs.changes.outputs.macos_changed == 'false') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -188,7 +261,7 @@ jobs:
   # whilst test code runs; the same rule as the Node upload in test.yml.
   upload:
     needs: [changes, core, check]
-    if: github.event_name != 'schedule' && needs.changes.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' && needs.check.result == 'success' && (needs.core.result == 'success' || needs.core.result == 'skipped') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -205,7 +278,7 @@ jobs:
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          files: rust-coverage.lcov,core-coverage.lcov
+          files: ${{ needs.core.result == 'success' && 'rust-coverage.lcov,core-coverage.lcov' || 'rust-coverage.lcov' }}
           disable_search: true
           fail_ci_if_error: true
 
