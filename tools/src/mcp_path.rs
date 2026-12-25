@@ -62,11 +62,10 @@ pub(super) fn path_names_open_file(
     };
     let mut parts = Vec::new();
     for component in rel.components() {
-        match component {
-            Component::Normal(segment) => parts.push(segment),
-            Component::CurDir => {}
-            _ => return Ok(false),
-        }
+        let Component::Normal(segment) = component else {
+            return Ok(false);
+        };
+        parts.push(segment);
     }
     let Some((file, dirs)) = parts.split_last() else {
         return Ok(false);
