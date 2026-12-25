@@ -197,10 +197,23 @@ fn swap(tmp: &Path, path: &Path, meta: Option<&fs::Metadata>) -> Result<(), Stri
         fs::set_permissions(tmp, m.permissions()).map_err(io(tmp))?;
     }
     // Elsewhere a rename replaces a link in one step, without following it.
+    // On Windows try direct rename first (atomic on Win10+ NTFS); fall back
+    // to unlinking an existing symlink only if rename fails.
     #[cfg(windows)]
-    if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
-        remove_entry(path, m)?;
+    {
+        step()?;
+        match fs::rename(tmp, path) {
+            Ok(()) => Ok(()),
+            Err(err) => {
+                if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
+                    remove_entry(path, m)?;
+                    return fs::rename(tmp, path).map_err(io(path));
+                }
+                Err(io(path)(err))
+            }
+        }
     }
+    #[cfg(not(windows))]
     rename(tmp, path)
 }
 
@@ -542,7 +555,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         ))?;
         // A link put back by an earlier step is not written through either.
         beneath_no_link(root, &e.files[*n])?;
-        put_back(path, orig)?;
+        put_back(root, &e.files, path, orig)?;
     }
     remove(&dir)?;
     Ok(plan.len())
@@ -550,7 +563,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
 
 /// Gives `path` its state `orig`: a file's bytes, a symbolic link's target,
 /// or nothing. A link in the way is replaced, never followed.
-fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
+fn put_back(root: &Path, planned: &[String], path: &Path, orig: &Node) -> Result<(), String> {
     let parent = path.parent().unwrap_or(Path::new("."));
     match orig {
         Node::File(o) if !matches!(look(path), Node::File(b) if b == *o) => {
@@ -559,7 +572,7 @@ fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
         }
         Node::Link(t) if !matches!(look(path), Node::Link(b) if b == *t) => {
             fs::create_dir_all(parent).map_err(io(path))?;
-            make_link(path, t)?;
+            make_link(root, planned, path, t)?;
         }
         Node::File(_) | Node::Link(_) | Node::Other => {}
         // Flushed before the journal goes, so a crash never brings the file back without it.

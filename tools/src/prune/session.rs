@@ -224,11 +224,22 @@ impl Session<'_> {
 /// Bytes and whether they are a symbolic link's target, or nothing.
 type Before = Option<(Vec<u8>, bool)>;
 
+#[cfg(unix)]
+fn git_uses_symlinks(_root: &Path, _env: &HashMap<String, String>) -> bool {
+    true
+}
+
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+fn git_uses_symlinks(root: &Path, env: &HashMap<String, String>) -> bool {
+    git(root, env, &["config", "--bool", "core.symlinks"]).is_ok_and(|v| v.trim() == "true")
+}
+
 /// The state of `path` before the run, as bytes and whether they are a
 /// symbolic link's target: prune's copy when `ours`, else Git's checkout from
 /// `tree` (the index can hold the check's own staging), or none if that tree
 /// lacks it. The inner error names a submodule in `tree`, which the journal
-/// does not hold (nor a symbolic link, off Unix, where it cannot put one back).
+/// does not hold (nor a symbolic link on systems that cannot restore one).
 fn orig_before(
     (root, env, tree): (&Path, &HashMap<String, String>, &str),
     orig: &BTreeMap<String, String>,
@@ -249,15 +260,18 @@ fn orig_before(
             let spec = format!("{tree}:{path}");
             git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some((b, false))))
         }
-        // A link's blob is its target.
-        Some("120000") if cfg!(unix) => {
+        // A link's blob is its target; on Windows Git checks out 120000 as a
+        // plain file unless `core.symlinks` is true.
+        #[cfg(any(unix, windows))]
+        Some("120000") => {
             let spec = format!("{tree}:{path}");
-            git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
+            let as_link = git_uses_symlinks(root, env);
+            git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, as_link))))
         }
         Some("160000") => Ok(Err(format!(
             "{path}: a submodule in Git, which prune does not journal"
         ))),
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         Some("120000") => Ok(Err(format!(
             "{path}: a symbolic link in Git, which prune does not journal"
         ))),
@@ -267,9 +281,9 @@ fn orig_before(
 }
 
 /// The warning for a link prune did not journal: above `path`, where `git
-/// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
-/// it, or where the check left a folder at `path`: `link` is the index of
-/// `path`'s first link part.
+/// status` did not list it, or on unsupported systems at `path` itself, so
+/// `undo` will refuse it, or where the check left a folder at `path`: `link`
+/// is the index of `path`'s first link part.
 fn unjournalled(
     full: &Path,
     path: &str,
@@ -284,12 +298,12 @@ fn unjournalled(
     let parts: Vec<&str> = path.split(std::path::is_separator).collect();
     let i = link?;
     if i + 1 == parts.len() {
-        // The link at `path` itself, which prune journals on Unix only.
-        #[cfg(not(unix))]
+        // The link at `path` itself, which prune journals on Unix and Windows.
+        #[cfg(not(any(unix, windows)))]
         return Some(format!(
             "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
         ));
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         return None;
     }
     let above = parts[..=i].join("/");

@@ -174,14 +174,42 @@ fn undo_restores_what_the_run_began_with_whatever_the_check_staged() {
     }
 }
 
+#[cfg(unix)]
+fn make_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, _is_dir: bool) -> bool {
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    true
+}
+
+#[cfg(windows)]
+fn make_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
+    let made = if is_dir {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    made.is_ok()
+}
+
+fn can_symlink() -> bool {
+    let d = tempfile::tempdir().expect("probe");
+    make_symlink("t", d.path().join("l"), false)
+}
+
 /// Safety property: a symbolic link a check makes is journalled as a link
 /// (never followed), and `undo` removes it, leaving the tree as it began.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_link_the_check_makes_is_journalled_and_undo_removes_it() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
-    let out = once_cut(dir, "ln -s other.txt link.txt");
+    git(dir, &["config", "core.symlinks", "true"]);
+    let out = once_cut(
+        dir,
+        "MSYS=winsymlinks:nativestrict ln -s other.txt link.txt",
+    );
     assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO));
     let undo = prune(dir, &["undo"]);
     assert_eq!(undo.code, 0, "{}", undo.stderr);
@@ -194,20 +222,33 @@ const NOT_JOURNALLED: &str = "a submodule in Git, which prune does not journal";
 /// Safety property: a tracked symbolic link the check removes or retargets
 /// comes back as the same link (its target from Git), never as a file holding
 /// the target's bytes, and `undo` leaves nothing for `git status`.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_tracked_link_the_check_changes_is_put_back_as_a_link() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
-    std::os::unix::fs::symlink("other.txt", dir.join("link.txt")).expect("symlink");
+    git(dir, &["config", "core.symlinks", "true"]);
+    let nested = if cfg!(windows) {
+        "src\\lib.rs"
+    } else {
+        "src/lib.rs"
+    };
+    assert!(make_symlink(nested, dir.join("link.txt"), false));
     commit(dir);
-    for script in ["rm link.txt", "ln -sfn src/lib.rs link.txt"] {
+    for script in [
+        "rm link.txt",
+        "rm link.txt && MSYS=winsymlinks:nativestrict ln -s other.txt link.txt",
+    ] {
         let out = once_cut(dir, script);
         assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO), "{script}");
         let undo = prune(dir, &["undo"]);
         assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
         let target = fs::read_link(dir.join("link.txt")).expect("still a link");
-        assert_eq!(target, Path::new("other.txt"), "{script}");
+        assert_eq!(target, Path::new(nested), "{script}");
+        assert_eq!(read(dir, "link.txt"), LIB_D, "{script}");
         clean(dir);
     }
 }
@@ -359,18 +400,22 @@ fn a_corrupted_journal_index_is_detected_and_repaired() {
     clean(dir);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn journal_repair_never_follows_symlinked_subfolders_or_files() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
+    git(dir, &["config", "core.symlinks", "true"]);
     let ext = tempfile::tempdir().expect("ext dir");
     let sentinel = ext.path().join("0");
     write(&sentinel, "SENTINEL");
 
+    let ext_s = ext.path().display().to_string().replace('\\', "/");
     let script = format!(
-        "rm -rf .puritanical-prune/orig && ln -s '{}' .puritanical-prune/orig && echo y >> other.txt",
-        ext.path().display()
+        "rm -rf .puritanical-prune/orig && MSYS=winsymlinks:nativestrict ln -s '{ext_s}' .puritanical-prune/orig && echo y >> other.txt"
     );
     let out = once_cut(dir, &script);
     assert_eq!(
@@ -382,9 +427,9 @@ fn journal_repair_never_follows_symlinked_subfolders_or_files() {
     assert_eq!(read(dir, "other.txt"), "x\n");
     clean(dir);
 
+    let sent_s = sentinel.display().to_string().replace('\\', "/");
     let script = format!(
-        "rm .puritanical-prune/orig/0 && ln -s '{}' .puritanical-prune/orig/0",
-        sentinel.display()
+        "rm .puritanical-prune/orig/0 && MSYS=winsymlinks:nativestrict ln -s '{sent_s}' .puritanical-prune/orig/0"
     );
     let out = once_cut(dir, &script);
     assert_eq!(
@@ -395,9 +440,12 @@ fn journal_repair_never_follows_symlinked_subfolders_or_files() {
     clean(dir);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn undo_refuses_a_symlinked_journal_file() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
     let ext = tempfile::tempdir().expect("ext dir");
@@ -406,8 +454,11 @@ fn undo_refuses_a_symlinked_journal_file() {
     let mut j = Journal::create(dir).expect("create");
     j.write("other.txt", b"y\n").expect("write");
     fs::remove_file(dir.join(".puritanical-prune/journal.json")).expect("rm index");
-    std::os::unix::fs::symlink(&sentinel, dir.join(".puritanical-prune/journal.json"))
-        .expect("symlink");
+    assert!(make_symlink(
+        &sentinel,
+        dir.join(".puritanical-prune/journal.json"),
+        false
+    ));
     assert!(prune(dir, &["undo"]).stderr.contains("is not a plain file"));
     fs::remove_file(dir.join(".puritanical-prune/journal.json")).expect("rm link");
     j.repair(
@@ -419,19 +470,23 @@ fn undo_refuses_a_symlinked_journal_file() {
     clean(dir);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn replacing_an_existing_file_with_a_symlink_restores_it_and_removes_the_link() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
+    git(dir, &["config", "core.symlinks", "true"]);
     for (script, target, expect) in [
         (
-            "rm other.txt && ln -s src/lib.rs other.txt",
+            "rm other.txt && MSYS=winsymlinks:nativestrict ln -s src/lib.rs other.txt",
             "other.txt",
             "x\n",
         ),
         (
-            "rm src/lib.rs && ln -s other.txt src/lib.rs",
+            "rm src/lib.rs && MSYS=winsymlinks:nativestrict ln -s other.txt src/lib.rs",
             "src/lib.rs",
             LIB_D,
         ),
@@ -446,9 +501,12 @@ fn replacing_an_existing_file_with_a_symlink_restores_it_and_removes_the_link() 
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn replacing_a_tracked_directory_with_a_symlink_or_file_restores_it() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo(&[
         ("Cargo.toml", MANIFEST),
         (".gitignore", IGNORE),
@@ -457,8 +515,12 @@ fn replacing_a_tracked_directory_with_a_symlink_or_file_restores_it() {
         ("sub/a.txt", "a\n"),
     ]);
     let dir = d.path();
+    git(dir, &["config", "core.symlinks", "true"]);
 
-    let out = once_cut(dir, "rm -rf sub && ln -s src sub");
+    let out = once_cut(
+        dir,
+        "rm -rf sub && MSYS=winsymlinks:nativestrict ln -s src sub",
+    );
     assert_eq!(out.stderr, stopped("sub/a.txt, sub", FOR_UNDO));
     let undo = prune(dir, &["undo"]);
     assert_eq!(undo.code, 0, "{}", undo.stderr);
@@ -477,17 +539,20 @@ fn replacing_a_tracked_directory_with_a_symlink_or_file_restores_it() {
     clean(dir);
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn baseline_error_is_preserved_when_journal_clear_refuses_a_symlink() {
+    if !can_symlink() {
+        return;
+    }
     let d = repo_d();
     let dir = d.path();
     let ext = tempfile::tempdir().expect("ext dir");
     let sentinel = ext.path().join("0");
     write(&sentinel, "SENTINEL");
+    let ext_s = ext.path().display().to_string().replace('\\', "/");
     let alias = format!(
-        "alias.chk=!rm -rf .puritanical-prune/orig && ln -s '{}' .puritanical-prune/orig && exit 1",
-        ext.path().display()
+        "alias.chk=!rm -rf .puritanical-prune/orig && MSYS=winsymlinks:nativestrict ln -s '{ext_s}' .puritanical-prune/orig && exit 1"
     );
     let out = prune(dir, &["--apply", "--", "git", "-c", &alias, "chk"]);
     assert!(
