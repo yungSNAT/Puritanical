@@ -855,4 +855,31 @@ test('plugin hooks leave output alone when reading it throws', async () => {
   await hooks['tool.execute.after']({ tool: 'bash', sessionID: 's', callID: 'c', args: {} }, broken);
   const messages = [{ get parts() { throw new Error('unreadable parts'); } }];
   await hooks['experimental.chat.messages.transform']({}, { messages });
+  await hooks.event({ event: { type: 'session.updated' } });
+  await hooks.event({ get event() { throw new Error('unreadable event'); } });
+});
+
+test('plugin session.deleted event removes spills owned by the ended OpenCode session', () => {
+  const root = makeTempDir('puritanical-oc-session-end-');
+  try {
+    const pluginPath = under(__dirname, '..', '.opencode', 'plugins', 'puritanical.mjs');
+    const probe = `
+      const big1 = Array.from({length:220},(_,i)=>'s1 line '+i+' '+'x'.repeat(80)).join('\\n');
+      const big2 = Array.from({length:220},(_,i)=>'s2 line '+i+' '+'y'.repeat(80)).join('\\n');
+      import(${JSON.stringify('file://' + pluginPath)}).then(async (m) => {
+        const hooks = await m.default({});
+        await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'oc-s1', callID: 'c1' }, { output: big1 });
+        await hooks['tool.execute.after']({ tool: 'bash', sessionID: 'oc-s2', callID: 'c2' }, { output: big2 });
+        await hooks.event({ event: { type: 'session.deleted', properties: { info: { id: 'oc-s1' } } } });
+        await hooks.event({ event: { type: 'session.deleted', properties: { sessionID: 'oc-s2' } } });
+        process.stdout.write('DONE');
+      });
+    `;
+    const env = { ...process.env, OPENCODE_CONFIG_DIR: root, XDG_CONFIG_HOME: '', PURITANICAL_STATE_DIR: '' };
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', env });
+    assert.equal(result.stdout, 'DONE', result.stderr);
+    assert.deepEqual(listDir(under(root, 'puritanical-spill')), [], 'session.deleted must remove spill files and session indexes');
+  } finally {
+    remove(root, { recursive: true, force: true });
+  }
 });

@@ -4,11 +4,12 @@
 
 use puritanical_core::compress::duplicate_marker;
 use puritanical_tools::hooks::compress::{
-    DEFAULT_HEAD_LINES, DEFAULT_MAX_CHARS, DEFAULT_TAIL_LINES, Limits, OpenCodeInput, command_of,
+    DEFAULT_HEAD_LINES, DEFAULT_MAX_CHARS, DEFAULT_TAIL_LINES, Limits, OpenCodeInput,
+    SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget, clear_session_spills, command_of,
     compress_for_opencode, copilot_tool_allowed, dedup_check, env_tool_list, extract_text,
     handle_hook_stdin, is_copilot_payload, limits_for, opencode_tool_allowed, powershell_command,
-    process_payload, rebuild_response, record_savings, sha256_hex, spill, tool_allowed, transform,
-    unsafe_tool_name, utf16_len,
+    process_payload, prune_spill_with, rebuild_response, record_savings, sha256_hex, spill,
+    spill_for_session, tool_allowed, transform, unsafe_tool_name, utf16_len,
 };
 use puritanical_tools::hooks::config::Env;
 use serde_json::json;
@@ -265,6 +266,76 @@ fn spill_and_pruning() {
     let reused = spill(&big, &u16_big, "Bash", dir.path(), &env).unwrap();
     assert_eq!(reused, kept);
     assert!(reused.is_file());
+}
+
+#[test]
+fn spill_session_end_removes_exclusive_files_and_keeps_shared() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::new();
+    clear_session_spills(dir.path(), Some("missing-dir"));
+    assert!(!dir.path().join("puritanical-spill").exists());
+
+    let excl = format!("exclusive {}", "a".repeat(3000));
+    let shared = format!("shared {}", "b".repeat(3000));
+    let other = format!("other {}", "c".repeat(3000));
+    let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let p_excl = spill_for_session(&excl, &u(&excl), "Bash", dir.path(), Some("sa"), &env).unwrap();
+    let p_shared =
+        spill_for_session(&shared, &u(&shared), "Bash", dir.path(), Some("sa"), &env).unwrap();
+    let _ = spill_for_session(&shared, &u(&shared), "Bash", dir.path(), Some("sb"), &env).unwrap();
+    let p_other =
+        spill_for_session(&other, &u(&other), "Bash", dir.path(), Some("sb"), &env).unwrap();
+
+    clear_session_spills(dir.path(), Some("sa"));
+    assert!(!p_excl.exists());
+    assert!(p_shared.exists());
+    assert!(p_other.exists());
+}
+
+#[test]
+fn spill_prune_enforces_byte_cap_and_age_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = Env::new();
+    let old_text = format!("old {}", "b".repeat(3000));
+    let keep_text = format!("keep {}", "c".repeat(3000));
+    let u = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+    let p_old = spill(&old_text, &u(&old_text), "Bash", dir.path(), &env).unwrap();
+    let p_keep = spill(&keep_text, &u(&keep_text), "Bash", dir.path(), &env).unwrap();
+
+    let sdir = dir.path().join("puritanical-spill");
+    let keep_name = p_keep.file_name().unwrap().to_str().unwrap();
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    prune_spill_with(
+        &sdir,
+        dir.path(),
+        Some(keep_name),
+        None,
+        SpillBudget {
+            current_ms: now_ms,
+            max_age_ms: SPILL_MAX_AGE_MS,
+            max_bytes: 100,
+            max_count: 40,
+        },
+    );
+    assert!(p_keep.exists());
+    assert!(!p_old.exists());
+
+    prune_spill_with(
+        &sdir,
+        dir.path(),
+        None,
+        None,
+        SpillBudget {
+            current_ms: now_ms + SPILL_MAX_AGE_MS + 60_000,
+            max_age_ms: SPILL_MAX_AGE_MS,
+            max_bytes: SPILL_MAX_BYTES,
+            max_count: 40,
+        },
+    );
+    assert!(!p_keep.exists());
 }
 
 #[test]

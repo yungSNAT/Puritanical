@@ -176,6 +176,38 @@ test('parity: compress-output sequential dedup matches Node (same tool_use_id vs
   );
 });
 
+test('parity: session spill index sorting matches Node byte-for-byte across ASCII punctuation and case', { skip: !RUST_BIN }, (t) => {
+  const nodeRoot = tempRoot(t, 'pur-par-spill-node-');
+  const rustRoot = tempRoot(t, 'pur-par-spill-rust-');
+  setupClaude(nodeRoot, 'on');
+  setupClaude(rustRoot, 'on');
+  const nEnv = baseEnv(nodeRoot);
+  const rEnv = baseEnv(rustRoot);
+  for (const [tool, tag] of [
+    ['mcp__srv__tool', 'under'],
+    ['mcp__srv-tool', 'dash'],
+    ['Bash', 'upper'],
+  ]) {
+    const input = JSON.stringify({
+      tool_name: tool,
+      tool_response: bigOutput(400, tag),
+      session_id: 's-parity',
+    });
+    const nr = invoke(process.execPath, [NODE_COMPRESS], input, nEnv);
+    const rr = invoke(RUST_BIN, ['hook', 'compress-output'], input, rEnv);
+    assert.equal(rr.status, nr.status, tool);
+    assert.equal(normalizeRoot(rr.stdout, rustRoot), normalizeRoot(nr.stdout, nodeRoot), tool);
+  }
+  const nSpill = under(nodeRoot, 'claude', 'puritanical-spill');
+  const rSpill = under(rustRoot, 'claude', 'puritanical-spill');
+  const nf = [...listDir(nSpill)].sort();
+  const rf = [...listDir(rSpill)].sort();
+  assert.deepEqual(rf, nf);
+  for (const f of nf) {
+    assert.equal(readText(under(rSpill, f)), readText(under(nSpill, f)), `spill file ${f}`);
+  }
+});
+
 test('parity: hook run dependency guard, Antigravity no-op and wrapped runner match Node', { skip: !RUST_BIN }, (t) => {
   const depCases = [
     ['deny npm install', { tool_name: 'Bash', tool_input: { command: 'npm install lodash' } }, { PURITANICAL_GUARD_DEPS: '1' }],

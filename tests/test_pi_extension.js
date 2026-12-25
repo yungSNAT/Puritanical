@@ -401,3 +401,26 @@ test('sessionEntries survives a missing ctx, a null manager, and a throwing read
   // A reader returning null must not become a crash downstream either.
   assert.deepEqual(sessionEntries({ sessionManager: { getBranch: () => null } }, 'getBranch'), []);
 });
+
+test('session_shutdown removes recovery spill files created during that Pi session', async () => {
+  const { exists, makeTempDir, remove, under } = require('./helpers/sandbox');
+  const claudeDir = makeTempDir('puritanical-pi-spill-');
+  const savedClaude = process.env.CLAUDE_CONFIG_DIR;
+  process.env.CLAUDE_CONFIG_DIR = claudeDir;
+  process.env.PURITANICAL_DEFAULT_MODE = 'on';
+  try {
+    const h = makeHarness();
+    await start(h);
+    const res = await h.handlers.get('tool_result')(toolEvent('bash', bigOutput()), h.ctx);
+    const match = res && res.content[0].text.match(/Full output: (\S+)/);
+    assert.ok(match, 'expected spill path in elided Pi output');
+    assert.equal(exists(match[1]), true);
+    await h.handlers.get('session_shutdown')({}, h.ctx);
+    assert.equal(exists(match[1]), false, 'Pi session_shutdown must remove session spill');
+    assert.equal(exists(under(claudeDir, 'puritanical-spill')), true);
+  } finally {
+    if (savedClaude === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = savedClaude;
+    remove(claudeDir, { recursive: true, force: true });
+  }
+});
