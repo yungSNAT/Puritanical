@@ -122,6 +122,149 @@ test('unit: lineSplitter preserves split CRLF, multi-line chunks, rest and size 
   assert.equal(sp2.size, 0);
 });
 
+test('unit: lineSplitter bounds memory past MAX_PENDING_LINE and streams oversized lines untouched', () => {
+  const { lineSplitter, MAX_PENDING_LINE } = require('../hooks/puritanical-mcp-proxy');
+  // 20 MiB single line without newline in 64 KiB chunks: buffered size never exceeds MAX_PENDING_LINE.
+  const lines = [];
+  let overflowBytes = 0;
+  let maxSeenSize = 0;
+  const sp = lineSplitter(
+    (line) => lines.push(line),
+    MAX_PENDING_LINE,
+    (raw) => { overflowBytes += raw.length; },
+  );
+  const block = 'x'.repeat(64 * 1024);
+  for (let i = 0; i < 320; i++) {
+    sp.push(block);
+    if (sp.size > maxSeenSize) maxSeenSize = sp.size;
+  }
+  const rem = sp.rest();
+  assert.equal(lines.length, 0);
+  assert.ok(maxSeenSize <= MAX_PENDING_LINE, `size exceeded cap: ${maxSeenSize}`);
+  assert.equal(overflowBytes + rem.length, 320 * 64 * 1024);
+
+  // Small maxLine: multi-chunk overflow with CRLF, single-chunk overflow with LF, and silent drop (no onOverflow).
+  const gotLines = [];
+  const gotOver = [];
+  const small = lineSplitter((l, eol) => gotLines.push([l, eol]), 16, raw => gotOver.push(raw));
+  small.push('a'.repeat(10));
+  small.push('b'.repeat(10));
+  small.push('c'.repeat(5));
+  small.push('\r\nok\n');
+  small.push('z'.repeat(20) + '\nnext\n');
+  assert.equal(gotOver.join(''), 'a'.repeat(10) + 'b'.repeat(10) + 'c'.repeat(5) + '\r\n' + 'z'.repeat(20) + '\n');
+  assert.deepEqual(gotLines, [['ok', '\n'], ['next', '\n']]);
+
+  const silentLines = [];
+  const silent = lineSplitter(l => silentLines.push(l), 16);
+  silent.push('a'.repeat(10));
+  silent.push('b'.repeat(10));
+  silent.push('c'.repeat(5));
+  silent.push('\nafter1\n' + 'z'.repeat(20) + '\nafter2\n');
+  assert.deepEqual(silentLines, ['after1', 'after2']);
+});
+
+test('unit: rewriteLine splices content[].text without altering structuredContent or precision outside it', () => {
+  const { rewriteLine, observeRequest } = require('../hooks/puritanical-mcp-proxy');
+  const pending = new Map();
+  const bigText = Array.from({ length: 400 }, (_, i) => `log line ${i} ${'a'.repeat(40)}`).join('\n');
+  const bigJson = JSON.stringify(bigText);
+
+  // Concurrent >2^53 numeric ids (9007199254740992 read_file vs 9007199254740993 run_logs) and non-finite ids never collide.
+  observeRequest('{"jsonrpc":"2.0","id":9007199254740992,"method":"tools/call","params":{"name":"read_file"}}', pending);
+  observeRequest('{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/call","params":{"name":"run_logs"}}', pending);
+  observeRequest('{"jsonrpc":"2.0","id":1e400,"method":"tools/call","params":{"name":"read_file"}}', pending);
+  observeRequest('{"jsonrpc":"2.0","id":1e500,"method":"tools/call","params":{"name":"run_logs"}}', pending);
+  observeRequest('{"jsonrpc":"2.0","id":null,"method":"tools/call","params":{"name":"run_logs"}}', pending);
+  observeRequest('[{"jsonrpc":"2.0","id":9007199254740994,"method":"tools/call","params":{"name":"run_logs"}}]', pending);
+  observeRequest('{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9007199254740994}}', pending);
+  observeRequest('not json tools/call', pending);
+  const readFileResp = '{"jsonrpc":"2.0","id":9007199254740992,"result":{"content":[{"type":"text","text":' + bigJson + '}]}}';
+  const rawResp = '{"jsonrpc": "2.0", "id": 9007199254740993, "result": {'
+    + '"structuredContent": {"id": 9007199254740993, "ratio": 1.0, "neg": -0, "huge": 1e400, "arr": [1, "x\\"}"], "dup": 1, "dup": 2}, '
+    + '"_meta": {"ts": 9007199254740995, "ok": true, "nil": null}, '
+    + '"content": [{"type": "image", "data": "abc"}, {"type": "text", "text": ' + bigJson + '}]}}';
+  const infReadResp = '{"jsonrpc":"2.0","id":1e400,"result":{"content":[{"type":"text","text":' + bigJson + '}]}}';
+  const infLogsResp = '{"jsonrpc":"2.0","id":1e500,"result":{"content":[{"type":"text","text":' + bigJson + '}]}}';
+  const cancelledBigResp = '{"jsonrpc":"2.0","id":9007199254740994,"result":{"content":[{"type":"text","text":' + bigJson + '}]}}';
+  const prevState = process.env.PURITANICAL_STATE_DIR;
+  process.env.PURITANICAL_STATE_DIR = process.cwd();
+  try {
+    assert.equal(rewriteLine(readFileResp, pending), readFileResp, '9007199254740992 read_file stays untouched');
+    assert.equal(rewriteLine(infReadResp, pending), infReadResp, '1e400 read_file does not collide with 1e500');
+    assert.equal(rewriteLine(cancelledBigResp, pending), cancelledBigResp, '9007199254740994 cancelled losslessly');
+    const infLogsOut = rewriteLine(infLogsResp, pending);
+    assert.ok(infLogsOut.includes('"id":1e500,') && infLogsOut.includes('[puritanical:'));
+    const out = rewriteLine(rawResp, pending);
+    assert.notEqual(out, rawResp);
+    assert.ok(out.includes('"id": 9007199254740993, "ratio": 1.0, "neg": -0, "huge": 1e400, "arr": [1, "x\\"}"]'));
+    assert.ok(out.includes('"dup": 1, "dup": 2'));
+    assert.ok(out.includes('"ts": 9007199254740995'));
+    assert.ok(out.includes('"id": 9007199254740993, "result":'));
+    const parsed = JSON.parse(out);
+    assert.match(parsed.result.content[1].text, /\[puritanical:/);
+
+    // Batch responses, edge cases (null id, non-object result, non-array content, duplicate text key, already compressed, primitive root).
+    observeRequest(rpc(21, 'tools/call', { name: 'run_logs' }), pending);
+    observeRequest(rpc(22, 'tools/call', { name: 'read_file' }), pending);
+    observeRequest(rpc(23, 'tools/call', { name: 'run_logs' }), pending);
+    observeRequest(rpc(24, 'tools/call', { name: 'run_logs' }), pending);
+    observeRequest(rpc(25, 'tools/call', { name: 'run_logs' }), pending);
+    const batch = '['
+      + 'null,'
+      + '{"jsonrpc":"2.0","id":null,"result":{"content":[{"type":"text","text":' + bigJson + '}]}},'
+      + '{"jsonrpc":"2.0","id":22,"result":{"content":[{"type":"text","text":' + bigJson + '}]}},'
+      + '{"jsonrpc":"2.0","id":23,"result":"not-an-object"},'
+      + '{"jsonrpc":"2.0","id":24,"result":{"content":"not-an-array"}},'
+      + '{"jsonrpc":"2.0","id":25,"result":{"content":[null,{"type":"text","text":"[puritanical: done]"},{"type":"text","text":"a","text":' + bigJson + '},{"type":"text","text":123}]}},'
+      + '{"jsonrpc":"2.0","id":21,"result":{"structuredContent":{"big":9007199254740999},"content":[{"type":"text","text":' + bigJson + '}]}}'
+      + ']';
+    const batchOut = rewriteLine(batch, pending);
+    assert.ok(batchOut.includes('"big":9007199254740999'));
+    const batchParsed = JSON.parse(batchOut);
+    assert.match(batchParsed[6].result.content[0].text, /\[puritanical:/);
+    assert.equal(batchParsed[2].result.content[0].text, bigText);
+
+    observeRequest(rpc(26, 'tools/call', { name: 'run_logs' }), pending);
+    assert.equal(rewriteLine('"result"', pending), '"result"');
+    const noId = '{"result":{"content":[]}}';
+    assert.equal(rewriteLine(noId, pending), noId);
+  } finally {
+    if (prevState === undefined) delete process.env.PURITANICAL_STATE_DIR;
+    else process.env.PURITANICAL_STATE_DIR = prevState;
+  }
+});
+
+test('proxy streams an oversized server response line (> MAX_PENDING_LINE) untouched and keeps serving', () => {
+  const { MAX_PENDING_LINE } = require('../hooks/puritanical-mcp-proxy');
+  const overLen = MAX_PENDING_LINE + 4096;
+  const serverCode = `
+    const chunk = 'x'.repeat(65536);
+    let left = ${overLen};
+    while (left > 0) {
+      const n = Math.min(left, chunk.length);
+      process.stdout.write(n === chunk.length ? chunk : chunk.slice(0, n));
+      left -= n;
+    }
+    process.stdout.write('\\n{"jsonrpc":"2.0","id":1,"result":{"ok":true}}\\n');
+  `;
+  const r = spawnSync(
+    process.execPath,
+    [PROXY, '--', process.execPath, '-e', serverCode],
+    {
+      input: rpc(1, 'initialize', {}) + '\n',
+      encoding: 'utf8',
+      maxBuffer: overLen + 65536,
+      timeout: 20000,
+      env: { ...process.env, PURITANICAL_DEFAULT_MODE: 'on', PURITANICAL_COMPRESS: '', PURITANICAL_STATE_DIR: process.cwd() },
+    },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const nl = r.stdout.indexOf('\n');
+  assert.equal(nl, overLen);
+  assert.equal(r.stdout.slice(nl + 1), '{"jsonrpc":"2.0","id":1,"result":{"ok":true}}\n');
+});
+
 // ── npx @yungsnat/puritanical@latest mcp ──────────────────────────────────────────────────────────
 
 function cli(args, env) {
