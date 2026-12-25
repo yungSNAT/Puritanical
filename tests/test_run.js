@@ -11,7 +11,11 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
 
-const { rewriteCommand, guardedPrograms, antigravityGuarded } = require('../hooks/puritanical-run');
+const {
+  rewriteCommand, guardedPrograms, antigravityGuarded,
+  collectClaudeBashRules, createStreamCapture, filterCapture, loadRunContext, MAX_CAPTURE_BYTES, WINDOW_BYTES,
+} = require('../hooks/puritanical-run');
+const { salvageLine } = require('../hooks/puritanical-core-wasm.cjs');
 
 const RUNNER = path.join(__dirname, '..', 'hooks', 'puritanical-run.js');
 const P = 'RUN ';
@@ -279,6 +283,153 @@ process.stderr.write('warn: flaky\\n'); process.exit(3);`);
   const missing = spawnSync(process.execPath, [RUNNER, '--', 'puritanical-no-such-cmd'], { encoding: 'utf8' });
   assert.equal(missing.status, 127);
   assert.match(missing.stderr, /puritanical-no-such-cmd: command not found/);
+});
+
+test('guardedPrograms: existing unreadable, oversized or malformed settings fail closed', () => {
+  const base = path.resolve('fail-closed');
+  fs.mkdirSync(base, { recursive: true });
+  fs.writeFileSync(path.join(base, 'settings.json'), '{not json');
+  assert.ok(guardedPrograms(null, base).has('*'), 'malformed JSON fails closed');
+
+  const nonObj = path.resolve('non-obj');
+  fs.mkdirSync(nonObj, { recursive: true });
+  fs.writeFileSync(path.join(nonObj, 'settings.json'), 'null');
+  assert.equal(guardedPrograms(null, nonObj).has('*'), false, 'null JSON has no rules');
+
+  const badDir = path.resolve('dir-as-settings');
+  fs.mkdirSync(path.join(badDir, 'settings.json'), { recursive: true });
+  assert.ok(guardedPrograms(null, badDir).has('*'), 'directory at settings path fails closed');
+
+  const big = path.resolve('oversized');
+  fs.mkdirSync(big, { recursive: true });
+  fs.writeFileSync(path.join(big, 'settings.json'), 'x'.repeat(4 * 1024 * 1024 + 1));
+  assert.ok(guardedPrograms(null, big).has('*'), 'oversized settings fails closed');
+
+  const eaccesOut = new Set();
+  collectClaudeBashRules('x', eaccesOut, () => { const e = new Error('denied'); e.code = 'EACCES'; throw e; });
+  assert.ok(eaccesOut.has('*'), 'EACCES fails closed');
+});
+
+test('capture: bounded stream capture, salvage centering, surrogate safety and spill callback', () => {
+  assert.equal(MAX_CAPTURE_BYTES, 4 * 1024 * 1024);
+  assert.equal(WINDOW_BYTES, 64 * 1024);
+
+  // Exact limit stays full, empty chunks and strings accepted.
+  const exact = createStreamCapture({ maxBytes: 8, windowBytes: 16, headLines: 2, onSpill: () => 'unused' });
+  exact.push('');
+  exact.push('abcd');
+  exact.push(Buffer.from('efgh'));
+  const exactRes = exact.finish({ maxChars: 100, headLines: 2, tailLines: 2 });
+  assert.equal(exactRes.overflowed, false);
+  assert.equal(exactRes.buffer.toString('utf8'), 'abcdefgh');
+
+  // salvageLine centering, error-like scrubbing and surrogate-pair boundaries.
+  assert.equal(salvageLine('compiling crate foo'), null);
+  assert.equal(salvageLine('error-like text is ignored'), null);
+  assert.equal(salvageLine('Error: short failure'), 'Error: short failure');
+  const emojiLong = `${'😀'.repeat(120)}Error: boom${'😀'.repeat(120)}`;
+  const centered = salvageLine(emojiLong);
+  assert.ok(centered.startsWith('\u2026') && centered.endsWith('\u2026') && centered.includes('Error: boom'));
+  const startLong = `Error: head${'a'.repeat(350)}`;
+  assert.ok(!salvageLine(startLong).startsWith('\u2026') && salvageLine(startLong).endsWith('\u2026'));
+  const endLong = `${'a'.repeat(350)} Error: tail`;
+  assert.ok(salvageLine(endLong).startsWith('\u2026') && !salvageLine(endLong).endsWith('\u2026'));
+
+  // filterCapture preserves raw output when transform is missing or throws, and returns transformed output otherwise.
+  const okCap = createStreamCapture({ maxBytes: 1024 });
+  okCap.push('hello world\n');
+  assert.equal(filterCapture(okCap, { maxChars: 100, headLines: 2, tailLines: 2 }, null, 'cmd', null).out.toString('utf8'), 'hello world\n');
+  assert.equal(filterCapture(okCap, { maxChars: 100, headLines: 2, tailLines: 2 }, null, 'cmd', () => { throw new Error('boom'); }).out.toString('utf8'), 'hello world\n');
+  assert.equal(filterCapture(okCap, { maxChars: 100, headLines: 2, tailLines: 2 }, null, 'cmd', () => 'hi').out, 'hi\n');
+
+  // Multi-line overflow: head, 12 salvaged errors (limit), tail dedup, spill path.
+  let spilledBytes = 0;
+  const multi = createStreamCapture({
+    maxBytes: 64,
+    windowBytes: 64,
+    headLines: 2,
+    onSpill: (prefix) => { spilledBytes = prefix.length; return '/tmp/Bash-abc123456789.txt'; },
+  });
+  let body = 'head-0\nhead-1\n';
+  for (let i = 0; i < 14; i++) body += `Error: failure ${i} in middle\n`;
+  body += 'tail-0\ntail-1\n';
+  for (let i = 0; i < body.length; i += 17) multi.push(body.slice(i, i + 17));
+  const multiRes = multi.finish({ maxChars: 120, headLines: 2, tailLines: 2 });
+  assert.equal(multiRes.overflowed, true);
+  assert.equal(spilledBytes, 64);
+  assert.match(multiRes.text, /^head-0\nhead-1\n\.\.\. \[puritanical: streamed /);
+  assert.match(multiRes.text, /12 error-like lines \(limit\)\./);
+  assert.match(multiRes.text, /First 64 bytes saved to \/tmp\/Bash-abc123456789\.txt/);
+  assert.ok(multiRes.text.endsWith('tail-0\ntail-1\n'));
+
+  // Giant single line with emojis at cut boundary, throwing onSpill caught, and trailing newline.
+  const single = createStreamCapture({
+    maxBytes: 32,
+    windowBytes: 32,
+    headLines: 2,
+    onSpill: () => { throw new Error('disk full'); },
+  });
+  const giant = `${'😀'.repeat(6)}${'x'.repeat(5000)}${'😀'.repeat(6)}\n`;
+  single.push(giant);
+  const singleRes = single.finish({ maxChars: 22, headLines: 2, tailLines: 2 });
+  assert.equal(singleRes.overflowed, true);
+  assert.equal(singleRes.spillPath, null);
+  assert.match(singleRes.text, /kept head and tail\.\] \.\.\./);
+  assert.ok(singleRes.text.endsWith('\n'));
+
+  // Multi-line with giant first/middle/last lines, no trailing newline, and salvaged line inside tail excluded.
+  const weird = createStreamCapture({ maxBytes: 32, windowBytes: 32, headLines: 1 });
+  weird.push(`${'A'.repeat(40)}\n${'B'.repeat(5000)}\nWarning: mid\n${'Z'.repeat(40)}`);
+  const weirdRes = weird.finish({ maxChars: 20, headLines: 1, tailLines: 1 });
+  assert.ok(weirdRes.text.startsWith('AAAAAAAAAA\n'));
+  assert.match(weirdRes.text, /1 error-like line\(s\) below\./);
+  assert.ok(weirdRes.text.includes('\nWarning: mid\n') && weirdRes.text.endsWith('\nZZZZZZZZZZ'));
+
+  const tailOnly = createStreamCapture({ maxBytes: 16, windowBytes: 128, headLines: 1 });
+  tailOnly.push('h0\nok-1\nok-2\nError: in-tail\ntail-last\n');
+  tailOnly.push('');
+  const tailOnlyRes = tailOnly.finish({ maxChars: 200, headLines: 1, tailLines: 2 });
+  assert.equal(tailOnlyRes.text.includes('error-like'), false);
+  assert.equal(tailOnlyRes.text.split('Error: in-tail').length - 1, 1);
+
+  // tailLines === 0 returns empty tail cleanly (matching Rust), and loadRunContext falls back safely if modules fail.
+  const noTail = createStreamCapture({ maxBytes: 4, windowBytes: 64, headLines: 1 });
+  noTail.push('h0\nm1\nm2\n');
+  assert.match(noTail.finish({ maxChars: 100, headLines: 1, tailLines: 0 }).text, /kept first 1, last 0\./);
+  const fallbackCtx = loadRunContext('/tmp/state', () => { throw new Error('missing wasm'); });
+  assert.equal(fallbackCtx.transform, null);
+  assert.equal(fallbackCtx.onSpill, null);
+  assert.equal(fallbackCtx.dir, '/tmp/state');
+});
+
+test('runner: bounded memory preserves exit code, head, middle error and tail past heap cap', () => {
+  const stateDir = path.resolve('bounded-state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const childCode = `
+    const chunk = 'ok filler line ' + 'x'.repeat(110) + '\\n';
+    const block = chunk.repeat(512);
+    process.stdout.write('HEAD-MARKER-0\\n');
+    for (let i = 0; i < 800; i++) {
+      if (i === 400) process.stdout.write('Error: middle-failure-marker\\n');
+      process.stdout.write(block);
+    }
+    process.stdout.write('TAIL-MARKER-END\\n');
+    process.exitCode = 3;
+  `;
+  const r = spawnSync(
+    process.execPath,
+    ['--max-old-space-size=64', RUNNER, '--state-dir', stateDir, '--', process.execPath, '-e', childCode],
+    { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: stateDir } },
+  );
+  assert.equal(r.status, 3, r.stderr);
+  assert.ok(r.stdout.startsWith('HEAD-MARKER-0\n'), 'head preserved');
+  assert.ok(r.stdout.includes('... [puritanical: streamed '), 'streamed marker emitted');
+  assert.ok(r.stdout.includes('Error: middle-failure-marker'), 'middle error salvaged');
+  assert.ok(r.stdout.endsWith('TAIL-MARKER-END\n'), 'tail preserved');
+  const spillDir = path.join(stateDir, 'puritanical-spill');
+  const spills = fs.readdirSync(spillDir).filter(n => n.endsWith('.txt'));
+  assert.equal(spills.length, 1);
+  assert.equal(fs.statSync(path.join(spillDir, spills[0])).size, MAX_CAPTURE_BYTES);
 });
 
 const { addedPackages } = require('../hooks/puritanical-run');

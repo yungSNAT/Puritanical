@@ -3,6 +3,7 @@
 //! `PreToolUse` command rewriter, Antigravity command rewriter, dependency guard
 //! and wrapped command runner ported from `hooks/puritanical-run.js`.
 
+mod capture;
 mod deps;
 mod exec;
 mod shell;
