@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* global require -- Node.js runtime */
+/* global process, require -- Node.js runtime */
 // Tests for bin/lib/settings.js — the settings.json mutation logic.
 // This touches real user config in production, so the merge/uninstall round
 // trip must be airtight.
@@ -128,9 +128,9 @@ test('readSettings preserves comma-brace sequences inside JSONC strings and drop
 test('writeSettings preserves a symlink to a regular file and refuses dangling or directory symlinks', (t) => {
   fs.mkdirSync('dotfiles');
   const realTarget = path.join('dotfiles', 'settings.json');
-  fs.writeFileSync(realTarget, '{"a":1}\n');
+  fs.writeFileSync(realTarget, '{"a":1}\n'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   try {
-    fs.symlinkSync(realTarget, 'linked.json', 'file');
+    fs.symlinkSync(realTarget, 'linked.json', 'file'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   } catch (error) {
     if (error.code === 'EPERM' || error.code === 'EACCES') {
       t.skip('symlinks require elevated privileges on this host');
@@ -140,11 +140,11 @@ test('writeSettings preserves a symlink to a regular file and refuses dangling o
   }
   S.writeSettings('linked.json', { a: 2 });
   assert.equal(fs.lstatSync('linked.json').isSymbolicLink(), true);
-  assert.equal(fs.realpathSync('linked.json'), fs.realpathSync(realTarget));
-  assert.deepEqual(JSON.parse(fs.readFileSync(realTarget, 'utf8')), { a: 2 });
+  assert.equal(fs.realpathSync('linked.json'), fs.realpathSync(realTarget)); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  assert.deepEqual(JSON.parse(fs.readFileSync(realTarget, 'utf8')), { a: 2 }); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   assert.deepEqual(fs.readdirSync('dotfiles'), ['settings.json']);
 
-  fs.symlinkSync(path.join('dotfiles', 'missing.json'), 'dangling.json', 'file');
+  fs.symlinkSync(path.join('dotfiles', 'missing.json'), 'dangling.json', 'file'); // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   assert.throws(() => S.writeSettings('dangling.json', { a: 3 }), { code: 'ENOENT' });
   assert.equal(fs.lstatSync('dangling.json').isSymbolicLink(), true);
   assert.deepEqual(fs.readdirSync('dotfiles'), ['settings.json']);
