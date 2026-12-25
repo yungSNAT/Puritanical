@@ -3,8 +3,9 @@
 //! Integration tests for spill retention budgets and session-end spill clean-up.
 
 use puritanical_tools::hooks::compress::{
-    SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget, clear_session_spills, prune_spill_with,
-    sha256_hex, spill, spill_for_session,
+    DEFAULT_MAX_CHARS, Limits, OpenCodeInput, SCRUB_MIN, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES,
+    SpillBudget, clear_session_spills, compress_for_opencode, prune_spill_with, sha256_hex, spill,
+    spill_for_session, transform,
 };
 use puritanical_tools::hooks::config::Env;
 use std::fs;
@@ -178,5 +179,55 @@ fn spill_prune_enforces_exact_boundaries_and_age_expiry() {
     );
     assert!(!p_keep.exists());
     assert!(!sdir.join(&keep_sess).exists());
-    assert!(spill(&keep_text, &u16s(&keep_text), "Bash", dir.path(), &env).is_some());
+}
+
+#[test]
+fn spill_sanitises_tool_name_and_guards_empty_or_short_outputs() {
+    let env = Env::new();
+    let dir_name = tempfile::tempdir().unwrap();
+    let keep_text = format!("keep {}", "d".repeat(3000));
+    let custom = spill(
+        &keep_text,
+        &u16s(&keep_text),
+        "my-tool_1",
+        dir_name.path(),
+        &env,
+    )
+    .unwrap();
+    assert!(
+        custom
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("my-tool_1-")
+    );
+
+    let dir_empty = tempfile::tempdir().unwrap();
+    let long_text = format!("line\n{}", "x".repeat(DEFAULT_MAX_CHARS + 500));
+    let _ = transform(
+        &long_text,
+        Limits::default(),
+        Some(""),
+        Some(dir_empty.path()),
+        None,
+        &env,
+    );
+    assert!(!dir_empty.path().join("puritanical-spill").exists());
+
+    let dir_oc = tempfile::tempdir().unwrap();
+    let mid_text = "a".repeat(SCRUB_MIN + 200);
+    let _ = compress_for_opencode(
+        &OpenCodeInput {
+            tool_name: "Bash",
+            text: &mid_text,
+            mode: "on",
+            session_id: Some("s-oc"),
+            call_id: None,
+            command: None,
+            state_dir_override: Some(dir_oc.path()),
+        },
+        &env,
+    );
+    assert!(!dir_oc.path().join("puritanical-spill").exists());
 }

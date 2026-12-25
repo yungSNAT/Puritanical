@@ -18,8 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SPILL_DIR: &str = "puritanical-spill";
 pub const SPILL_KEEP: usize = 40;
-pub const SPILL_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
-pub const SPILL_MAX_BYTES: u64 = 16 * 1024 * 1024;
+pub const SPILL_MAX_AGE_MS: u64 = 86_400_000;
+pub const SPILL_MAX_BYTES: u64 = 16_777_216;
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -122,7 +122,7 @@ fn scan_spill_dir(dir: &Path, keep: Option<&str>) -> Option<SpillScan> {
         .filter_map(|e| e.file_name().into_string().ok().map(|n| (n, e.path())))
     {
         let is_txt = name.ends_with(".txt");
-        let is_sess = !is_txt && is_session_spill_name(&name);
+        let is_sess = is_session_spill_name(&name);
         if !is_txt && !is_sess {
             continue;
         }
@@ -317,6 +317,7 @@ pub fn spill_for_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn spill_helpers_ignore_missing_directories() {
@@ -324,5 +325,107 @@ mod tests {
         let missing = dir.path().join("nope");
         prune_spill(&missing, dir.path(), None, None);
         clear_session_spills(&missing, Some("s1"));
+    }
+
+    #[test]
+    fn spill_name_and_time_validators_cover_boundaries() {
+        assert_eq!(SPILL_MAX_AGE_MS, 86_400_000);
+        assert_eq!(SPILL_MAX_BYTES, 16_777_216);
+        assert!(now_ms() > 1_700_000_000_000);
+
+        assert!(is_hex_lower("0123456789af", 12));
+        assert!(!is_hex_lower("0123456789af", 11));
+        assert!(!is_hex_lower("0123456789AF", 12));
+        assert!(!is_hex_lower("0123456789ag", 12));
+
+        assert!(is_valid_spill_name("Bash-0123456789ab.txt"));
+        assert!(is_valid_spill_name("my_tool-0123456789ab.txt"));
+        assert!(is_valid_spill_name("my-tool-0123456789ab.txt"));
+        assert!(!is_valid_spill_name("-0123456789ab.txt"));
+        assert!(!is_valid_spill_name("bad/x-0123456789ab.txt"));
+        assert!(!is_valid_spill_name("Bash-0123456789AB.txt"));
+        assert!(!is_valid_spill_name("Bash-0123456789ab.log"));
+        assert!(!is_valid_spill_name("Bash0123456789ab.txt"));
+
+        assert!(is_session_spill_name(".session-0123456789ab.json"));
+        assert!(!is_session_spill_name("unrelated.json"));
+        assert!(!is_session_spill_name(".session-0123456789AB.json"));
+    }
+
+    #[test]
+    fn spill_record_deduplicates_and_scan_ignores_non_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let sdir = dir.path().join(SPILL_DIR);
+        fs::create_dir(&sdir).unwrap();
+
+        let sfile =
+            record_session_spill(&sdir, dir.path(), Some("s1"), "a-0123456789ab.txt").unwrap();
+        assert_eq!(
+            record_session_spill(&sdir, dir.path(), Some("s1"), "a-0123456789ab.txt").as_deref(),
+            Some(sfile.as_str())
+        );
+        record_session_spill(&sdir, dir.path(), Some("s1"), "b-0123456789ab.txt").unwrap();
+        assert_eq!(
+            read_session_spill_list(&sdir.join(&sfile)),
+            vec!["a-0123456789ab.txt", "b-0123456789ab.txt"]
+        );
+
+        fs::write(sdir.join("a-0123456789ab.txt"), "payload").unwrap();
+        fs::write(sdir.join("unrelated.json"), "{}").unwrap();
+        fs::create_dir(sdir.join("dir-0123456789ab.txt")).unwrap();
+
+        let scan = scan_spill_dir(&sdir, None).unwrap();
+        assert_eq!(scan.texts.len(), 1);
+        assert_eq!(scan.texts[0].name, "a-0123456789ab.txt");
+        assert_eq!(scan.sessions.len(), 1);
+    }
+
+    #[test]
+    fn spill_age_boundaries_are_exact_and_real_clock_expires_old_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let sdir = dir.path().join(SPILL_DIR);
+        fs::create_dir(&sdir).unwrap();
+        let sfile =
+            record_session_spill(&sdir, dir.path(), Some("s1"), "a-0123456789ab.txt").unwrap();
+        let sess_path = sdir.join(&sfile);
+        let txt_path = sdir.join("a-0123456789ab.txt");
+        let unrelated = sdir.join("unrelated.json");
+        fs::write(&txt_path, "payload").unwrap();
+        fs::write(&unrelated, "{}").unwrap();
+
+        let old_time = SystemTime::now() - Duration::from_secs(60);
+        fs::File::options()
+            .write(true)
+            .open(&sess_path)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+        let sess_ms = mtime_ms(&fs::metadata(&sess_path).unwrap());
+        let txt_ms = mtime_ms(&fs::metadata(&txt_path).unwrap());
+        assert!(txt_ms > sess_ms);
+
+        let budget = |current_ms| SpillBudget {
+            current_ms,
+            max_age_ms: 5_000,
+            max_bytes: SPILL_MAX_BYTES,
+            max_count: SPILL_KEEP,
+        };
+        prune_spill_with(&sdir, dir.path(), None, None, budget(sess_ms + 5_000));
+        assert!(txt_path.exists() && sess_path.exists() && unrelated.exists());
+
+        prune_spill_with(&sdir, dir.path(), None, None, budget(sess_ms + 5_001));
+        assert!(txt_path.exists() && !sess_path.exists());
+
+        prune_spill_with(&sdir, dir.path(), None, None, budget(txt_ms + 5_000));
+        assert!(txt_path.exists());
+
+        fs::File::options()
+            .write(true)
+            .open(&txt_path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_000))
+            .unwrap();
+        clear_session_spills(dir.path(), None);
+        assert!(!txt_path.exists());
     }
 }
