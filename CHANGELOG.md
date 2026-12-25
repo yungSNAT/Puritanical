@@ -5,6 +5,23 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.4] - 2026-12-26
+
+### Changed behaviour
+
+- The wrapped command runner streams stdout and stderr with a 4 MiB capture limit in both Node and `puritanical-tools`, spilling a bounded 4 MiB prefix once and streaming larger outputs in constant memory whilst preserving 64 KiB head and tail windows, up to 12 salvaged error-like lines and the child exit status. `guardedPrograms` in JS now fails closed on unreadable, oversized or malformed settings files and checks canonical ancestor directories to match Rust (#163).
+- The stdio MCP proxy applies the 16 MiB pending-line cap to server responses as well as host requests, streaming oversized lines untouched with single-listener drain backpressure, and splices compressed `content[].text` string spans directly into the raw response line with lossless JSON-RPC ID keying so `structuredContent`, `_meta`, IDs, integers above `2^53`, floats, duplicate keys and whitespace outside the rewritten text remain byte-identical (#164).
+- Spill recovery files are bounded by age, total size and session end across Claude Code, Copilot CLI, OpenCode, Pi and `puritanical-tools` (#153).
+- JSONC trailing-comma stripping leaves string values intact, atomic config writes preserve symlinked dotfiles targets and Codex uninstall no longer reports success or rewrites the file on an unclosed fence marker (#150).
+- `puritanical-tools` MCP path containment verifies hard-linked and BSD paths via an `O_NOFOLLOW` walk (#159, #162), `puritanical-tools prune` strips HFS+ ignorable characters before `.git` path checks (#156) and runs Windows check commands inside a job object (#158), and `puritanical-tools bench` resolves Windows `.cmd` and `.bat` shims on child `PATH` (#161).
+- `puritanical-statusline.sh` uses pure Bash builtins without spawning external commands (#154), and `lineSplitter` and Rust empty-`Err` scanning run in linear time (#149).
+
+### Changed
+
+- The `puritanical-tools` crate and release binaries are version 1.5.4. The Wasm core crate is 4.5.4; the committed Wasm file is unchanged by the version bump.
+- Release builds generate, validate and attest a repository source-tree SPDX JSON SBOM alongside `SHA256SUMS` (#163).
+- Updated README badges (#148, #155), benchmark documentation (#152), dynamic mutation sharding (#151), SonarCloud workflow pin (#157) and shared JS test sandbox helpers (#160).
+
 ## [4.5.3] - 2026-12-23
 
 ### Changed behaviour
