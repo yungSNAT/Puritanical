@@ -22,7 +22,7 @@ const WRITERS = [
   ['tools/src/hooks/compress/mod.rs', 'finish_copilot_output', '"modifiedResult"'],
   ['hooks/puritanical-run.js', 'run', 'process.stdout.write(res[0])'],
   ['tools/src/hooks/run/exec.rs', 'emit_filtered', 'stdout.write_all(&out_bytes)'],
-  ['hooks/puritanical-mcp-proxy.js', 'rewriteLine', 'return JSON.stringify(msg)'],
+  ['hooks/puritanical-mcp-proxy.js', 'rewriteLine', 'return spliceEdits(line, edits)'],
   ['.opencode/plugins/puritanical.mjs', 'tool.execute.after', 'output.output = updated'],
   ['.opencode/plugins-v2/puritanical/setup.cjs', 'execute.after', 'return updated'],
 ];
