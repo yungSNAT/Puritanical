@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const {
-  exists, makeDir, readText, repoPath, tempRoot, under, writeJson, writeText,
+  exists, makeDir, readText, repoPath, restoreEnvironment, saveEnvironment,
+  tempRoot, under, writeJson, writeText,
 } = require('./helpers/sandbox');
 
 const CONFIG = require('../hooks/puritanical-config');
@@ -17,21 +18,9 @@ const ACTIVATE = repoPath('hooks', 'puritanical-activate.js');
 const TRACKER = repoPath('hooks', 'puritanical-mode-tracker.js');
 
 function setEnv(t, values) {
-  const previous = new Map();
-  for (const [name, value] of Object.entries(values)) {
-    previous.set(name, Object.prototype.hasOwnProperty.call(process.env, name)
-      ? process.env[name] // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-      : undefined);
-    if (value === undefined) delete process.env[name]; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-    else process.env[name] = String(value); // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-  }
-
-  t.after(() => {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name]; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-      else process.env[name] = value; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-    }
-  });
+  const saved = saveEnvironment(Object.keys(values));
+  t.after(() => restoreEnvironment(saved));
+  restoreEnvironment(values);
 }
 
 function childEnv(root, claudeDir, xdgDir, extra = {}) {
