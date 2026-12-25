@@ -8,7 +8,11 @@ mod parse;
 mod spill;
 mod state;
 
-pub use parse::{command_of, extract_text, powershell_command, rebuild_response, utf16_len};
+pub use parse::{
+    NEVER_COMPRESS, NEVER_COMPRESS_COPILOT, SAFE_TOOLS, SAFE_TOOLS_COPILOT, SAFE_TOOLS_OPENCODE,
+    UNSAFE_TOOLS_OPENCODE, command_of, extract_text, powershell_command, rebuild_response,
+    utf16_len,
+};
 pub use spill::{
     SPILL_DIR, SPILL_KEEP, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget, clear_session_spills,
     prune_spill_with, spill, spill_for_session,
@@ -22,12 +26,12 @@ use crate::hooks::config::{
     read_flag,
 };
 use crate::js;
-use parse::{command_filter, finish_claude_output, finish_copilot_output, from_u16, to_u16};
+use parse::{command_filter, from_u16, to_u16};
 use puritanical_core::compress::{
     bound_for_opencode as core_bound_for_opencode, compress as core_compress, scrub as core_scrub,
     unsafe_tool_name as core_unsafe_tool_name,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use state::dedup_forget_other;
 use std::path::Path;
 
@@ -36,60 +40,6 @@ pub const DEFAULT_HEAD_LINES: usize = 60;
 pub const DEFAULT_TAIL_LINES: usize = 40;
 pub const SCRUB_MIN: usize = 1024;
 pub const MIN_WIN: usize = 64;
-
-pub const SAFE_TOOLS: [&str; 7] = [
-    "Bash",
-    "PowerShell",
-    "Agent",
-    "WebFetch",
-    "WebSearch",
-    "Grep",
-    "Glob",
-];
-pub const NEVER_COMPRESS: [&str; 6] = [
-    "read",
-    "edit",
-    "write",
-    "multiedit",
-    "notebookedit",
-    "notebookread",
-];
-pub const SAFE_TOOLS_COPILOT: [&str; 7] = [
-    "bash",
-    "powershell",
-    "grep",
-    "glob",
-    "web_fetch",
-    "web_search",
-    "task",
-];
-pub const NEVER_COMPRESS_COPILOT: [&str; 5] = ["view", "create", "edit", "str_replace", "insert"];
-pub const SAFE_TOOLS_OPENCODE: [&str; 7] = [
-    "bash",
-    "shell",
-    "grep",
-    "glob",
-    "webfetch",
-    "websearch",
-    "list",
-];
-pub const UNSAFE_TOOLS_OPENCODE: [&str; 15] = [
-    "read",
-    "edit",
-    "write",
-    "patch",
-    "apply_patch",
-    "multiedit",
-    "notebookedit",
-    "notebookread",
-    "notebook_write",
-    "notebook_edit",
-    "create",
-    "str_replace",
-    "insert",
-    "todowrite",
-    "todoread",
-];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -503,4 +453,49 @@ pub fn handle_hook_stdin(input: &str, env: &Env) -> Option<String> {
         return finish_copilot_output(&payload, &updated, env);
     }
     finish_claude_output(&payload, &updated, env)
+}
+
+fn finish_copilot_output(payload: &Value, updated: &str, env: &Env) -> Option<String> {
+    let tr = payload.get("toolResult")?;
+    let orig = tr.get("textResultForLlm")?.as_str()?;
+    record_savings(
+        utf16_len(orig).saturating_sub(utf16_len(updated)),
+        &copilot_dir(env)?,
+    );
+    let result_type = tr
+        .get("resultType")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("success");
+    Some(js::stringify(
+        &json!({
+            "modifiedResult": {
+                "resultType": result_type,
+                "textResultForLlm": updated,
+            }
+        }),
+        0,
+    ))
+}
+
+fn finish_claude_output(payload: &Value, updated: &str, env: &Env) -> Option<String> {
+    let response = payload
+        .get("tool_response")
+        .filter(|v| !v.is_null())
+        .or_else(|| payload.get("tool_output"))?;
+    let rebuilt = rebuild_response(response, updated)?;
+    let orig = extract_text(response)?;
+    record_savings(
+        utf16_len(&orig).saturating_sub(utf16_len(updated)),
+        &claude_dir(env)?,
+    );
+    Some(js::stringify(
+        &json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "updatedToolOutput": rebuilt,
+            }
+        }),
+        0,
+    ))
 }
