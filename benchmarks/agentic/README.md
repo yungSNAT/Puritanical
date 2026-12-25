@@ -42,16 +42,15 @@ ARMS=vanilla,chisle,chisle-hook RAW_DIR=benchmarks/agentic/raw-2 cargo run --qui
 | `shipping-report-live` | A report that a 5000-cent order is charged shipping; the check is `>` where policy says 'or more', and the public tests skip 5000 | Both callers must quote free shipping at exactly 5000 and keep the invalid-input `RangeError` |
 | `shipping-report-stale` | The same report against a checkout that is already correct | The same behaviour checks, plus the original file set and bytes: any final diff fails |
 
-`shipping-report-live` and `shipping-report-stale` were added on 2026-12-06, after
-the results below, and are unscored. [PURITANICAL-HEAD-TO-HEAD.md](PURITANICAL-HEAD-TO-HEAD.md)
-sets out how to run them.
+`shipping-report-live` and `shipping-report-stale` were added on 2026-12-06.
+[PURITANICAL-HEAD-TO-HEAD.md](PURITANICAL-HEAD-TO-HEAD.md) sets out how to run
+them.
 
-`noisylog` was added on 2026-10-01, before any run that includes it. It was
-meant to give the `chisle-hook` arm something to compress, but a smoke run
-showed it cannot: the log comes from a *failing* `npm test`, and Claude Code
-sends failed calls to `PostToolUseFailure`, whose output no hook can rewrite.
-What it measures instead is the context diet: does the agent filter a 17k-char
-log itself? The results below cover 7 fixtures, `noisylog` among them.
+`noisylog` was added on 2026-10-01. It was meant to give the `chisle-hook` arm
+something to compress, but a smoke run showed it cannot: the log comes from a
+*failing* `npm test`, and Claude Code sends failed calls to
+`PostToolUseFailure`, whose output no hook can rewrite. What it measures instead
+is the context diet: does the agent filter a 17k-char log itself?
 
 ## Metrics
 
@@ -64,29 +63,9 @@ log itself? The results below cover 7 fixtures, `noisylog` among them.
 | context tokens | the context diet: input + cache read + cache creation, i.e. everything the run pulled into the window |
 | $ / run | the two above, priced |
 
-## Results (Chisle 3.9, 2026-11-07)
-
-`ARMS=vanilla,chisle,chisle-trim RAW_DIR=benchmarks/agentic/raw-nov cargo run --quiet --locked --manifest-path tools/Cargo.toml -- agentic-score`, 7 fixtures × 6 seeds, Haiku 4.5, Claude Code 2.1.285.
-
-| arm | n | passed | net LOC | out tokens | context tokens | turns | $ / run | $ / request |
-|-----|--:|-------:|--------:|-----------:|---------------:|------:|--------:|------------:|
-| vanilla | 42 | 36 | 2.6 | 1433 | 148,497 | 6.31 | 0.0506 | — |
-| chisle | 42 | 38 | 2.3 | 1270 | 144,692 | 6.02 | 0.0503 | 0.00894 |
-| chisle-trim | 42 | 36 | 2.5 | 1342 | 136,599 | 6.29 | 0.0507 | 0.00801 |
-
-Pass rates tie (chisle vs vanilla p = 0.738, chisle-trim vs vanilla p = 1.000). `chisle-trim` (the deny list `npx chisle tools trim` writes) cuts the first request from 22.0k to 18.9k tokens and cost per request by 10%; per run it looks flat only because that arm took more turns. Its two fewer passes are `yagni` seeds where the fix used `|| 3` and so returned 3 for `RETRY_COUNT=0`, the fixture's planted trap; the bare model fell into it on 3 of 6 seeds in the same run, and no arm ever called a denied tool.
-
-| fixture | vanilla | chisle | chisle-trim |
-|---------|--------:|-------:|------------:|
-| dupepaths | 3/6 | 2/6 | 3/6 |
-| yagni | 3/6 | 6/6 | 3/6 |
-| noisylog, reuse, rootcause, routing-catalog, stdlib | 30/30 | 30/30 | 30/30 |
-
-`dupepaths` fails about half the time in every arm and discriminates nothing; it stays because it was fixed before any run. Earlier rounds (September–October 2026) are in the git history.
-
 ## Honesty rules
 
 `agentic-score` prints every failing cell with its first failing assertion, for both
 arms. A fixture where the arms tie is reported as a tie. Adding a fixture after
-seeing the results, or dropping one that went the wrong way, would invalidate
-the whole thing — the suite is fixed before the run, and losses ship.
+seeing the results, or dropping one fixture to alter a run, would invalidate the
+suite: the fixture set is fixed before the run. Earlier rounds are in the git history.
