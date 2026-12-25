@@ -85,10 +85,24 @@ pub fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// Whether Windows resolves `part` to `.git`: other case, trailing dots and
-/// spaces, or its short name. Refused on every system, so a journal reads alike.
+/// Unicode characters HFS+ ignores when comparing path names (the 16 code
+/// points Git strips in `is_hfs_dotgit`).
+const fn is_hfs_ignorable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200C}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{206A}'..='\u{206F}'
+            | '\u{FEFF}'
+    )
+}
+
+/// Whether Windows or HFS+ resolves `part` to `.git`: HFS+ ignorable
+/// characters, other case, trailing dots and spaces, or its short name.
+/// Refused on every system, so a journal reads alike.
 fn is_dot_git(part: &str) -> bool {
-    let name = part.trim_end_matches(['.', ' ']);
+    let stripped: String = part.chars().filter(|&c| !is_hfs_ignorable(c)).collect();
+    let name = stripped.trim_end_matches(['.', ' ']);
     name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
 }
 
@@ -531,6 +545,46 @@ mod tests {
             "./a",
         ] {
             assert!(safe_path(root, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn hfs_ignorable_characters_are_stripped_before_dot_git() {
+        let root = Path::new("r");
+        let ignored_chars = ('\u{200C}'..='\u{200F}')
+            .chain('\u{202A}'..='\u{202E}')
+            .chain('\u{206A}'..='\u{206F}')
+            .chain(std::iter::once('\u{FEFF}'));
+        for ignored in ignored_chars {
+            let hidden = format!(".g{ignored}it/config");
+            assert!(
+                safe_path(root, &hidden).is_err(),
+                "U+{:04X}",
+                ignored as u32
+            );
+            let trailing = format!(".git.{ignored}/config");
+            assert!(
+                safe_path(root, &trailing).is_err(),
+                "trailing U+{:04X}",
+                ignored as u32
+            );
+            let short = format!("git~1{ignored}/config");
+            assert!(
+                safe_path(root, &short).is_err(),
+                "short U+{:04X}",
+                ignored as u32
+            );
+        }
+        for neighbour in [
+            '\u{200B}', '\u{2010}', '\u{2029}', '\u{202F}', '\u{2069}', '\u{2070}', '\u{FEFE}',
+            '\u{FF00}',
+        ] {
+            let plain = format!(".g{neighbour}it/config");
+            assert!(
+                safe_path(root, &plain).is_ok(),
+                "neighbour U+{:04X}",
+                neighbour as u32
+            );
         }
     }
 }

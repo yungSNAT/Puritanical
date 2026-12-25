@@ -423,9 +423,9 @@ fn an_undo_stopped_after_the_link_is_back_can_be_run_again() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Safety property: a path part that Windows resolves to `.git` (a trailing
-/// dot or space, other case, or the short name) is refused, so `undo` never
-/// writes into the repository's metadata.
+/// Safety property: a path part that Windows or HFS+ resolves to `.git` (a
+/// trailing dot or space, other case, HFS+ ignorable characters or the short
+/// name) is refused, so `undo` never writes into the repository's metadata.
 #[test]
 fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
     for rel in [
@@ -434,6 +434,9 @@ fn a_path_part_that_resolves_to_dot_git_is_never_written_to() {
         ".git /p",
         "GIT~1/p",
         "git~1./p",
+        ".g\u{200C}it/hooks/p",
+        ".git.\u{FEFF}/hooks/p",
+        "git~1\u{202E}/p",
     ] {
         let d = tempfile::tempdir().expect("temp dir");
         fs::create_dir_all(d.path().join(".git/hooks")).expect(".git");
