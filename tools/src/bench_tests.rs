@@ -375,3 +375,54 @@ pub fn streamed(run: fn(&Ctx, &[String], &Console) -> u8, c: &Ctx, args: &[&str]
         code,
     }
 }
+
+#[test]
+fn windows_shim_resolution_follows_path_and_extension_precedence() {
+    let dir = tempfile::tempdir().unwrap();
+    let (d1, d2) = (dir.path().join("first"), dir.path().join("second"));
+    for sub in ["sub", "pi", "dir_only.cmd"] {
+        std::fs::create_dir_all(d1.join(sub)).unwrap();
+    }
+    std::fs::create_dir_all(&d2).unwrap();
+    for f in [
+        d1.join("both.exe"),
+        d1.join("both.cmd"),
+        d1.join("pi.cmd"),
+        d1.join("pi.cmd.exe"),
+        d1.join("sub/pi.exe"),
+        d1.join("pi/.exe"),
+        d2.join("dir_only.cmd"),
+        d2.join("legacy.bat"),
+        d2.join("pi.exe"),
+    ] {
+        std::fs::write(f, "").unwrap();
+    }
+
+    let path = std::env::join_paths([Path::new(""), &d1, &d2]).unwrap();
+    let os = std::ffi::OsStr::new;
+    for (prog, want) in [
+        ("both", Some(d1.join("both.exe"))),
+        ("pi", Some(d1.join("pi.cmd"))),
+        ("dir_only", Some(d2.join("dir_only.cmd"))),
+        ("legacy", Some(d2.join("legacy.bat"))),
+        ("missing", None),
+        ("pi.cmd", None),
+        ("sub/pi", None),
+        ("pi/", None),
+        (".", None),
+    ] {
+        assert_eq!(path::resolve_in_path(os(prog), &path), want, "{prog}");
+    }
+
+    let c = ctx(dir.path(), &[("Path", &d1.to_string_lossy())]);
+    assert_eq!(path::find_path_env(&c, &[]), Some(d1.as_os_str()));
+    assert_eq!(
+        path::find_path_env(&c, &[("PATH", &d1), ("Path", &d2)]),
+        Some(d2.as_os_str())
+    );
+    assert_eq!(
+        path::find_path_env(&c, &[("PATH", Path::new(""))]),
+        Some(os(""))
+    );
+    assert_eq!(path::find_path_env(&ctx(dir.path(), &[]), &[]), None);
+}

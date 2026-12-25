@@ -305,3 +305,57 @@ mod runs {
         assert_eq!(find_skill(&c, "caveman"), PathBuf::new());
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn windows_pi_cmd_shim_runs_and_keeps_events() {
+    use crate::bench::tests::{ctx, streamed};
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    for name in ["caveman", "ponytail"] {
+        crate::write(
+            &d.join(format!(".agents/skills/{name}/SKILL.md")),
+            &format!("---\nname: {name}\n---\n{name} rules\n"),
+        )
+        .unwrap();
+    }
+    crate::write(&d.join(".pi/agent/auth.json"), "{}").unwrap();
+    crate::write(
+        &d.join("chisle.md"),
+        "---\nname: chisle\n---\nchisle rules\n",
+    )
+    .unwrap();
+    let bin = d.join("bin");
+    crate::write(&bin.join("pi.cmd"), "@echo {\"type\":\"agent_end\"}\r\n").unwrap();
+    let tmp = d.join("tmp");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let raw = d.join("raw-pi");
+    let home = d.to_string_lossy().into_owned();
+    let tmp_s = tmp.to_string_lossy().into_owned();
+    let skill = d.join("chisle.md").to_string_lossy().into_owned();
+    let raw_s = raw.to_string_lossy().into_owned();
+    let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let comspec = std::env::var("ComSpec").unwrap_or_else(|_| format!(r"{sys}\System32\cmd.exe"));
+    let path_env =
+        std::env::join_paths([bin.as_path(), Path::new(&sys).join("System32").as_path()])
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+    let env = [
+        ("HOME", home.as_str()),
+        ("TMP", tmp_s.as_str()),
+        ("PATH", path_env.as_str()),
+        ("SystemRoot", sys.as_str()),
+        ("ComSpec", comspec.as_str()),
+        ("CHISLE_SKILL", skill.as_str()),
+        ("HARNESS", "pi"),
+        ("ARMS", "vanilla"),
+    ];
+    let out = streamed(run, &ctx(d, &env), &["", &raw_s]);
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    assert!(
+        raw.join("cache__vanilla.json").exists(),
+        "expected pi.cmd to run:\n{}",
+        out.stdout
+    );
+}
