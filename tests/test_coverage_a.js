@@ -7,7 +7,8 @@ const path = require('path');
 const Module = require('module');
 const {
   clearModule, exists, loadFresh, listDir, makeDir, readJson, readText,
-  repoPath, runCLI, tempRoot, under, writeJson, writeText,
+  repoPath, restoreEnvironment, runCLI, saveEnvironment, tempRoot, under,
+  writeJson, writeText,
 } = require('./helpers/sandbox');
 
 const CLI = repoPath('bin', 'install.js');
@@ -45,25 +46,6 @@ function writeFakeCommand(binDir, name, posixBody, windowsBody) {
   const file = under(binDir, name);
   writeText(file, `#!/bin/sh\n${posixBody}\n`, { mode: 0o755 });
   return file;
-}
-
-function withEnv(changes, fn) {
-  const previous = new Map();
-  for (const [key, value] of Object.entries(changes)) {
-    previous.set(key, Object.prototype.hasOwnProperty.call(process.env, key)
-      ? process.env[key] // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-      : undefined);
-    if (value === undefined) delete process.env[key]; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-    else process.env[key] = String(value); // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-  }
-  try {
-    return fn();
-  } finally {
-    for (const [key, value] of previous) {
-      if (value === undefined) delete process.env[key]; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-      else process.env[key] = value; // eslint-disable-line security/detect-object-injection -- Keys come from the test's fixed list of environment variable names.
-    }
-  }
 }
 
 // env.js reads process.platform once, at load.
@@ -160,14 +142,17 @@ test('default Claude directory uses the isolated home and foreign hooks are not 
 
   const installer = loadInstallerInternals();
   const claude = { id: 'claude' };
-  withEnv({
+  const changes = {
     HOME: home,
     USERPROFILE: home,
     XDG_CONFIG_HOME: under(home, 'xdg'),
     PURITANICAL_HOME: undefined,
     CLAUDE_CONFIG_DIR: undefined,
     PATH: emptyPath,
-  }, () => {
+  };
+  const saved = saveEnvironment(Object.keys(changes));
+  try {
+    restoreEnvironment(changes);
     assert.equal(loadEnvFor(process.platform).claudeDir({}), cfg);
     assert.equal(installer.installedFor(claude, {}), false);
     writeJson(settingsPath, {
@@ -176,7 +161,9 @@ test('default Claude directory uses the isolated home and foreign hooks are not 
       },
     });
     assert.equal(installer.installedFor(claude, {}), true);
-  });
+  } finally {
+    restoreEnvironment(saved);
+  }
 });
 
 function fakeClaude(t, logName, unixLines, windowsLines) {
