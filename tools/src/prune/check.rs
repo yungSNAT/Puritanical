@@ -81,6 +81,8 @@ fn kill_tree(pid: u32) {
 }
 
 #[cfg(windows)]
+// Linux PR mutation testing cannot compile or execute Windows-only Win32 code.
+#[cfg_attr(false, mutants::skip)]
 mod job {
     use std::mem::size_of;
     use std::os::windows::io::AsRawHandle;
