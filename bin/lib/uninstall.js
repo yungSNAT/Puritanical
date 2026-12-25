@@ -102,9 +102,13 @@ function uninstallCodex(ctx) {
   const txt = FENCE.withoutOldFence(FENCE.readText(codexMd));
   const { b, e, end: after } = FENCE.fenceSpan(txt);
   if (b === -1) return 0;
+  if (e === -1) {
+    ctx.note(`  ${codexMd} has a puritanical-begin marker with no puritanical-end; leaving it alone`);
+    return 0;
+  }
   let stripped = txt;
-  if (e !== -1 && /^\n?$/.test(txt.slice(after))) stripped = FENCE.withoutFence(txt);
-  else if (e !== -1) {
+  if (/^\n?$/.test(txt.slice(after))) stripped = FENCE.withoutFence(txt);
+  else {
     const start = b > 0 && txt.charAt(b - 1) === '\n' ? b - 1 : b;
     let end = after;
     if (txt.charAt(end) === '\n') end++;
