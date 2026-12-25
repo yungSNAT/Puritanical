@@ -335,7 +335,15 @@ const MAX_LINE_BYTES = 4096;
 const MAX_SALVAGED = 12;
 const DEFAULT_LIMITS = { maxChars: 8000, headLines: 60, tailLines: 40 };
 
-const commas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function commas(n) {
+  const s = String(n);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 === 0) out += ',';
+    out += s.charAt(i);
+  }
+  return out;
+}
 
 function splitsSurrogate(s, idx) {
   if (idx <= 0 || idx >= s.length) return false;

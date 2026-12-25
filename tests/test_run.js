@@ -6,10 +6,14 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { Buffer } = require('node:buffer');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const isolateWorkingDirectory = require('./fixtures/working-directory');
+const {
+  absolutePath, under, makeDir, writeText, listDir, linkStat,
+} = require('./helpers/sandbox');
 
 const {
   rewriteCommand, guardedPrograms, antigravityGuarded,
@@ -286,23 +290,23 @@ process.stderr.write('warn: flaky\\n'); process.exit(3);`);
 });
 
 test('guardedPrograms: existing unreadable, oversized or malformed settings fail closed', () => {
-  const base = path.resolve('fail-closed');
-  fs.mkdirSync(base, { recursive: true });
-  fs.writeFileSync(path.join(base, 'settings.json'), '{not json');
+  const base = absolutePath('fail-closed');
+  makeDir(base, { recursive: true });
+  writeText(under(base, 'settings.json'), '{not json');
   assert.ok(guardedPrograms(null, base).has('*'), 'malformed JSON fails closed');
 
-  const nonObj = path.resolve('non-obj');
-  fs.mkdirSync(nonObj, { recursive: true });
-  fs.writeFileSync(path.join(nonObj, 'settings.json'), 'null');
+  const nonObj = absolutePath('non-obj');
+  makeDir(nonObj, { recursive: true });
+  writeText(under(nonObj, 'settings.json'), 'null');
   assert.equal(guardedPrograms(null, nonObj).has('*'), false, 'null JSON has no rules');
 
-  const badDir = path.resolve('dir-as-settings');
-  fs.mkdirSync(path.join(badDir, 'settings.json'), { recursive: true });
+  const badDir = absolutePath('dir-as-settings');
+  makeDir(under(badDir, 'settings.json'), { recursive: true });
   assert.ok(guardedPrograms(null, badDir).has('*'), 'directory at settings path fails closed');
 
-  const big = path.resolve('oversized');
-  fs.mkdirSync(big, { recursive: true });
-  fs.writeFileSync(path.join(big, 'settings.json'), 'x'.repeat(4 * 1024 * 1024 + 1));
+  const big = absolutePath('oversized');
+  makeDir(big, { recursive: true });
+  writeText(under(big, 'settings.json'), 'x'.repeat(4 * 1024 * 1024 + 1));
   assert.ok(guardedPrograms(null, big).has('*'), 'oversized settings fails closed');
 
   const eaccesOut = new Set();
@@ -403,8 +407,8 @@ test('capture: bounded stream capture, salvage centering, surrogate safety and s
 });
 
 test('runner: bounded memory preserves exit code, head, middle error and tail past heap cap', () => {
-  const stateDir = path.resolve('bounded-state');
-  fs.mkdirSync(stateDir, { recursive: true });
+  const stateDir = absolutePath('bounded-state');
+  makeDir(stateDir, { recursive: true });
   const childCode = `
     const chunk = 'ok filler line ' + 'x'.repeat(110) + '\\n';
     const block = chunk.repeat(512);
@@ -426,10 +430,10 @@ test('runner: bounded memory preserves exit code, head, middle error and tail pa
   assert.ok(r.stdout.includes('... [puritanical: streamed '), 'streamed marker emitted');
   assert.ok(r.stdout.includes('Error: middle-failure-marker'), 'middle error salvaged');
   assert.ok(r.stdout.endsWith('TAIL-MARKER-END\n'), 'tail preserved');
-  const spillDir = path.join(stateDir, 'puritanical-spill');
-  const spills = fs.readdirSync(spillDir).filter(n => n.endsWith('.txt'));
+  const spillDir = under(stateDir, 'puritanical-spill');
+  const spills = listDir(spillDir).filter(n => n.endsWith('.txt'));
   assert.equal(spills.length, 1);
-  assert.equal(fs.statSync(path.join(spillDir, spills[0])).size, MAX_CAPTURE_BYTES);
+  assert.equal(linkStat(under(spillDir, spills[0])).size, MAX_CAPTURE_BYTES);
 });
 
 const { addedPackages } = require('../hooks/puritanical-run');
