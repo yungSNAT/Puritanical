@@ -80,3 +80,81 @@ fn a_hard_link_is_judged_by_the_name_it_was_opened_by() {
         "that file by its outside name"
     );
 }
+
+// Direct coverage of `path_names_open_file` on all Unix targets (the macOS
+// hard-link path and the non-Linux/macOS fallback): refuses escapes, parent
+// traversal, missing paths, non-directory intermediates, symlinks and inode
+// mismatches, whilst accepting matching hard links and propagating unexpected
+// OS errors.
+#[test]
+fn path_names_open_file_refuses_escapes_links_and_mismatches() {
+    let (_dir, root, outside) = tests::tree();
+    std::fs::hard_link(outside.join("a.txt"), root.join("in.txt")).expect("link in");
+    std::os::unix::fs::symlink(&outside, root.join("symdir")).expect("symlink dir");
+    std::os::unix::fs::symlink(outside.join("a.txt"), root.join("sub/symfile"))
+        .expect("symlink file");
+
+    let inside_meta = std::fs::File::open(root.join("sub/a.txt"))
+        .expect("open inside")
+        .metadata()
+        .expect("meta");
+    let outside_meta = std::fs::File::open(outside.join("a.txt"))
+        .expect("open outside")
+        .metadata()
+        .expect("meta");
+    let check = |p: std::path::PathBuf, m: &std::fs::Metadata| {
+        super::path_names_open_file(&root, &p, m).expect("ok")
+    };
+
+    assert!(check(root.join("sub/a.txt"), &inside_meta));
+    assert!(check(root.join("sub/./a.txt"), &inside_meta));
+    assert!(check(root.join("in.txt"), &outside_meta));
+
+    assert!(!check(outside.join("a.txt"), &outside_meta));
+    assert!(!check(root.clone(), &inside_meta));
+    assert!(!check(root.join("sub/../sub/a.txt"), &inside_meta));
+    assert!(!check(root.join("missing/a.txt"), &inside_meta));
+    assert!(!check(root.join("sub/a.txt/child"), &inside_meta));
+    assert!(!check(root.join("symdir/a.txt"), &outside_meta));
+    assert!(!check(root.join("sub/missing.txt"), &inside_meta));
+    assert!(!check(root.join("sub/symfile"), &outside_meta));
+    assert!(!check(root.join("sub/a.txt"), &outside_meta));
+
+    let too_long = "a".repeat(300);
+    assert!(super::path_names_open_file(&root, &root.join(&too_long), &inside_meta).is_err());
+    assert!(
+        super::path_names_open_file(&root, &root.join(&too_long).join("a.txt"), &inside_meta)
+            .is_err()
+    );
+}
+
+// Even when an outside file has multiple hard links (taking `path_names_open_file`
+// on macOS), flipping a directory and a symlink during the check never says
+// inside.
+#[test]
+fn a_hard_linked_outside_file_flipped_during_the_check_is_never_inside() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (_dir, root, outside) = tests::tree();
+    std::fs::hard_link(outside.join("a.txt"), outside.join("a2.txt")).expect("second outside link");
+    let (sub, held, checked) = (root.join("sub"), root.join("held"), root.join("sub/a.txt"));
+    let f = opened_through_a_link(&root, &outside);
+    let meta = f.metadata().expect("meta");
+    let stop = AtomicBool::new(false);
+    let inside = std::thread::scope(|s| {
+        s.spawn(|| {
+            while !stop.load(Ordering::Relaxed) {
+                let _ = std::fs::rename(&sub, &held);
+                let _ = std::os::unix::fs::symlink(&outside, &sub);
+                let _ = std::fs::remove_file(&sub);
+                let _ = std::fs::rename(&held, &sub);
+            }
+        });
+        let any = (0..5_000).any(|_| {
+            super::path_names_open_file(&root, &checked, &meta).unwrap_or(false)
+                || super::opened_inside(&root, &checked, &f).unwrap_or(false)
+        });
+        stop.store(true, Ordering::Relaxed);
+        any
+    });
+    assert!(!inside, "the hard-linked outside file is outside the root");
+}
