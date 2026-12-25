@@ -120,27 +120,53 @@ function rewriteCommand(cmd, prefix, guarded = new Set()) {
   return last < 0 ? null : out + cmd.slice(last);
 }
 
-// Programs named by deny/ask Bash rules in every settings file Claude Code
-// might read for this cwd. Over-matching only means we wrap less.
-function guardedPrograms(cwd, claudeDir) {
-  const files = [path.join(claudeDir, 'settings.json'), '/etc/claude-code/managed-settings.json', // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-    '/Library/Application Support/ClaudeCode/managed-settings.json'];
-  for (let d = cwd ? path.resolve(cwd) : null; d; d = path.dirname(d) === d ? null : path.dirname(d)) { // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
-    files.push(path.join(d, '.claude', 'settings.json'), path.join(d, '.claude', 'settings.local.json')); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+function addClaudeBashRules(perms, out) {
+  if (!perms || typeof perms !== 'object') return;
+  for (const rule of [].concat(perms.deny || [], perms.ask || [])) {
+    if (typeof rule !== 'string') continue;
+    const m = rule === 'Bash' ? [rule] : rule.match(/^Bash\((.*)\)$/);
+    if (!m) continue;
+    const word = guardWords((m[1] || '').split(':')[0])[0];
+    out.add(!word || word.includes('*') ? '*' : word);
   }
-  const out = new Set();
-  for (const f of files) {
-    let perms;
-    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Read-only parse of the settings files Claude Code itself reads for this cwd and config directory.
-    try { perms = JSON.parse(fs.readFileSync(f, 'utf8')).permissions; } catch { continue; } // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-    for (const rule of [].concat((perms && perms.deny) || [], (perms && perms.ask) || [])) {
-      if (typeof rule !== 'string') continue;
-      const m = rule === 'Bash' ? [rule] : rule.match(/^Bash\((.*)\)$/);
-      if (!m) continue;
-      const word = guardWords((m[1] || '').split(':')[0])[0];
-      out.add(!word || word.includes('*') ? '*' : word);
+}
+
+// Programs named by deny/ask Bash rules in every settings file Claude Code
+// might read for this cwd. Over-matching only means we wrap less; an existing
+// file that cannot be read or parsed fails closed with '*'.
+function collectClaudeBashRules(file, out, readSettingsText) {
+  let raw;
+  try { raw = readSettingsText(file); } catch (e) {
+    if (!e || (e.code !== 'ENOENT' && e.code !== 'ENOTDIR')) out.add('*');
+    return;
+  }
+  if (raw == null) { out.add('*'); return; }
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { out.add('*'); return; }
+  addClaudeBashRules(parsed && typeof parsed === 'object' ? parsed.permissions : null, out);
+}
+
+function pushAncestorSettings(start, files, seen) {
+  for (let d = start; d; d = path.dirname(d) === d ? null : path.dirname(d)) { // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    for (const name of ['settings.json', 'settings.local.json']) {
+      const candidate = path.join(d, '.claude', name); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+      if (!seen.has(candidate)) { seen.add(candidate); files.push(candidate); }
     }
   }
+}
+
+function guardedPrograms(cwd, claudeDir) {
+  const { readSettingsText } = require('./puritanical-config');
+  const files = [path.join(claudeDir, 'settings.json'), '/etc/claude-code/managed-settings.json', // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    '/Library/Application Support/ClaudeCode/managed-settings.json'];
+  const seen = new Set(files);
+  if (cwd) {
+    pushAncestorSettings(path.resolve(cwd), files, seen); // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- Resolve logical cwd symlinks to match Rust canonical ancestor discovery.
+    try { pushAncestorSettings(fs.realpathSync(cwd), files, seen); } catch {} // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
+  }
+  const out = new Set();
+  for (const f of files) collectClaudeBashRules(f, out, readSettingsText);
   return out;
 }
 
@@ -303,6 +329,221 @@ function antigravityAnswer(input) {
   return JSON.stringify(next ? { decision: 'allow', overwrite: { CommandLine: next } } : { decision: 'allow' });
 }
 
+const MAX_CAPTURE_BYTES = 4 * 1024 * 1024;
+const WINDOW_BYTES = 64 * 1024;
+const MAX_LINE_BYTES = 4096;
+const MAX_SALVAGED = 12;
+const DEFAULT_LIMITS = { maxChars: 8000, headLines: 60, tailLines: 40 };
+
+function commas(n) {
+  const s = String(n);
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 === 0) out += ',';
+    out += s.charAt(i);
+  }
+  return out;
+}
+
+function splitsSurrogate(s, idx) {
+  if (idx <= 0 || idx >= s.length) return false;
+  const hi = s.charCodeAt(idx - 1);
+  const lo = s.charCodeAt(idx);
+  return hi >= 0xD800 && hi <= 0xDBFF && lo >= 0xDC00 && lo <= 0xDFFF;
+}
+
+function safePrefix(s, max) {
+  let end = Math.min(s.length, max);
+  if (splitsSurrogate(s, end)) end -= 1;
+  return s.slice(0, end);
+}
+
+function safeSuffix(s, max) {
+  let start = Math.max(0, s.length - max);
+  if (splitsSurrogate(s, start)) start += 1;
+  return s.slice(start);
+}
+
+function defaultSalvage(line) {
+  try { return require('./puritanical-core-wasm.cjs').salvageLine(line); } catch { return null; }
+}
+
+function pushTail(state, slice) {
+  const start = Math.max(0, slice.length - state.windowBytes);
+  const tail = slice.subarray(start);
+  const keepOld = Math.max(0, state.windowBytes - tail.length);
+  if (!state.tailBuf) state.tailBuf = Buffer.allocUnsafe(state.windowBytes);
+  if (state.tailLen > keepOld) {
+    state.tailBuf.copy(state.tailBuf, 0, state.tailLen - keepOld, state.tailLen);
+    state.tailLen = keepOld;
+  }
+  tail.copy(state.tailBuf, state.tailLen);
+  state.tailLen += tail.length;
+}
+
+function appendLineFragment(state, slice) {
+  const take = Math.min(MAX_LINE_BYTES - state.lineBytes, slice.length);
+  if (take <= 0) return;
+  // Copy the bounded slice so large incoming Buffers can be garbage-collected.
+  state.lineParts.push(Buffer.from(slice.subarray(0, take)));
+  state.lineBytes += take;
+}
+
+function finishScannedLine(state) {
+  if (state.lineIdx >= state.headLines && state.salvaged.length < MAX_SALVAGED) {
+    const text = Buffer.concat(state.lineParts).toString('utf8');
+    const kept = state.salvage(text);
+    if (kept != null) state.salvaged.push({ lineIdx: state.lineIdx, text: kept });
+  }
+  state.lineParts = [];
+  state.lineBytes = 0;
+  state.lineIdx += 1;
+}
+
+function feedStream(state, slice) {
+  state.totalBytes += slice.length;
+  state.lastByte = slice[slice.length - 1];
+  if (state.headBytes < state.windowBytes) {
+    const take = Math.min(state.windowBytes - state.headBytes, slice.length);
+    // Copy the bounded slice so the 4 MiB prefix ArrayBuffer is not pinned.
+    state.headParts.push(Buffer.from(slice.subarray(0, take)));
+    state.headBytes += take;
+  }
+  pushTail(state, slice);
+  let pos = 0;
+  while (pos < slice.length) {
+    const nl = slice.indexOf(0x0A, pos);
+    const needText = state.lineIdx >= state.headLines && state.salvaged.length < MAX_SALVAGED;
+    if (nl < 0) {
+      if (needText) appendLineFragment(state, slice.subarray(pos));
+      break;
+    }
+    if (needText) appendLineFragment(state, slice.subarray(pos, nl));
+    state.newlines += 1;
+    finishScannedLine(state);
+    pos = nl + 1;
+  }
+}
+
+function extractHeadLines(headText, headBytes, totalBytes, limits) {
+  const parts = headText.split('\n');
+  if (headBytes < totalBytes && parts.length > 1) parts.pop();
+  const kept = parts.slice(0, limits.headLines);
+  if (kept.length === 1 && headBytes < totalBytes) {
+    kept[0] = safePrefix(kept[0], Math.floor(limits.maxChars / 2));
+  }
+  return kept;
+}
+
+function extractTailLines(tailText, tailLen, totalBytes, lastByte, limits) {
+  if (limits.tailLines <= 0) return [];
+  let t = tailText;
+  if (totalBytes > tailLen) {
+    const nl = t.indexOf('\n');
+    t = nl >= 0 ? t.slice(nl + 1) : safeSuffix(t, Math.floor(limits.maxChars / 2));
+  }
+  if (lastByte === 0x0A && t.endsWith('\n')) t = t.slice(0, -1);
+  return t.split('\n').slice(-limits.tailLines);
+}
+
+function formatOverflow(state, limits) {
+  const totalLines = state.newlines + (state.lastByte === 0x0A ? 0 : 1);
+  const headBuf = Buffer.concat(state.headParts);
+  const tailBuf = state.tailBuf.subarray(0, state.tailLen);
+  const headText = headBuf.toString('utf8');
+  const tailText = tailBuf.toString('utf8');
+  const spillNote = state.spillPath
+    ? ` First ${commas(state.spilledBytes)} bytes saved to ${state.spillPath} (grep it, do not re-run)`
+    : '';
+  if (totalLines <= limits.headLines + limits.tailLines) {
+    const keep = Math.floor(limits.maxChars / 2);
+    return `${safePrefix(headText, keep)}\n... [puritanical: streamed ${commas(state.totalBytes)} bytes, kept head and tail.${spillNote}] ...\n${safeSuffix(tailText, keep)}`;
+  }
+  const headParts = extractHeadLines(headText, headBuf.length, state.totalBytes, limits);
+  const tailParts = extractTailLines(tailText, tailBuf.length, state.totalBytes, state.lastByte, limits);
+  const tailStart = totalLines - tailParts.length;
+  const keptSalvaged = state.salvaged.filter(s => s.lineIdx < tailStart).map(s => s.text);
+  const salvageNote = keptSalvaged.length === 0
+    ? ''
+    : `, and ${keptSalvaged.length} error-like ${keptSalvaged.length === MAX_SALVAGED ? 'lines (limit)' : 'line(s) below'}`;
+  const marker = `... [puritanical: streamed ${commas(state.totalBytes)} bytes (${commas(totalLines)} lines), kept first ${headParts.length}, last ${tailParts.length}${salvageNote}.${spillNote}] ...`;
+  const body = [...headParts, marker, ...keptSalvaged, ...tailParts].join('\n');
+  return state.lastByte === 0x0A ? `${body}\n` : body;
+}
+
+function createStreamCapture(opts = {}) {
+  const maxBytes = opts.maxBytes ?? MAX_CAPTURE_BYTES;
+  const windowBytes = opts.windowBytes ?? WINDOW_BYTES;
+  const headLines = opts.headLines ?? DEFAULT_LIMITS.headLines;
+  const onSpill = opts.onSpill || null;
+  const salvage = opts.salvage || defaultSalvage;
+  const state = {
+    maxBytes, windowBytes, headLines, salvage, overflowed: false,
+    chunks: [], totalBytes: 0, newlines: 0, lastByte: 0,
+    headParts: [], headBytes: 0, tailBuf: null, tailLen: 0,
+    lineParts: [], lineBytes: 0, lineIdx: 0, salvaged: [],
+    spillPath: null, spilledBytes: 0,
+  };
+  return {
+    push(chunk) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      if (buf.length === 0) return;
+      if (!state.overflowed) {
+        if (state.totalBytes + buf.length <= state.maxBytes) {
+          state.chunks.push(buf);
+          state.totalBytes += buf.length;
+          return;
+        }
+        const need = state.maxBytes - state.totalBytes;
+        const prefix = Buffer.concat([...state.chunks, buf.subarray(0, need)]);
+        state.chunks = [];
+        state.totalBytes = 0;
+        state.overflowed = true;
+        if (onSpill) {
+          try { state.spillPath = onSpill(prefix); } catch {}
+          if (state.spillPath) state.spilledBytes = prefix.length;
+        }
+        if (prefix.length > 0) feedStream(state, prefix);
+        if (need < buf.length) feedStream(state, buf.subarray(need));
+        return;
+      }
+      feedStream(state, buf);
+    },
+    finish(limits) {
+      if (!state.overflowed) return { overflowed: false, buffer: Buffer.concat(state.chunks) };
+      const text = formatOverflow(state, limits);
+      return { overflowed: true, text, totalBytes: state.totalBytes, spillPath: state.spillPath };
+    },
+  };
+}
+
+function filterCapture(capture, limits, dir, command, transform) {
+  const result = capture.finish(limits);
+  if (result.overflowed) {
+    return { out: result.text, saved: Math.max(0, result.totalBytes - result.text.length) };
+  }
+  if (!transform) return { out: result.buffer, saved: 0 };
+  try {
+    const text = result.buffer.toString('utf8');
+    const t = text && transform(text, limits, 'Bash', dir, command);
+    if (t == null) return { out: result.buffer, saved: 0 };
+    const body = t.endsWith('\n') || !text.endsWith('\n') ? t : `${t}\n`;
+    return { out: body, saved: Math.max(0, text.length - t.length) };
+  } catch { return { out: result.buffer, saved: 0 }; }
+}
+
+function loadRunContext(stateDir, load = require) {
+  try {
+    const { transform, limitsFor, recordSavings, spill } = load('./puritanical-compress-output');
+    const { getClaudeDir } = load('./puritanical-config');
+    const limits = limitsFor();
+    const dir = stateDir || getClaudeDir();
+    return { transform, recordSavings, limits, dir, onSpill: (prefix) => spill(prefix.toString('utf8'), 'Bash', dir) };
+  } catch {
+    return { transform: null, recordSavings: null, limits: DEFAULT_LIMITS, dir: stateDir, onSpill: null };
+  }
+}
+
 // stateDir: where spill files and savings go (Claude Code's folder unless given).
 function run(argv, stateDir) {
   const command = argv.map(quote).join(' ');
@@ -313,11 +554,12 @@ function run(argv, stateDir) {
   // so an error line stays where it happened instead of trailing the output.
   let merged = false;
   try { const a = fs.fstatSync(1), b = fs.fstatSync(2); merged = a.dev === b.dev && a.ino === b.ino; } catch {}
-  const out = [];
-  const err = merged ? out : [];
+  const ctx = loadRunContext(stateDir);
+  const outCap = createStreamCapture({ headLines: ctx.limits.headLines, onSpill: ctx.onSpill });
+  const errCap = merged ? outCap : createStreamCapture({ headLines: ctx.limits.headLines, onSpill: ctx.onSpill });
   let failed = false;
-  child.stdout.on('data', d => out.push(d));
-  child.stderr.on('data', d => err.push(d));
+  child.stdout.on('data', d => outCap.push(d));
+  child.stderr.on('data', d => errCap.push(d));
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { try { child.kill(sig); } catch {} });
   child.on('error', (e) => {
     failed = true;
@@ -326,22 +568,12 @@ function run(argv, stateDir) {
   });
   child.on('close', (code, signal) => {
     if (failed) return;
-    const raw = merged ? [Buffer.concat(out), Buffer.alloc(0)] : [Buffer.concat(out), Buffer.concat(err)];
-    let res = raw;
-    try {
-      const { transform, limitsFor, recordSavings } = require('./puritanical-compress-output');
-      const { getClaudeDir } = require('./puritanical-config');
-      const dir = stateDir || getClaudeDir();
-      let saved = 0;
-      res = raw.map((buf) => {
-        const text = buf.toString('utf8');
-        const t = text && transform(text, limitsFor(), 'Bash', dir, command);
-        if (t == null) return buf;
-        saved += text.length - t.length;
-        return t.endsWith('\n') || !text.endsWith('\n') ? t : t + '\n';
-      });
-      if (saved > 0) recordSavings(saved, dir);
-    } catch { res = raw; } // filtering must never eat output
+    const o = filterCapture(outCap, ctx.limits, ctx.dir, command, ctx.transform);
+    const e = merged ? { out: Buffer.alloc(0), saved: 0 } : filterCapture(errCap, ctx.limits, ctx.dir, command, ctx.transform);
+    const res = [o.out, e.out];
+    if (ctx.recordSavings && o.saved + e.saved > 0) {
+      try { ctx.recordSavings(o.saved + e.saved, ctx.dir); } catch {}
+    }
     process.stdout.write(res[0]);
     process.stderr.write(res[1]);
     process.exitCode = code != null ? code : 128 + (SIGNALS.get(signal) || 0);
@@ -362,4 +594,7 @@ if (require.main === module) {
   }
 }
 
-module.exports = { segments, rewriteCommand, guardedPrograms, antigravityGuarded, addedPackages };
+module.exports = {
+  segments, rewriteCommand, guardedPrograms, antigravityGuarded, addedPackages,
+  collectClaudeBashRules, createStreamCapture, filterCapture, loadRunContext, MAX_CAPTURE_BYTES, WINDOW_BYTES,
+};

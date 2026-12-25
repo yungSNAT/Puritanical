@@ -745,6 +745,6 @@ module.exports = {
   // OpenCode-specific additions (plugin uses tool.execute.after +
   // experimental.chat.messages.transform):
   opencodeToolAllowed, compressForOpencode, SAFE_TOOLS_OPENCODE, UNSAFE_TOOLS_OPENCODE,
-  boundForOpencode, recordSavings, pruneSpill, clearSessionSpills,
+  boundForOpencode, recordSavings, spill, pruneSpill, clearSessionSpills,
   SPILL_KEEP, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES,
 };

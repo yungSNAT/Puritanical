@@ -2,8 +2,11 @@
 
 //! Wrapped command runner for `puritanical-tools hook run -- <argv...>`.
 
-use crate::hooks::compress::{limits_for, record_savings, transform, utf16_len};
+use crate::hooks::compress::{Limits, limits_for, record_savings, spill, transform, utf16_len};
 use crate::hooks::config::{Env, alias_old_env, claude_dir};
+use crate::hooks::run::capture::{
+    CapturedStream, MAX_CAPTURE_BYTES, StreamCapture, WINDOW_BYTES, overflow_saved,
+};
 use crate::hooks::run::shell::quote_posix;
 use std::ffi::OsStr;
 use std::io::{self, Read, Write};
@@ -198,24 +201,35 @@ fn spawn_child<S: AsRef<OsStr>>(
     Ok((child, merged_rx))
 }
 
-fn filter_stream(
-    raw: Vec<u8>,
-    command: &str,
-    dir: Option<&Path>,
-    env: &Env,
-    saved: &mut usize,
-) -> Vec<u8> {
+struct FilterCtx<'a> {
+    command: &'a str,
+    limits: Limits,
+    dir: Option<&'a Path>,
+    env: &'a Env,
+}
+
+fn filter_captured(captured: CapturedStream, ctx: &FilterCtx<'_>, saved: &mut usize) -> Vec<u8> {
+    match captured {
+        CapturedStream::Overflow { text, total_bytes } => {
+            *saved = saved.saturating_add(overflow_saved(total_bytes, &text));
+            text.into_bytes()
+        }
+        CapturedStream::Full(raw) => filter_stream(raw, ctx, saved),
+    }
+}
+
+fn filter_stream(raw: Vec<u8>, ctx: &FilterCtx<'_>, saved: &mut usize) -> Vec<u8> {
     if raw.is_empty() {
         return raw;
     }
     let text = String::from_utf8_lossy(&raw);
     let Some(mut t) = transform(
         &text,
-        limits_for(env),
+        ctx.limits,
         Some("Bash"),
-        dir,
-        Some(command),
-        env,
+        ctx.dir,
+        Some(ctx.command),
+        ctx.env,
     ) else {
         return raw;
     };
@@ -224,6 +238,23 @@ fn filter_stream(
         t.push('\n');
     }
     t.into_bytes()
+}
+
+fn spawn_or_report<S: AsRef<OsStr>>(
+    prog_os: &OsStr,
+    rest: &[S],
+    merged: bool,
+    stderr: &mut impl Write,
+) -> Result<(Child, Option<io::PipeReader>), i32> {
+    spawn_child(prog_os, rest, merged).map_err(|e| {
+        let name = prog_os.to_string_lossy();
+        if e.kind() == io::ErrorKind::NotFound {
+            let _ = writeln!(stderr, "{name}: command not found");
+            return 127;
+        }
+        let _ = writeln!(stderr, "{name}: {e}");
+        126
+    })
 }
 
 /// Runs `argv` without a shell, filtering stdout/stderr and preserving exit code.
@@ -237,54 +268,50 @@ pub fn run_wrapped<S: AsRef<OsStr>>(
     let Some((prog, rest)) = argv.split_first() else {
         return 2;
     };
-    let prog_os = prog.as_ref();
     let command = argv
         .iter()
         .map(|a| quote_posix(&a.as_ref().to_string_lossy()))
         .collect::<Vec<_>>()
         .join(" ");
-    let merged = streams_merged();
-    let (mut child, merged_rx) = match spawn_child(prog_os, rest, merged) {
-        Ok(pair) => pair,
-        Err(e) => {
-            let name = prog_os.to_string_lossy();
-            if e.kind() == io::ErrorKind::NotFound {
-                let _ = writeln!(stderr, "{name}: command not found");
-                return 127;
-            }
-            let _ = writeln!(stderr, "{name}: {e}");
-            return 126;
-        }
-    };
+    let (mut child, merged_rx) =
+        match spawn_or_report(prog.as_ref(), rest, streams_merged(), stderr) {
+            Ok(pair) => pair,
+            Err(code) => return code,
+        };
     #[cfg(unix)]
     let sig_guard = unix_signals::install(child.id());
     #[cfg(windows)]
     let sig_guard = win_signals::install(&child);
 
-    let raw = collect_streams(child.stdout.take(), child.stderr.take(), merged_rx);
-    let status = child.wait();
-    drop(sig_guard);
-
-    emit_filtered(raw, &command, state_dir, raw_env, (stdout, stderr));
-    exit_code_from_status(status.ok())
-}
-
-fn emit_filtered(
-    (raw_out, raw_err): (Vec<u8>, Vec<u8>),
-    command: &str,
-    state_dir: Option<&Path>,
-    raw_env: &Env,
-    (stdout, stderr): (&mut impl Write, &mut impl Write),
-) {
     let env = alias_old_env(raw_env.clone());
     let dir = state_dir
         .map(Path::to_path_buf)
         .or_else(|| claude_dir(&env));
+    let ctx = FilterCtx {
+        command: &command,
+        limits: limits_for(&env),
+        dir: dir.as_deref(),
+        env: &env,
+    };
+    let raw = collect_streams(child.stdout.take(), child.stderr.take(), merged_rx, &ctx);
+    let status = child.wait();
+    drop(sig_guard);
+
+    emit_filtered(raw, &ctx, stdout, stderr);
+    exit_code_from_status(status.ok())
+}
+
+fn emit_filtered(
+    (raw_out, raw_err): (CapturedStream, CapturedStream),
+    ctx: &FilterCtx<'_>,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) {
     let mut saved = 0usize;
-    let out_bytes = filter_stream(raw_out, command, dir.as_deref(), &env, &mut saved);
-    let err_bytes = filter_stream(raw_err, command, dir.as_deref(), &env, &mut saved);
+    let out_bytes = filter_captured(raw_out, ctx, &mut saved);
+    let err_bytes = filter_captured(raw_err, ctx, &mut saved);
     if saved > 0
-        && let Some(ref d) = dir
+        && let Some(d) = ctx.dir
     {
         record_savings(saved, d);
     }
@@ -296,13 +323,17 @@ fn collect_streams(
     child_out: Option<std::process::ChildStdout>,
     child_err: Option<std::process::ChildStderr>,
     merged_rx: Option<io::PipeReader>,
-) -> (Vec<u8>, Vec<u8>) {
+    ctx: &FilterCtx<'_>,
+) -> (CapturedStream, CapturedStream) {
     if let Some(rx) = merged_rx {
-        return (read_all_pipe(Some(rx)), Vec::new());
+        return (
+            read_bounded_pipe(Some(rx), ctx),
+            CapturedStream::Full(Vec::new()),
+        );
     }
     std::thread::scope(|scope| {
-        let h_out = scope.spawn(move || read_all_pipe(child_out));
-        let h_err = scope.spawn(move || read_all_pipe(child_err));
+        let h_out = scope.spawn(move || read_bounded_pipe(child_out, ctx));
+        let h_err = scope.spawn(move || read_bounded_pipe(child_err, ctx));
         (
             h_out.join().unwrap_or_default(),
             h_err.join().unwrap_or_default(),
@@ -310,12 +341,24 @@ fn collect_streams(
     })
 }
 
-fn read_all_pipe(reader: Option<impl Read>) -> Vec<u8> {
-    let mut buf = Vec::new();
-    if let Some(mut r) = reader {
-        let _ = r.read_to_end(&mut buf);
+fn spill_prefix(prefix: &[u8], dir: Option<&Path>, env: &Env) -> Option<String> {
+    let d = dir?;
+    let text = String::from_utf8_lossy(prefix);
+    let u16_text: Vec<u16> = text.encode_utf16().collect();
+    spill(&text, &u16_text, "Bash", d, env).map(|p| p.to_string_lossy().into_owned())
+}
+
+fn read_bounded_pipe(reader: Option<impl Read>, ctx: &FilterCtx<'_>) -> CapturedStream {
+    let mut cap = StreamCapture::new(
+        MAX_CAPTURE_BYTES,
+        WINDOW_BYTES,
+        ctx.limits.head_lines,
+        |p| spill_prefix(p, ctx.dir, ctx.env),
+    );
+    if let Some(r) = reader {
+        cap.read_all(r);
     }
-    buf
+    cap.finish(ctx.limits)
 }
 
 #[cfg(unix)]
@@ -343,11 +386,88 @@ mod tests {
 
     #[test]
     fn pipe_and_exit_code_helpers() {
-        assert_eq!(read_all_pipe(None::<Cursor<&[u8]>>), Vec::<u8>::new());
+        let env = Env::new();
+        let limits = Limits::default();
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx_none = FilterCtx {
+            command: "git status",
+            limits,
+            dir: None,
+            env: &env,
+        };
+        assert_eq!(
+            read_bounded_pipe(None::<Cursor<&[u8]>>, &ctx_none),
+            CapturedStream::Full(Vec::new())
+        );
+        let ctx_dir = FilterCtx {
+            command: "cargo test",
+            limits,
+            dir: Some(tmp.path()),
+            env: &env,
+        };
+        let big = vec![b'a'; MAX_CAPTURE_BYTES + 64];
+        let (ov_text, ov_total) = read_bounded_pipe(Some(Cursor::new(big)), &ctx_dir)
+            .into_overflow()
+            .unwrap();
+        assert_eq!(ov_total, MAX_CAPTURE_BYTES + 64);
+        assert!(ov_text.contains("First 4,194,304 bytes saved to "));
         assert_eq!(exit_code_from_status(None), 1);
+
         let raw = b"On branch main\nChanges not staged for commit:\n\tmodified:   a.rs\n\nno changes added to commit\n".to_vec();
         let mut saved = 0;
-        let out = filter_stream(raw, "git status", None, &Env::new(), &mut saved);
+        let out = filter_stream(raw, &ctx_none, &mut saved);
         assert!(saved > 0 && out.ends_with(b"\n"));
+        let mut ov_saved = 0;
+        let ov = filter_captured(
+            CapturedStream::Overflow {
+                text: "short\n".to_string(),
+                total_bytes: 100,
+            },
+            &ctx_dir,
+            &mut ov_saved,
+        );
+        assert_eq!(ov, b"short\n");
+        assert_eq!(ov_saved, 94);
+        assert_eq!(spill_prefix(b"hello", None, &env), None);
+    }
+
+    #[test]
+    fn emit_filtered_records_savings_only_when_positive() {
+        let env = Env::new();
+        let limits = Limits::default();
+        let tmp = tempfile::tempdir().unwrap();
+        let stats_path = tmp.path().join(".puritanical-compress-stats.json");
+        let ctx = FilterCtx {
+            command: "cargo test",
+            limits,
+            dir: Some(tmp.path()),
+            env: &env,
+        };
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        emit_filtered(
+            (
+                CapturedStream::Full(b"hi\n".to_vec()),
+                CapturedStream::Full(Vec::new()),
+            ),
+            &ctx,
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(out, b"hi\n");
+        assert!(!stats_path.exists());
+
+        emit_filtered(
+            (
+                CapturedStream::Overflow {
+                    text: "short\n".to_string(),
+                    total_bytes: 100,
+                },
+                CapturedStream::Full(Vec::new()),
+            ),
+            &ctx,
+            &mut out,
+            &mut err,
+        );
+        assert!(stats_path.exists());
     }
 }

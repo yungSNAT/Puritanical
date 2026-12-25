@@ -63,6 +63,7 @@ const isOldStatusLineCommand = cmd => callWasm(w => w.is_old_statusline_u16() !=
 const isOwnedStatusLineCommand = cmd => callWasm(w => w.is_owned_statusline_u16() !== 0, cmd);
 const unsafeToolName = name => callWasm(w => w.unsafe_tool_name_u16() !== 0, String(name));
 const containsCredential = text => callWasm(w => w.contains_credential_u16() !== 0, String(text));
+const salvageLine = text => callWasm(w => readResult(w, w.salvage_line_u16()), String(text));
 const scrub = text => callWasm(w => readResult(w, w.scrub_u16()), String(text));
 
 function duplicateMarker(toolName, text, reference) {
@@ -112,6 +113,6 @@ function filterCommand(command, text, me) {
 
 module.exports = {
   requestedMode, filterSections, isOldStatusLineCommand, isOwnedStatusLineCommand,
-  unsafeToolName, containsCredential, scrub, duplicateMarker, compress, boundForOpencode,
+  unsafeToolName, containsCredential, salvageLine, scrub, duplicateMarker, compress, boundForOpencode,
   envAssignEnd, kindsFor, wrappable, filterCommand,
 };

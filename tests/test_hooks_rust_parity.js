@@ -242,6 +242,34 @@ test('parity: hook run dependency guard, Antigravity no-op and wrapped runner ma
     readJson(under(nodeRoot, '.puritanical-compress-stats.json')),
   );
 
+  // Overflow (> 4 MiB) runner parity: byte-for-byte stdout, stderr, exit code, spill and stats.
+  const nodeOv = tempRoot(t, 'pur-par-ov-node-');
+  const rustOv = tempRoot(t, 'pur-par-ov-rust-');
+  const ovScript = [
+    "const block = ('line filler ' + 'x'.repeat(110) + '\\n').repeat(512);",
+    "process.stdout.write('HEAD-OV-0\\nHEAD-OV-1\\n');",
+    'for (let i = 0; i < 80; i++) {',
+    "  if (i === 40) process.stdout.write('Error: overflow-needle\\n');",
+    '  process.stdout.write(block);',
+    '}',
+    "process.stdout.write('TAIL-OV-END\\n');",
+    'process.exitCode = 5;',
+  ].join('');
+  const nOv = invoke(process.execPath, [NODE_RUN, '--state-dir', nodeOv, '--', process.execPath, '-e', ovScript], '', baseEnv(nodeOv));
+  const rOv = invoke(RUST_BIN, ['hook', 'run', '--state-dir', rustOv, '--', process.execPath, '-e', ovScript], '', baseEnv(rustOv));
+  assert.equal(rOv.status, 5);
+  assert.equal(rOv.status, nOv.status);
+  assert.equal(normalizeRoot(rOv.stdout, rustOv), normalizeRoot(nOv.stdout, nodeOv));
+  assert.equal(rOv.stderr, nOv.stderr);
+  assert.deepEqual(
+    readJson(under(rustOv, '.puritanical-compress-stats.json')),
+    readJson(under(nodeOv, '.puritanical-compress-stats.json')),
+  );
+  const nOvSpills = [...listDir(under(nodeOv, 'puritanical-spill'))].sort();
+  const rOvSpills = [...listDir(under(rustOv, 'puritanical-spill'))].sort();
+  assert.equal(rOvSpills.length, 1);
+  assert.deepEqual(rOvSpills, nOvSpills);
+
   // Missing command parity: exit 127 + "<prog>: command not found\n"
   const missing = 'puritanical-nonexistent-cmd-xyz';
   const nMiss = invoke(process.execPath, [NODE_RUN, '--', missing], '', baseEnv(nodeRoot));
