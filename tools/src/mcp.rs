@@ -377,13 +377,13 @@ fn opened_inside(root: &Path, path: &Path, f: &std::fs::File) -> std::io::Result
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::MetadataExt;
-    let meta = f.metadata()?;
-    if meta.nlink() != 1 {
-        return path_names_open_file(root, path, &meta);
-    }
     const F_GETPATH: c_int = 50;
     unsafe extern "C" {
         fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
+    }
+    let meta = f.metadata()?;
+    if meta.nlink() != 1 {
+        return path_names_open_file(root, path, &meta);
     }
     // `MAXPATHLEN`, the least size `F_GETPATH` accepts.
     let mut buf = [0u8; 1024];
