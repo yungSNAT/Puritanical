@@ -222,5 +222,18 @@ describe('puritanical-test-guard', () => {
       { file: 'src/c5.js', kind: 'swallowed-error' },
       { file: 'src/c8.js', kind: 'swallowed-error' },
     ]);
+
+    const rustEdges = [
+      makeDiff('src/r1.rs', '@@ -1,0 +1,1 @@', ['+myif let Err(_) = a {}']),
+      makeDiff('src/r2.rs', '@@ -1,0 +1,1 @@', ['+if let Err(e) = a {}']),
+      makeDiff('src/r3.rs', '@@ -1,0 +1,1 @@', ['+if let Err(_) if let Err(_) = b { }']),
+      makeDiff('src/r4.rs', '@@ -1,0 +1,1 @@', ['+if let Err(_) = a; if let Err(_) = b { handle(); }']),
+      makeDiff('src/r5.rs', '@@ -1,0 +1,1 @@', ['+if let Err( _ ) = a { }']),
+      makeDiff('src/r6.rs', '@@ -1,0 +1,1 @@', ['+' + 'if let Err(_) = '.repeat(500) + 'x']),
+    ].join('\n');
+    assert.deepEqual(scanDiff(rustEdges), [
+      { file: 'src/r3.rs', kind: 'swallowed-error' },
+      { file: 'src/r5.rs', kind: 'swallowed-error' },
+    ]);
   });
 });
