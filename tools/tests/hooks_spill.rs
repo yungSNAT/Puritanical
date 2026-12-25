@@ -3,8 +3,8 @@
 //! Integration tests for spill retention budgets and session-end spill clean-up.
 
 use puritanical_tools::hooks::compress::{
-    DEFAULT_MAX_CHARS, Limits, OpenCodeInput, SCRUB_MIN, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES,
-    SpillBudget, clear_session_spills, compress_for_opencode, prune_spill_with, sha256_hex, spill,
+    DEFAULT_MAX_CHARS, Limits, OpenCodeInput, SPILL_MAX_AGE_MS, SPILL_MAX_BYTES, SpillBudget,
+    clear_session_spills, compress_for_opencode, prune_spill_with, sha256_hex, spill,
     spill_for_session, transform,
 };
 use puritanical_tools::hooks::config::Env;
@@ -216,11 +216,11 @@ fn spill_sanitises_tool_name_and_guards_empty_or_short_outputs() {
     assert!(!dir_empty.path().join("puritanical-spill").exists());
 
     let dir_oc = tempfile::tempdir().unwrap();
-    let mid_text = "a".repeat(SCRUB_MIN + 200);
+    let exact_text = "a".repeat(DEFAULT_MAX_CHARS);
     let _ = compress_for_opencode(
         &OpenCodeInput {
             tool_name: "Bash",
-            text: &mid_text,
+            text: &exact_text,
             mode: "on",
             session_id: Some("s-oc"),
             call_id: None,
