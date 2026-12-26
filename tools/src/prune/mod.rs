@@ -5,6 +5,7 @@
 
 mod check;
 mod edit;
+mod ignored;
 pub mod journal;
 mod rust;
 mod session;

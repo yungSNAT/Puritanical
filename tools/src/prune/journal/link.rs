@@ -3,12 +3,27 @@
 //! The journal's view of a path: its bytes or a symbolic link's target, read
 //! and put back without ever following a link.
 
-use super::{Entries, original};
+#[path = "win_link.rs"]
+mod win;
+
 #[cfg(unix)]
-use super::{rename, sync_dir, temp};
+use super::rename;
+#[cfg(windows)]
+use super::step;
+#[cfg(any(unix, windows))]
+use super::temp;
+use super::{Entries, io, original, sync_dir};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+
+#[cfg(windows)]
+pub use win::read_link_bytes;
+#[cfg(windows)]
+pub(super) use win::{
+    check_plan_restorable, cleanup_tmp, deleted_or_staged, finish_staged, make_link,
+    rename_over_link, same_link, write_orig_link_kinds,
+};
 
 /// A path's state: its bytes, or the target of a symbolic link.
 #[derive(PartialEq)]
@@ -23,6 +38,24 @@ pub(super) enum Node {
 /// A copy the journal keeps: bytes, and whether they are a link's target.
 pub type Saved<'a> = (&'a [u8], bool);
 
+pub(super) fn verify_plan(
+    root: &Path,
+    e: &Entries,
+    plan: &[(usize, std::path::PathBuf, Node)],
+    edited: &[&str],
+) -> Result<(), String> {
+    if !edited.is_empty() {
+        return Err(format!(
+            "undo refused, nothing changed: edited since prune wrote them: {}",
+            edited.join(", ")
+        ));
+    }
+    #[cfg(windows)]
+    check_plan_restorable(root, e, plan)?;
+    let _ = (root, e, plan);
+    Ok(())
+}
+
 /// Refuses `rel` when a folder above it is a link now.
 pub(super) fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
     match crate::prune::walk(root, rel)?.1 {
@@ -33,7 +66,7 @@ pub(super) fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
     }
 }
 
-/// The target of the symbolic link at `path`, as bytes (Unix only).
+/// The target of the symbolic link at `path`, as bytes (Unix and Windows).
 #[cfg(unix)]
 #[must_use]
 pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
@@ -43,15 +76,63 @@ pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
     ))
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 #[must_use]
 pub fn read_link_bytes(_: &Path) -> Option<Vec<u8>> {
     None
 }
 
+/// Unlinks a file or symbolic link entry without following it.
+pub(super) fn remove_entry(path: &Path, m: &fs::Metadata) -> Result<(), String> {
+    #[cfg(windows)]
+    if win::try_remove_dir_link(path, m) {
+        return Ok(());
+    }
+    let _ = m;
+    fs::remove_file(path).map_err(io(path))
+}
+
+/// Removes `path` when its original state was absent and syncs `parent` if present.
+pub(super) fn remove_absent(path: &Path, parent: &Path) -> Result<(), String> {
+    if let Ok(m) = fs::symlink_metadata(path) {
+        remove_entry(path, &m)?;
+    }
+    // The folder is gone when the check's folder was removed by hand.
+    if parent.exists() {
+        sync_dir(parent)?;
+    }
+    Ok(())
+}
+
+/// Restores `path` to symbolic link `target` if it does not already match.
+pub(super) fn restore_link(
+    root: &Path,
+    e: &Entries,
+    n: usize,
+    path: &Path,
+    target: &[u8],
+) -> Result<(), String> {
+    #[cfg(windows)]
+    let already = same_link(path, e, n, target);
+    #[cfg(not(windows))]
+    let already = matches!(look(path), Node::Link(b) if b == target);
+    if !already {
+        let parent = path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).map_err(io(path))?;
+        make_link(root, e, n, path, target)?;
+    }
+    Ok(())
+}
+
 /// Makes `path` a symbolic link to `target`, replacing what is there.
 #[cfg(unix)]
-pub(super) fn make_link(path: &Path, target: &[u8]) -> Result<(), String> {
+pub(super) fn make_link(
+    _root: &Path,
+    _e: &Entries,
+    _n: usize,
+    path: &Path,
+    target: &[u8],
+) -> Result<(), String> {
     let to = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(target);
     let (tmp, ()) = temp::fresh(path, |t| std::os::unix::fs::symlink(to, t))?;
     let moved = rename(&tmp, path);
@@ -62,8 +143,14 @@ pub(super) fn make_link(path: &Path, target: &[u8]) -> Result<(), String> {
     sync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 
-#[cfg(not(unix))]
-pub(super) fn make_link(path: &Path, _: &[u8]) -> Result<(), String> {
+#[cfg(not(any(unix, windows)))]
+pub(super) fn make_link(
+    _root: &Path,
+    _e: &Entries,
+    _n: usize,
+    path: &Path,
+    _: &[u8],
+) -> Result<(), String> {
     Err(format!(
         "{}: a symbolic link cannot be put back on this system",
         path.display()
@@ -106,4 +193,26 @@ pub(super) fn under_link(
         return Ok(false);
     }
     Err(format!("{rel}: passes through a symbolic link"))
+}
+
+#[cfg(all(test, unix))]
+#[cfg_attr(false, mutants::skip)]
+pub(crate) fn test_symlink(
+    target: impl AsRef<Path>,
+    link: impl AsRef<Path>,
+    _is_dir: bool,
+) -> bool {
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    true
+}
+
+#[cfg(all(test, windows))]
+#[cfg_attr(false, mutants::skip)]
+pub(crate) fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
+    let made = if is_dir {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    made.is_ok()
 }

@@ -3,6 +3,11 @@
 //! `prune` when its check changes files: the run stops, prune puts back
 //! its own edits, and `undo` restores the rest; and the journal after a crash.
 
+#[path = "prune_undo/ignored.rs"]
+mod ignored;
+#[cfg(any(unix, windows))]
+#[path = "prune_undo/links.rs"]
+mod links;
 mod prune_support;
 mod support;
 #[cfg(unix)]
@@ -174,43 +179,7 @@ fn undo_restores_what_the_run_began_with_whatever_the_check_staged() {
     }
 }
 
-/// Safety property: a symbolic link a check makes is journalled as a link
-/// (never followed), and `undo` removes it, leaving the tree as it began.
-#[cfg(unix)]
-#[test]
-fn a_link_the_check_makes_is_journalled_and_undo_removes_it() {
-    let d = repo_d();
-    let dir = d.path();
-    let out = once_cut(dir, "ln -s other.txt link.txt");
-    assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO));
-    let undo = prune(dir, &["undo"]);
-    assert_eq!(undo.code, 0, "{}", undo.stderr);
-    assert!(fs::symlink_metadata(dir.join("link.txt")).is_err());
-    clean(dir);
-}
-
 const NOT_JOURNALLED: &str = "a submodule in Git, which prune does not journal";
-
-/// Safety property: a tracked symbolic link the check removes or retargets
-/// comes back as the same link (its target from Git), never as a file holding
-/// the target's bytes, and `undo` leaves nothing for `git status`.
-#[cfg(unix)]
-#[test]
-fn a_tracked_link_the_check_changes_is_put_back_as_a_link() {
-    let d = repo_d();
-    let dir = d.path();
-    std::os::unix::fs::symlink("other.txt", dir.join("link.txt")).expect("symlink");
-    commit(dir);
-    for script in ["rm link.txt", "ln -sfn src/lib.rs link.txt"] {
-        let out = once_cut(dir, script);
-        assert_eq!(out.stderr, stopped("link.txt", FOR_UNDO), "{script}");
-        let undo = prune(dir, &["undo"]);
-        assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
-        let target = fs::read_link(dir.join("link.txt")).expect("still a link");
-        assert_eq!(target, Path::new("other.txt"), "{script}");
-        clean(dir);
-    }
-}
 
 #[test]
 fn a_submodule_the_check_changes_is_named_and_undo_still_runs() {
@@ -357,146 +326,6 @@ fn a_corrupted_journal_index_is_detected_and_repaired() {
         stopped(".puritanical-prune", "prune's edits were undone")
     );
     clean(dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn journal_repair_never_follows_symlinked_subfolders_or_files() {
-    let d = repo_d();
-    let dir = d.path();
-    let ext = tempfile::tempdir().expect("ext dir");
-    let sentinel = ext.path().join("0");
-    write(&sentinel, "SENTINEL");
-
-    let script = format!(
-        "rm -rf .puritanical-prune/orig && ln -s '{}' .puritanical-prune/orig && echo y >> other.txt",
-        ext.path().display()
-    );
-    let out = once_cut(dir, &script);
-    assert_eq!(
-        out.stderr,
-        stopped("other.txt, .puritanical-prune", FOR_UNDO)
-    );
-    assert_eq!(fs::read_to_string(&sentinel).expect("sentinel"), "SENTINEL");
-    assert_eq!(prune(dir, &["undo"]).code, 0);
-    assert_eq!(read(dir, "other.txt"), "x\n");
-    clean(dir);
-
-    let script = format!(
-        "rm .puritanical-prune/orig/0 && ln -s '{}' .puritanical-prune/orig/0",
-        sentinel.display()
-    );
-    let out = once_cut(dir, &script);
-    assert_eq!(
-        out.stderr,
-        stopped(".puritanical-prune", "prune's edits were undone")
-    );
-    assert_eq!(fs::read_to_string(&sentinel).expect("sentinel"), "SENTINEL");
-    clean(dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn undo_refuses_a_symlinked_journal_file() {
-    let d = repo_d();
-    let dir = d.path();
-    let ext = tempfile::tempdir().expect("ext dir");
-    let sentinel = ext.path().join("0");
-    write(&sentinel, "SENTINEL");
-    let mut j = Journal::create(dir).expect("create");
-    j.write("other.txt", b"y\n").expect("write");
-    fs::remove_file(dir.join(".puritanical-prune/journal.json")).expect("rm index");
-    std::os::unix::fs::symlink(&sentinel, dir.join(".puritanical-prune/journal.json"))
-        .expect("symlink");
-    assert!(prune(dir, &["undo"]).stderr.contains("is not a plain file"));
-    fs::remove_file(dir.join(".puritanical-prune/journal.json")).expect("rm link");
-    j.repair(
-        &std::collections::BTreeMap::from([("other.txt".into(), "x\n".into())]),
-        &std::collections::BTreeMap::from([("other.txt".into(), "y\n".into())]),
-    )
-    .expect("repair");
-    assert_eq!(prune(dir, &["undo"]).code, 0);
-    clean(dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn replacing_an_existing_file_with_a_symlink_restores_it_and_removes_the_link() {
-    let d = repo_d();
-    let dir = d.path();
-    for (script, target, expect) in [
-        (
-            "rm other.txt && ln -s src/lib.rs other.txt",
-            "other.txt",
-            "x\n",
-        ),
-        (
-            "rm src/lib.rs && ln -s other.txt src/lib.rs",
-            "src/lib.rs",
-            LIB_D,
-        ),
-    ] {
-        let out = once_cut(dir, script);
-        assert_eq!(out.stderr, stopped(target, FOR_UNDO), "{script}");
-        // The link goes and the file beneath it returns.
-        let undo = prune(dir, &["undo"]);
-        assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
-        assert_eq!(read(dir, target), expect, "{script}");
-        clean(dir);
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn replacing_a_tracked_directory_with_a_symlink_or_file_restores_it() {
-    let d = repo(&[
-        ("Cargo.toml", MANIFEST),
-        (".gitignore", IGNORE),
-        ("src/lib.rs", LIB_D),
-        ("src/util.rs", UTIL_D),
-        ("sub/a.txt", "a\n"),
-    ]);
-    let dir = d.path();
-
-    let out = once_cut(dir, "rm -rf sub && ln -s src sub");
-    assert_eq!(out.stderr, stopped("sub/a.txt, sub", FOR_UNDO));
-    let undo = prune(dir, &["undo"]);
-    assert_eq!(undo.code, 0, "{}", undo.stderr);
-    assert_eq!(read(dir, "sub/a.txt"), "a\n");
-    clean(dir);
-
-    let out = once_cut(dir, "rm -rf sub && echo hi > sub");
-    assert!(
-        out.stderr.ends_with(&format!("{FOR_UNDO}\n")),
-        "{}",
-        out.stderr
-    );
-    let undo = prune(dir, &["undo"]);
-    assert_eq!(undo.code, 0, "{}", undo.stderr);
-    assert_eq!(read(dir, "sub/a.txt"), "a\n");
-    clean(dir);
-}
-
-#[cfg(unix)]
-#[test]
-fn baseline_error_is_preserved_when_journal_clear_refuses_a_symlink() {
-    let d = repo_d();
-    let dir = d.path();
-    let ext = tempfile::tempdir().expect("ext dir");
-    let sentinel = ext.path().join("0");
-    write(&sentinel, "SENTINEL");
-    let alias = format!(
-        "alias.chk=!rm -rf .puritanical-prune/orig && ln -s '{}' .puritanical-prune/orig && exit 1",
-        ext.path().display()
-    );
-    let out = prune(dir, &["--apply", "--", "git", "-c", &alias, "chk"]);
-    assert!(
-        out.stderr.contains("the check fails before any cut")
-            && out.stderr.contains("is not a plain folder"),
-        "{}",
-        out.stderr
-    );
-    assert_eq!(fs::read_to_string(&sentinel).expect("sentinel"), "SENTINEL");
 }
 
 #[test]

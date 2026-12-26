@@ -114,16 +114,18 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
 
 /// What the check left in `root`: a file replaced by a link, links retargeted,
 /// removed and made, a link replaced by a file, and a folder replaced by a
-/// link; and the journal that records them.
-#[cfg(unix)]
-fn links_a_check_left(root: &Path) {
-    use std::os::unix::fs::symlink;
+/// link; and the journal that records them. Returns `false` on Windows without
+/// symbolic-link privilege.
+#[cfg(any(unix, windows))]
+fn links_a_check_left(root: &Path) -> bool {
     let link = |t: &'static str| -> Saved<'static> { (t.as_bytes(), true) };
-    symlink("elsewhere", root.join("f")).expect("f");
-    symlink("t2", root.join("l")).expect("l");
-    symlink("made", root.join("n")).expect("n");
+    if !test_symlink("elsewhere", root.join("f"), false) {
+        return false;
+    }
+    assert!(test_symlink("t2", root.join("l"), false));
+    assert!(test_symlink("made", root.join("n"), false));
     fs::write(root.join("k"), "k file").expect("k");
-    symlink("outside", root.join("sub")).expect("sub");
+    assert!(test_symlink("outside", root.join("sub"), false));
     let mut j = Journal::create(root).expect("create");
     let rows = [
         ("f", Some(file(b"f before")), Some(link("elsewhere"))),
@@ -137,10 +139,11 @@ fn links_a_check_left(root: &Path) {
     for (rel, orig, now) in rows {
         j.record(rel, orig, now).expect(rel);
     }
+    true
 }
 
 /// `n` in `root` as one word: absent, a link and its target, a folder or a file and its text.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn node(root: &Path, n: &str) -> String {
     let at = root.join(n);
     match fs::symlink_metadata(&at) {
@@ -155,7 +158,7 @@ fn node(root: &Path, n: &str) -> String {
 
 /// Safety property: `undo` stopped at any of its steps and run again finishes
 /// with every file back, whichever links the check made, changed or removed.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
     let want =
@@ -165,7 +168,9 @@ fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
     for crash_at in 0..400 {
         let d = tempfile::tempdir().expect("temp dir");
         let root = d.path();
-        links_a_check_left(root);
+        if !links_a_check_left(root) {
+            return;
+        }
         BUDGET.with(|b| b.set(crash_at));
         let first = undo(root);
         BUDGET.with(|b| b.set(usize::MAX));
@@ -187,16 +192,18 @@ fn an_undo_stopped_at_any_step_can_be_run_again_with_links() {
 
 /// Safety property: a link swapped for another between the stop and `undo`
 /// is not the link the check left: undo refuses and leaves it alone.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_link_swapped_after_the_stop_is_refused_and_left_alone() {
     let (d, mut j) = plain_fixture();
     let root = d.path();
-    std::os::unix::fs::symlink("made", root.join("n")).expect("link");
+    if !test_symlink("made", root.join("n"), false) {
+        return;
+    }
     j.record("n", None, Some((b"made".as_slice(), true)))
         .expect("record");
     fs::remove_file(root.join("n")).expect("rm");
-    std::os::unix::fs::symlink("swapped", root.join("n")).expect("swap");
+    assert!(test_symlink("swapped", root.join("n"), false));
     let err = undo(root).expect_err("refused");
     assert!(err.contains("edited since prune wrote them: n"), "{err}");
     assert_eq!(
@@ -207,7 +214,7 @@ fn a_link_swapped_after_the_stop_is_refused_and_left_alone() {
 
 /// Safety property: an atomic replace over a link never follows it and never
 /// leaves the path absent: at each step it holds the link or the new bytes.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn replacing_a_link_never_follows_it_nor_leaves_the_path_absent() {
     let mut done = false;
@@ -216,7 +223,9 @@ fn replacing_a_link_never_follows_it_nor_leaves_the_path_absent() {
         let outside = d.path().join("outside.txt");
         fs::write(&outside, "outside").expect("write");
         let f = d.path().join("f");
-        std::os::unix::fs::symlink(&outside, &f).expect("link");
+        if !test_symlink(&outside, &f, false) {
+            return;
+        }
         BUDGET.with(|b| b.set(crash_at));
         let r = replace(&f, b"new");
         BUDGET.with(|b| b.set(usize::MAX));
@@ -272,14 +281,16 @@ fn a_folder_where_a_file_was_is_refused_and_left_alone() {
 
 /// Safety property: undo never reads or writes beneath a symbolic link it did
 /// not journal: it refuses, naming the file, and changes nothing.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_link_above_a_recorded_file_that_is_not_journalled_stops_undo() {
     let (d, mut j) = plain_fixture();
     let root = d.path();
     j.record("sub/a.txt", Some(file(b"a")), None)
         .expect("record");
-    std::os::unix::fs::symlink("elsewhere", root.join("sub")).expect("link");
+    if !test_symlink("elsewhere", root.join("sub"), false) {
+        return;
+    }
     assert_eq!(
         undo(root),
         Err("sub/a.txt: passes through a symbolic link".to_string())
@@ -293,7 +304,7 @@ fn a_link_above_a_recorded_file_that_is_not_journalled_stops_undo() {
 
 /// Safety property: a leftover temporary link from a crashed `undo` never
 /// stops a link being put back.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
     let (d, mut j) = plain_fixture();
@@ -302,7 +313,9 @@ fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
         .expect("record");
     let siblings = [".l.puritanical-prune.tmp", ".0.puritanical-prune.tmp"];
     for name in siblings {
-        std::os::unix::fs::symlink("stale", root.join(name)).expect(name);
+        if !test_symlink("stale", root.join(name), false) {
+            return;
+        }
     }
     assert_eq!(undo(root), Ok(1));
     assert_eq!(
@@ -320,13 +333,15 @@ fn a_leftover_temporary_link_does_not_block_putting_a_link_back() {
 /// Safety property: undo never writes through a link, even one the journal
 /// lists as there before the run: a file beneath it is refused, and nothing
 /// outside the repository is touched.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_kept_link_above_a_recorded_file_is_never_written_through() {
     let (d, mut j) = plain_fixture();
     let outside = tempfile::tempdir().expect("outside");
     let target = outside.path().to_str().expect("utf8").as_bytes().to_vec();
-    std::os::unix::fs::symlink(outside.path(), d.path().join("l")).expect("link");
+    if !test_symlink(outside.path(), d.path().join("l"), true) {
+        return;
+    }
     j.record("l", Some((&target, true)), Some((&target, true)))
         .expect("link");
     j.record("l/planted.txt", Some(file(b"planted")), None)
@@ -352,13 +367,20 @@ fn handmade(root: &Path, index: &str, origs: &[(&str, &[u8])]) {
 /// Safety property: a link `undo` has just put back is never written through
 /// either, so a journal that lists a file beneath a link it removed leaves the
 /// outside of the repository alone.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_link_put_back_by_undo_is_never_written_through() {
     let (d, mut j) = plain_fixture();
     let outside = tempfile::tempdir().expect("outside");
+    if !test_symlink(outside.path(), d.path().join("_probe"), true) {
+        return;
+    }
+    let _ = fs::remove_dir(d.path().join("_probe"))
+        .or_else(|_| fs::remove_file(d.path().join("_probe")));
     let target = outside.path().to_str().expect("utf8").as_bytes().to_vec();
     j.record("m", Some((&target, true)), None).expect("link");
+    #[cfg(windows)]
+    j.record_orig_link_kind("m", true).expect("kind");
     j.record("m/planted.txt", Some(file(b"planted")), None)
         .expect("file");
     assert_eq!(
@@ -370,11 +392,15 @@ fn a_link_put_back_by_undo_is_never_written_through() {
 
 /// Safety property: a file the check made in a folder that is gone does not
 /// stop `undo`; the rest of the tree is put back.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_folder_removed_by_hand_does_not_stop_undo() {
     let (d, mut j) = plain_fixture();
     let root = d.path();
+    if !test_symlink("target", root.join("_probe"), false) {
+        return;
+    }
+    let _ = fs::remove_file(root.join("_probe"));
     fs::write(root.join("keep.rs"), "after").expect("keep");
     j.record("m", Some((b"target".as_slice(), true)), None)
         .expect("link");
@@ -395,13 +421,19 @@ fn a_folder_removed_by_hand_does_not_stop_undo() {
 /// Safety property: once the folder a check left where a tracked link was is
 /// removed, an `undo` stopped after the link is back finishes on the next run
 /// and puts every file back.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn an_undo_stopped_after_the_link_is_back_can_be_run_again() {
     let mut bad = Vec::new();
     for crash_at in 0..400 {
         let (d, mut j) = plain_fixture();
         let root = d.path();
+        if crash_at == 0 {
+            if !test_symlink("target", root.join("_probe"), false) {
+                return;
+            }
+            let _ = fs::remove_file(root.join("_probe"));
+        }
         fs::write(root.join("keep.rs"), "after").expect("keep");
         j.record("m", Some((b"target".as_slice(), true)), None)
             .expect("link");
