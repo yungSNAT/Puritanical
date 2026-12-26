@@ -253,6 +253,7 @@ pub(super) fn under_link(
 }
 
 #[cfg(all(test, unix))]
+#[cfg_attr(false, mutants::skip)]
 pub(crate) fn test_symlink(
     target: impl AsRef<Path>,
     link: impl AsRef<Path>,
@@ -263,6 +264,7 @@ pub(crate) fn test_symlink(
 }
 
 #[cfg(all(test, windows))]
+#[cfg_attr(false, mutants::skip)]
 pub(crate) fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
     let made = if is_dir {
         std::os::windows::fs::symlink_dir(target, link)
