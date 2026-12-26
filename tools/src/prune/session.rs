@@ -7,6 +7,7 @@ mod search;
 
 use super::check::{self, Counts};
 use super::edit::{self, Range};
+use super::ignored::{self, Entry as IgnoredEntry};
 use super::journal::{self, Journal};
 use super::{ChangedPaths, Cut, Opts, changed_names, git, git_bytes, io, safe_path, status, walk};
 use crate::Out;
@@ -38,6 +39,8 @@ struct Session<'a> {
     tree: String,
     /// Whether the finder's all-features builds passed.
     all_features: bool,
+    /// Snapshot of Git-ignored non-build files taken before checks ran.
+    ignored: BTreeMap<String, IgnoredEntry>,
 }
 
 impl Session<'_> {
@@ -161,6 +164,9 @@ impl Session<'_> {
                 changed.push((path.clone(), true));
             }
         }
+        let ignored_after = ignored::snapshot(self.root, self.env)?;
+        let extra = ignored::diff(&self.ignored, &ignored_after, |p| self.disk.contains_key(p));
+        push_unique(&mut changed, extra);
         let lost = !self.journal.intact()
             || self
                 .orig
@@ -181,10 +187,10 @@ impl Session<'_> {
     fn stop(&mut self, lost: bool, changed: &[(String, bool)]) -> Result<(), String> {
         // Listed first, so a failure below never lets the journal go.
         self.stopped.extend(changed.iter().map(|(p, _)| p.clone()));
-        record_stopped(
+        record_stopped_with(
             (self.root, self.env, &self.tree),
             &mut self.journal,
-            (&self.orig, &self.disk),
+            (&self.orig, &self.disk, &self.ignored),
             lost,
             changed,
         )
@@ -221,22 +227,40 @@ impl Session<'_> {
     }
 }
 
+fn push_unique(changed: &mut Vec<(String, bool)>, paths: Vec<String>) {
+    for path in paths {
+        if !changed.iter().any(|(c, _)| c == &path) {
+            changed.push((path, false));
+        }
+    }
+}
+
 /// Bytes and whether they are a symbolic link's target, or nothing.
 type Before = Option<(Vec<u8>, bool)>;
 
 /// The state of `path` before the run, as bytes and whether they are a
-/// symbolic link's target: prune's copy when `ours`, else Git's checkout from
-/// `tree` (the index can hold the check's own staging), or none if that tree
-/// lacks it. The inner error names a submodule in `tree`, which the journal
-/// does not hold (nor a symbolic link, off Unix, where it cannot put one back).
+/// symbolic link's target: prune's copy when `ours`, else an ignored snapshot,
+/// else Git's checkout from `tree` (the index can hold the check's own
+/// staging), or none if that tree lacks it.
 fn orig_before(
     (root, env, tree): (&Path, &HashMap<String, String>, &str),
     orig: &BTreeMap<String, String>,
+    ignored: &BTreeMap<String, IgnoredEntry>,
     path: &str,
     ours: bool,
 ) -> Result<Result<Before, String>, String> {
     if ours {
         return Ok(Ok(Some((orig[path].clone().into_bytes(), false))));
+    }
+    match ignored.get(path) {
+        Some(IgnoredEntry::Saved(bytes, link)) => return Ok(Ok(Some((bytes.clone(), *link)))),
+        #[cfg(not(unix))]
+        Some(IgnoredEntry::OpaqueLink) => {
+            return Ok(Err(format!(
+                "{path}: a symbolic link, which prune cannot journal on this system"
+            )));
+        }
+        None => {}
     }
     let args = ["--literal-pathspecs", "ls-tree", "-z", tree, "--", path];
     let entries = git(root, env, &args)?;
@@ -322,6 +346,7 @@ fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
 /// journalled itself, is removed by `undo` before the file goes back. A link is
 /// recorded as its target; a path Git holds as a submodule is named in the
 /// error, not recorded.
+#[cfg(test)]
 fn record_stopped(
     repo: (&Path, &HashMap<String, String>, &str),
     journal: &mut Journal,
@@ -329,16 +354,35 @@ fn record_stopped(
     lost: bool,
     changed: &[(String, bool)],
 ) -> Result<(), String> {
+    record_stopped_with(
+        repo,
+        journal,
+        (maps.0, maps.1, &BTreeMap::new()),
+        lost,
+        changed,
+    )
+}
+
+type StopMaps<'a> = (
+    &'a BTreeMap<String, String>,
+    &'a BTreeMap<String, String>,
+    &'a BTreeMap<String, IgnoredEntry>,
+);
+
+fn record_stopped_with(
+    repo: (&Path, &HashMap<String, String>, &str),
+    journal: &mut Journal,
+    maps: StopMaps<'_>,
+    lost: bool,
+    changed: &[(String, bool)],
+) -> Result<(), String> {
     if lost && let Err(e) = journal.repair(maps.0, maps.1) {
-        // Into a journal that cannot be repaired nothing is recorded.
         let all: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
         return Err(format!("{e}; not recorded: {}", all.join(", ")));
     }
     let mut errs = Vec::new();
     for (path, ours) in changed {
-        // A path Git cannot look up is named like one it cannot restore, and
-        // the rest are still recorded.
-        let orig = match orig_before(repo, maps.0, path, *ours) {
+        let orig = match orig_before(repo, maps.0, maps.2, path, *ours) {
             Ok(Ok(orig)) => orig,
             Ok(Err(e)) => {
                 errs.push(e);
@@ -365,11 +409,7 @@ fn record_stopped(
             }
         }
     }
-    if errs.is_empty() {
-        Ok(())
-    } else {
-        Err(errs.join("; "))
-    }
+    errs.is_empty().then_some(()).ok_or_else(|| errs.join("; "))
 }
 
 fn with_record_err(msg: String, rec: Result<(), String>) -> String {
@@ -383,15 +423,23 @@ fn with_record_err(msg: String, rec: Result<(), String>) -> String {
 /// `(reason, keep_journal)` when the tree or journal was modified.
 fn baseline_dirty(
     repo: (&Path, &HashMap<String, String>, &str),
+    cuts: &[Cut],
+    ignored: &BTreeMap<String, IgnoredEntry>,
     journal: &mut Journal,
 ) -> Result<Option<(String, bool)>, String> {
     let inside = format!("{}/", journal::DIR);
     let ChangedPaths { files, non_utf8 } = status(repo.0, repo.1)?;
-    let changed: Vec<(String, bool)> = files
+    let mut changed: Vec<(String, bool)> = files
         .into_iter()
         .filter(|p| !p.starts_with(&inside))
         .map(|p| (p, false))
         .collect();
+    let ignored_after = ignored::snapshot(repo.0, repo.1)?;
+    // Ignored cut files regenerated by baseline are checked by `originals()`.
+    let extra = ignored::diff(ignored, &ignored_after, |p| {
+        cuts.iter().any(|c| c.path == p)
+    });
+    push_unique(&mut changed, extra);
     let lost = !journal.intact();
     let names = changed_names(&changed, &non_utf8, lost);
     if names.is_empty() {
@@ -402,7 +450,7 @@ fn baseline_dirty(
         return Ok(Some((msg, false)));
     }
     let empty = BTreeMap::new();
-    let rec = record_stopped(repo, journal, (&empty, &empty), lost, &changed);
+    let rec = record_stopped_with(repo, journal, (&empty, &empty, ignored), lost, &changed);
     let msg = super::undo_msg(&msg, !non_utf8.is_empty(), "the files the check changed");
     Ok(Some((with_record_err(msg, rec), true)))
 }
@@ -417,6 +465,8 @@ fn limit_after(took: Duration) -> Duration {
 fn baseline(
     repo: (&Path, &HashMap<String, String>, &str),
     o: &Opts,
+    cuts: &[Cut],
+    ignored: &BTreeMap<String, IgnoredEntry>,
     journal: &mut Journal,
 ) -> Result<check::Run, (String, bool)> {
     let run = check::run(
@@ -428,7 +478,7 @@ fn baseline(
     );
     // Read before any refusal, so what the check changed is named and journalled
     // even when the check removed the journal (and `baseline.log` with it).
-    let dirty = baseline_dirty(repo, journal).map_err(|e| (e, false))?;
+    let dirty = baseline_dirty(repo, cuts, ignored, journal).map_err(|e| (e, false))?;
     let base = match run {
         Ok(b) => b,
         Err(e) => return Err(dirty.unwrap_or((e, false))),
@@ -503,33 +553,30 @@ fn clear_and_err(root: &Path, err: String) -> String {
     }
 }
 
-pub(super) fn apply<'a>(
-    root: &Path,
-    env: &HashMap<String, String>,
-    o: &Opts,
+fn start_session<'a>(
+    root: &'a Path,
+    env: &'a HashMap<String, String>,
+    o: &'a Opts,
     (cuts, found): (&'a [Cut], &super::rust::Found),
-    mut out: Out,
-) -> Result<(Out, Vec<&'a Cut>), String> {
+) -> Result<(Session<'a>, Counts), String> {
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
         .trim()
         .to_string();
     let mut journal = Journal::create(root)?;
-    let ready = baseline((root, env, &tree), o, &mut journal).and_then(|base| {
-        originals(root, cuts, &found.texts)
-            .map(|orig| (base, orig))
-            .map_err(|e| (e, false))
-    });
-    // Keep the journal when baseline mutations were recorded; clear it otherwise.
-    let (base, orig) = match ready {
+    let ready = ignored::snapshot(root, env)
+        .map_err(|e| (e, false))
+        .and_then(|ignored| {
+            let base = baseline((root, env, &tree), o, cuts, &ignored, &mut journal)?;
+            let orig = originals(root, cuts, &found.texts).map_err(|e| (e, false))?;
+            Ok((base, orig, ignored))
+        });
+    let (base, orig, ignored) = match ready {
         Ok(r) => r,
         Err((e, true)) => return Err(e),
         Err((e, false)) => return Err(clear_and_err(root, e)),
     };
-    out.say(format!(
-        "baseline: check passes ({})",
-        check::describe(&base.counts)
-    ));
-    let mut s = Session {
+    let counts = base.counts.clone();
+    let session = Session {
         root,
         env,
         check: &o.check,
@@ -545,7 +592,23 @@ pub(super) fn apply<'a>(
         has_non_utf8: false,
         tree,
         all_features: found.all_features,
+        ignored,
     };
+    Ok((session, counts))
+}
+
+pub(super) fn apply<'a>(
+    root: &Path,
+    env: &HashMap<String, String>,
+    o: &Opts,
+    (cuts, found): (&'a [Cut], &super::rust::Found),
+    mut out: Out,
+) -> Result<(Out, Vec<&'a Cut>), String> {
+    let (mut s, counts) = start_session(root, env, o, (cuts, found))?;
+    out.say(format!(
+        "baseline: check passes ({})",
+        check::describe(&counts)
+    ));
     let (kept, rejected) = match s.try_cuts() {
         Ok(r) => r,
         Err(e) => return Err(format!("{e}{}", s.abandon())),
