@@ -574,9 +574,8 @@ fn put_back(root: &Path, e: &Entries, n: usize, path: &Path, orig: &Node) -> Res
             fs::create_dir_all(parent).map_err(io(path))?;
             replace_with_mode(path, o, e.orig_modes.get(&n).copied())?;
         }
-        Node::File(_) => perm::apply_mode(path, None, e.orig_modes.get(&n).copied())?,
+        Node::File(_) | Node::Other => perm::apply_mode(path, None, e.orig_modes.get(&n).copied())?,
         Node::Link(t) => restore_link(root, e, n, path, t)?,
-        Node::Other => {}
         // Flushed before the journal goes, so a crash never brings the file back without it.
         Node::Absent => remove_absent(path, parent)?,
     }

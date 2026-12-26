@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 /// Per-file snapshot byte cap (1 MiB) so large ignored artefacts cannot OOM prune.
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_FILE_BYTES: u64 = 1_048_576;
 /// Total snapshot byte cap (16 MiB) across all ignored files in a run.
-const MAX_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = 16_777_216;
 
 /// One snapshotted ignored path: its bytes/link target, a size+mtime fingerprint
 /// for oversized files, or an unreadable link on platforms without symlink support.
@@ -105,7 +105,7 @@ impl Walker<'_> {
             let Ok(m) = fs::symlink_metadata(&full) else {
                 return false;
             };
-            if m.file_type().is_symlink() || !m.is_dir() {
+            if !m.is_dir() {
                 return false;
             }
             if self.dir_excluded(&prefix, &full) {
