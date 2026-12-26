@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 #[cfg(unix)]
+#[allow(clippy::unnecessary_wraps)]
 fn git_uses_symlinks(_root: &Path, _env: &HashMap<String, String>) -> Result<bool, String> {
     Ok(true)
 }
