@@ -91,6 +91,55 @@ fn a_tracked_link_the_check_changes_is_put_back_as_a_link() {
     }
 }
 
+/// Safety property: tracked directory symlinks to absolute or chained targets
+/// keep their directory kind across `prune undo` on Windows as well as Unix.
+#[test]
+fn tracked_directory_links_keep_their_kind_across_undo() {
+    let Some(d) = symlink_repo() else {
+        return;
+    };
+    let dir = d.path();
+    let ext = tempfile::tempdir().expect("ext dir");
+    fs::create_dir_all(ext.path().join("deep")).expect("deep");
+    write(&ext.path().join("hello.txt"), "hello\n");
+    write(&ext.path().join("deep/inner.txt"), "inner\n");
+    let through = if cfg!(windows) {
+        "ext_dir\\deep"
+    } else {
+        "ext_dir/deep"
+    };
+    assert!(make_symlink(ext.path(), dir.join("ext_dir"), true));
+    assert!(make_symlink("ext_dir", dir.join("chain_dir"), true));
+    assert!(make_symlink(through, dir.join("through_dir"), true));
+    commit(dir);
+    for script in [
+        "rm ext_dir chain_dir through_dir",
+        "rm ext_dir chain_dir through_dir && MSYS=winsymlinks:nativestrict ln -s other.txt ext_dir && MSYS=winsymlinks:nativestrict ln -s other.txt chain_dir && MSYS=winsymlinks:nativestrict ln -s other.txt through_dir",
+    ] {
+        let out = once_cut(dir, script);
+        assert!(
+            out.stderr.ends_with(&format!("{FOR_UNDO}\n")),
+            "{script}: {}",
+            out.stderr
+        );
+        let undo = prune(dir, &["undo"]);
+        assert_eq!(undo.code, 0, "{script}: {}", undo.stderr);
+        assert_eq!(
+            fs::read_to_string(dir.join("ext_dir/hello.txt")).expect("ext_dir"),
+            "hello\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("chain_dir/hello.txt")).expect("chain_dir"),
+            "hello\n"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.join("through_dir/inner.txt")).expect("through_dir"),
+            "inner\n"
+        );
+        clean(dir);
+    }
+}
+
 #[test]
 fn journal_repair_never_follows_symlinked_subfolders_or_files() {
     let Some(d) = symlink_repo() else {

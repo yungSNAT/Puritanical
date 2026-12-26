@@ -3,16 +3,28 @@
 //! The journal's view of a path: its bytes or a symbolic link's target, read
 //! and put back without ever following a link.
 
+#[cfg(windows)]
+#[path = "win_link.rs"]
+mod win;
+
 #[cfg(unix)]
 use super::rename;
-use super::{Entries, original};
 #[cfg(windows)]
-use super::{remove_entry, step};
+use super::step;
 #[cfg(any(unix, windows))]
-use super::{sync_dir, temp};
+use super::temp;
+use super::{Entries, io, original, sync_dir};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
+
+#[cfg(windows)]
+pub use win::read_link_bytes;
+#[cfg(windows)]
+pub(super) use win::{
+    check_plan_restorable, cleanup_tmp, finish_staged, make_link, rename_over_link, same_link,
+    staged_orig, write_orig_link_kinds,
+};
 
 /// A path's state: its bytes, or the target of a symbolic link.
 #[derive(PartialEq)]
@@ -26,6 +38,24 @@ pub(super) enum Node {
 
 /// A copy the journal keeps: bytes, and whether they are a link's target.
 pub type Saved<'a> = (&'a [u8], bool);
+
+pub(super) fn verify_plan(
+    root: &Path,
+    e: &Entries,
+    plan: &[(usize, std::path::PathBuf, Node)],
+    edited: &[&str],
+) -> Result<(), String> {
+    if !edited.is_empty() {
+        return Err(format!(
+            "undo refused, nothing changed: edited since prune wrote them: {}",
+            edited.join(", ")
+        ));
+    }
+    #[cfg(windows)]
+    check_plan_restorable(root, e, plan)?;
+    let _ = (root, e, plan);
+    Ok(())
+}
 
 /// Refuses `rel` when a folder above it is a link now.
 pub(super) fn beneath_no_link(root: &Path, rel: &str) -> Result<(), String> {
@@ -47,43 +77,60 @@ pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
     ))
 }
 
-/// Whether `target` is absolute, rooted, UNC or drive-relative on Windows.
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-fn is_non_local(target: &str) -> bool {
-    let p = Path::new(target);
-    p.is_absolute()
-        || p.has_root()
-        || target.starts_with(['/', '\\'])
-        || matches!(p.components().next(), Some(std::path::Component::Prefix(_)))
-}
-
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-#[must_use]
-pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
-    let target = fs::read_link(path).ok()?;
-    let text = target.to_str()?;
-    // Normalise relative Windows `\` targets to `/` so they match Git's 120000
-    // blobs and stay consistent across `undo` retries.
-    if is_non_local(text) {
-        Some(text.as_bytes().to_vec())
-    } else {
-        Some(text.replace('\\', "/").into_bytes())
-    }
-}
-
 #[cfg(not(any(unix, windows)))]
 #[must_use]
 pub fn read_link_bytes(_: &Path) -> Option<Vec<u8>> {
     None
 }
 
+/// Unlinks a file or symbolic link entry without following it.
+pub(super) fn remove_entry(path: &Path, m: &fs::Metadata) -> Result<(), String> {
+    #[cfg(windows)]
+    if m.file_type().is_symlink() && fs::remove_dir(path).is_ok() {
+        return Ok(());
+    }
+    let _ = m;
+    fs::remove_file(path).map_err(io(path))
+}
+
+/// Removes `path` when its original state was absent and syncs `parent` if present.
+pub(super) fn remove_absent(path: &Path, parent: &Path) -> Result<(), String> {
+    if let Ok(m) = fs::symlink_metadata(path) {
+        remove_entry(path, &m)?;
+    }
+    // The folder is gone when the check's folder was removed by hand.
+    if parent.exists() {
+        sync_dir(parent)?;
+    }
+    Ok(())
+}
+
+/// Restores `path` to symbolic link `target` if it does not already match.
+pub(super) fn restore_link(
+    root: &Path,
+    e: &Entries,
+    n: usize,
+    path: &Path,
+    target: &[u8],
+) -> Result<(), String> {
+    #[cfg(windows)]
+    let already = same_link(path, e, n, target);
+    #[cfg(not(windows))]
+    let already = matches!(look(path), Node::Link(b) if b == target);
+    if !already {
+        let parent = path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).map_err(io(path))?;
+        make_link(root, e, n, path, target)?;
+    }
+    Ok(())
+}
+
 /// Makes `path` a symbolic link to `target`, replacing what is there.
 #[cfg(unix)]
 pub(super) fn make_link(
     _root: &Path,
-    _planned: &[String],
+    _e: &Entries,
+    _n: usize,
     path: &Path,
     target: &[u8],
 ) -> Result<(), String> {
@@ -97,151 +144,11 @@ pub(super) fn make_link(
     sync_dir(path.parent().unwrap_or(Path::new(".")))
 }
 
-/// Whether `target` names a plain directory beneath `root` (now on disk or
-/// being created by a planned restore) without following links, escaping
-/// `root` or touching absolute, rooted, UNC or drive-relative paths.
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-fn is_plain_local_dir(root: &Path, planned: &[String], parent: &Path, target: &str) -> bool {
-    if is_non_local(target) {
-        return false;
-    }
-    let Ok(rel_parent) = parent.strip_prefix(root) else {
-        return false;
-    };
-    let mut parts: Vec<&str> = rel_parent
-        .components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect();
-    for seg in target
-        .split(['/', '\\'])
-        .filter(|s| !s.is_empty() && *s != ".")
-    {
-        if seg == ".." {
-            if parts.pop().is_none() {
-                return false;
-            }
-        } else {
-            parts.push(seg);
-        }
-    }
-    if target.ends_with(['/', '\\']) {
-        return true;
-    }
-    if !parts.is_empty() {
-        let prefix = format!("{}/", parts.join("/"));
-        if planned.iter().any(|f| f.starts_with(&prefix)) {
-            return true;
-        }
-    }
-    let mut cur = root.to_path_buf();
-    let mut walked = false;
-    for part in &parts {
-        cur.push(part);
-        walked = true;
-        let Ok(m) = fs::symlink_metadata(&cur) else {
-            return false;
-        };
-        if m.file_type().is_symlink() || !m.is_dir() {
-            return false;
-        }
-    }
-    walked
-}
-
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-pub(super) fn make_link(
-    root: &Path,
-    planned: &[String],
-    path: &Path,
-    target: &[u8],
-) -> Result<(), String> {
-    let to = std::str::from_utf8(target)
-        .map_err(|_| format!("{}: symbolic link target is not UTF-8", path.display()))?;
-    let parent = path.parent().unwrap_or(Path::new("."));
-    let is_dir = is_plain_local_dir(root, planned, parent, to);
-    // `CreateSymbolicLinkW` requires `\` in relative targets and preserves
-    // trailing `\` on directory symlinks so `read_link_bytes` round-trips.
-    let win_to = if is_non_local(to) {
-        to.to_owned()
-    } else {
-        to.replace('/', "\\")
-    };
-    let create = |t: &Path| {
-        if is_dir {
-            std::os::windows::fs::symlink_dir(&win_to, t)
-        } else {
-            std::os::windows::fs::symlink_file(&win_to, t)
-        }
-    };
-    let existed = fs::symlink_metadata(path).is_ok();
-    let (tmp, ()) = temp::fresh(path, create)?;
-    let moved = rename_over_link(&tmp, path);
-    if moved.is_err()
-        && (!existed || fs::symlink_metadata(path).is_ok())
-        && let Ok(m) = fs::symlink_metadata(&tmp)
-    {
-        let _ = remove_entry(&tmp, &m);
-    }
-    moved?;
-    sync_dir(parent)
-}
-
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-pub(super) fn rename_over_link(tmp: &Path, path: &Path) -> Result<(), String> {
-    step()?;
-    match fs::rename(tmp, path) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            if let Ok(m) = fs::symlink_metadata(path)
-                && m.file_type().is_symlink()
-            {
-                remove_entry(path, &m)?;
-                step()?;
-                return fs::rename(tmp, path).map_err(super::super::io(path));
-            }
-            Err(super::super::io(path)(err))
-        }
-    }
-}
-
-/// Finds a temporary sibling holding `orig` left by an interrupted Windows
-/// fallback rename after `path` was removed.
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-pub(super) fn staged_orig(path: &Path, orig: &Node) -> Option<std::path::PathBuf> {
-    if *orig == Node::Absent {
-        return None;
-    }
-    (0..temp::TRIES).find_map(|k| {
-        let cand = temp::candidate(path, k);
-        (!cand.as_os_str().eq_ignore_ascii_case(path.as_os_str()) && look(&cand) == *orig)
-            .then_some(cand)
-    })
-}
-
-/// Completes a Windows swap interrupted between symlink removal and rename.
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-pub(super) fn finish_staged(path: &Path, orig: &Node) -> Result<bool, String> {
-    if look(path) != Node::Absent {
-        return Ok(false);
-    }
-    let Some(staged) = staged_orig(path, orig) else {
-        return Ok(false);
-    };
-    step()?;
-    fs::rename(&staged, path).map_err(super::super::io(path))?;
-    sync_dir(path.parent().unwrap_or(Path::new(".")))?;
-    Ok(true)
-}
-
 #[cfg(not(any(unix, windows)))]
 pub(super) fn make_link(
     _root: &Path,
-    _planned: &[String],
+    _e: &Entries,
+    _n: usize,
     path: &Path,
     _: &[u8],
 ) -> Result<(), String> {
@@ -309,52 +216,4 @@ pub(crate) fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_
         std::os::windows::fs::symlink_file(target, link)
     };
     made.is_ok()
-}
-
-#[cfg(all(test, windows))]
-mod tests {
-    use super::{Node, finish_staged, is_plain_local_dir, make_link, read_link_bytes, staged_orig};
-    use std::fs;
-
-    #[test]
-    fn windows_local_dir_guards_and_trailing_slash_round_trip() {
-        let d = tempfile::tempdir().expect("temp dir");
-        let root = d.path();
-        fs::create_dir(root.join("sub")).expect("sub");
-        fs::write(root.join("sub/ok.txt"), "ok").expect("ok");
-        let planned = vec!["sub/ok.txt".to_owned()];
-        for bad in [
-            "/",
-            "\\",
-            "/sub",
-            "\\sub",
-            "C:sub",
-            "\\\\srv\\share",
-            "..",
-            "../",
-            "../sub",
-        ] {
-            assert!(!is_plain_local_dir(root, &planned, root, bad), "{bad}");
-        }
-        assert!(is_plain_local_dir(root, &planned, root, "sub"));
-        assert!(is_plain_local_dir(root, &planned, root, "sub/"));
-        let probe = root.join("probe");
-        if std::os::windows::fs::symlink_file("sub/ok.txt", &probe).is_err() {
-            return;
-        }
-        let _ = fs::remove_file(&probe);
-        let link = root.join("lnk");
-        make_link(root, &planned, &link, b"sub/").expect("make_link");
-        assert_eq!(read_link_bytes(&link).as_deref(), Some(&b"sub/"[..]));
-        assert_eq!(fs::read_to_string(link.join("ok.txt")).expect("read"), "ok");
-
-        // Recovering a swap interrupted after removing the destination link.
-        let staged = root.join(".0.puritanical-prune.tmp");
-        fs::rename(&link, &staged).expect("stage");
-        let orig = Node::Link(b"sub/".to_vec());
-        assert_eq!(staged_orig(&link, &orig), Some(staged.clone()));
-        assert_eq!(finish_staged(&link, &orig), Ok(true));
-        assert!(!staged.exists());
-        assert_eq!(read_link_bytes(&link).as_deref(), Some(&b"sub/"[..]));
-    }
 }

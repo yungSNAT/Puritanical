@@ -7,6 +7,8 @@ use super::super::git;
 #[cfg(any(unix, windows))]
 use super::super::git_bytes;
 use super::Before;
+#[cfg(windows)]
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -25,6 +27,40 @@ fn git_uses_symlinks(root: &Path, env: &HashMap<String, String>) -> Result<bool,
         &["config", "--default", "true", "--bool", "core.symlinks"],
     )
     .map(|v| v.trim() == "true")
+}
+
+/// Records whether each tracked `120000` entry currently on disk is a Windows
+/// directory (`true`) or file (`false`) symlink, never following links.
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+pub(super) fn tracked_link_kinds(
+    root: &Path,
+    env: &HashMap<String, String>,
+    tree: &str,
+) -> Result<BTreeMap<String, bool>, String> {
+    use std::os::windows::fs::FileTypeExt;
+    let out = git_bytes(root, env, &["ls-tree", "-r", "-z", tree])?;
+    let mut kinds = BTreeMap::new();
+    for entry in out.split(|&b| b == 0).filter(|e| e.starts_with(b"120000 ")) {
+        let Some(tab) = entry.iter().position(|&b| b == b'\t') else {
+            continue;
+        };
+        let Ok(path) = std::str::from_utf8(&entry[tab + 1..]) else {
+            continue;
+        };
+        let leaf = path.split(std::path::is_separator).count() - 1;
+        if let Ok((full, Some(i))) = super::super::walk(root, path)
+            && i == leaf
+            && let Ok(m) = std::fs::symlink_metadata(&full)
+        {
+            if m.file_type().is_symlink_dir() {
+                kinds.insert(path.to_owned(), true);
+            } else if m.file_type().is_symlink_file() {
+                kinds.insert(path.to_owned(), false);
+            }
+        }
+    }
+    Ok(kinds)
 }
 
 #[cfg(any(unix, windows))]

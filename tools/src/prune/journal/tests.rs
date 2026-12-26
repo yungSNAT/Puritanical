@@ -379,6 +379,8 @@ fn a_link_put_back_by_undo_is_never_written_through() {
         .or_else(|_| fs::remove_file(d.path().join("_probe")));
     let target = outside.path().to_str().expect("utf8").as_bytes().to_vec();
     j.record("m", Some((&target, true)), None).expect("link");
+    #[cfg(windows)]
+    j.record_orig_link_kind("m", true).expect("kind");
     j.record("m/planted.txt", Some(file(b"planted")), None)
         .expect("file");
     assert_eq!(

@@ -503,7 +503,11 @@ pub(super) fn apply<'a>(
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
         .trim()
         .to_string();
+    #[cfg(windows)]
+    let link_kinds = links::tracked_link_kinds(root, env, &tree)?;
     let mut journal = Journal::create(root)?;
+    #[cfg(windows)]
+    journal.set_tracked_link_kinds(link_kinds);
     let ready = baseline((root, env, &tree), o, &mut journal).and_then(|base| {
         originals(root, cuts, &found.texts)
             .map(|orig| (base, orig))
