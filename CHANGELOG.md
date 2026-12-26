@@ -5,6 +5,20 @@
 All notable changes to Puritanical (formerly Chisle) are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
 
+## [4.5.5] - 2026-12-26
+
+### Changed behaviour
+
+- `puritanical-tools prune` now snapshots ignored non-build files around each check command, detecting and undoing edits or deletions whilst bounding journal snapshots (owner-only `0700`/`0600` Unix modes, `CACHEDIR.TAG` and ancestor exclusions, 1 MiB file / 16 MiB total caps and non-blocking FIFO/socket guards) (#169).
+- `puritanical-tools prune` journals and restores directory and file symlinks safely on Windows whilst refusing ambiguous symlink swaps before touching disk (#168).
+- `puritanical-tools` MCP `read_file` enforces the configured open timeout on Windows rather than hanging on non-regular paths (#167).
+- `puritanical-tools prune` indexes Git status paths in a hash map without changing row order (#170).
+
+### Changed
+
+- The `puritanical-tools` crate and release binaries are version 1.5.5. The Wasm core crate is 4.5.5; the committed Wasm file is unchanged by the version bump.
+- Pull-request CI scopes `core` crate and macOS `tools` runs by changed paths (#166) and disables unused external review app auto-triggers (#171).
+
 ## [4.5.4] - 2026-12-26
 
 ### Changed behaviour
