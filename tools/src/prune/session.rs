@@ -240,20 +240,27 @@ fn push_unique(changed: &mut Vec<ChangedItem>, paths: Vec<String>) {
 }
 
 #[cfg(test)]
+type RepoRef<'a> = (&'a Path, &'a Env, &'a str);
+#[cfg(test)]
+type TextMap = BTreeMap<String, String>;
+#[cfg(test)]
+type TextMaps<'a> = (&'a TextMap, &'a TextMap);
+
+#[cfg(test)]
 fn record_stopped(
-    (root, env, tree): (&Path, &Env, &str),
+    repo: RepoRef<'_>,
     journal: &mut Journal,
-    (orig, disk): (&BTreeMap<String, String>, &BTreeMap<String, String>),
+    maps: TextMaps<'_>,
     lost: bool,
     changed: &[ChangedItem],
 ) -> Result<(), String> {
     let empty = BTreeMap::new();
     let ctx = StopCtx {
-        root,
-        env,
-        tree,
-        orig,
-        disk,
+        root: repo.0,
+        env: repo.1,
+        tree: repo.2,
+        orig: maps.0,
+        disk: maps.1,
         ignored: &empty,
     };
     record_stopped_with(&ctx, journal, lost, changed)
