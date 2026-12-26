@@ -1,15 +1,47 @@
-//! Timed file open for Windows so an unbroken oplock cannot hang MCP reads.
+//! Timed file reads for Windows so an unbroken oplock or stalled share cannot hang MCP reads.
 
-use std::path::Path;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
-/// Maximum time to wait for `File::open` on Windows when a path may block
-/// (for instance, when another handle holds an unbroken Level 1 oplock).
-const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Maximum time to wait for Windows filesystem checks and open/read.
+pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
-#[cfg_attr(false, mutants::skip)]
-pub(super) fn open_file(path: &Path) -> std::io::Result<std::fs::File> {
-    open_file_timeout(path, OPEN_TIMEOUT)
+/// Upper bound on live/unjoined worker threads so an uncancellable remote
+/// share cannot leak threads without bound across repeated MCP requests.
+const MAX_WORKERS: usize = 4;
+
+static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
+
+/// Holds one slot in `ACTIVE_WORKERS` until the worker thread exits.
+struct WorkerSlot;
+
+impl WorkerSlot {
+    #[cfg_attr(false, mutants::skip)]
+    fn try_acquire() -> Option<Self> {
+        let mut cur = ACTIVE_WORKERS.load(Ordering::Acquire);
+        loop {
+            if cur >= MAX_WORKERS {
+                return None;
+            }
+            match ACTIVE_WORKERS.compare_exchange_weak(
+                cur,
+                cur + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return Some(Self),
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+}
+
+impl Drop for WorkerSlot {
+    #[cfg_attr(false, mutants::skip)]
+    fn drop(&mut self) {
+        ACTIVE_WORKERS.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 /// Owned duplicated Win32 thread handle; closes itself even if dropped unread.
@@ -30,35 +62,35 @@ impl Drop for ThreadHandle {
     }
 }
 
-/// Opens `path` on a worker thread with a deadline so an unbroken oplock
-/// cannot hang the server; cancels synchronous I/O on timeout to let the
-/// worker exit without leaking a thread or handle.
+/// Runs `op` on a bounded worker thread with a deadline covering path checks,
+/// open and read; cancels synchronous Win32 I/O on timeout.
 #[cfg_attr(false, mutants::skip)]
-fn open_file_timeout(path: &Path, timeout: Duration) -> std::io::Result<std::fs::File> {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc,
+pub(super) fn run_with_timeout<F>(timeout: Duration, rel: &str, op: F) -> Result<Vec<u8>, String>
+where
+    F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+{
+    let Some(slot) = WorkerSlot::try_acquire() else {
+        return Err(format!("{rel}: too many stalled file reads in progress"));
     };
-    use std::time::Instant;
-    let owned = path.to_path_buf();
     let cancelled = Arc::new(AtomicBool::new(false));
     let worker_cancelled = Arc::clone(&cancelled);
     let (h_tx, h_rx) = mpsc::sync_channel::<ThreadHandle>(1);
     let (r_tx, r_rx) = mpsc::sync_channel(1);
     let handle = std::thread::Builder::new()
-        .name("mcp-open".into())
+        .name("mcp-read".into())
         .spawn(move || {
+            let _slot = slot;
             if h_tx.send(dup_current_thread()).is_err() || worker_cancelled.load(Ordering::Acquire)
             {
                 return;
             }
-            let _ = r_tx.send(std::fs::File::open(&owned));
-        })?;
+            let _ = r_tx.send(op());
+        })
+        .map_err(|e| format!("{rel}: {e}"))?;
     let deadline = Instant::now() + timeout;
     let Ok(thread_h) = h_rx.recv_timeout(timeout) else {
         cancelled.store(true, Ordering::Release);
-        return Err(timed_out_open());
+        return Err(timed_out(rel));
     };
     let rem = deadline.saturating_duration_since(Instant::now());
     match r_rx.recv_timeout(rem) {
@@ -68,18 +100,18 @@ fn open_file_timeout(path: &Path, timeout: Duration) -> std::io::Result<std::fs:
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             let _ = handle.join();
-            Err(std::io::Error::other("open worker exited unexpectedly"))
+            Err(format!("{rel}: read worker exited unexpectedly"))
         }
         Err(mpsc::RecvTimeoutError::Timeout) => {
             cancelled.store(true, Ordering::Release);
-            cancel_blocked_open(&thread_h, &r_rx, handle)
+            cancel_blocked_io(&thread_h, &r_rx, handle, rel)
         }
     }
 }
 
 #[cfg_attr(false, mutants::skip)]
-fn timed_out_open() -> std::io::Error {
-    std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out opening file")
+fn timed_out(rel: &str) -> String {
+    format!("{rel}: timed out reading file")
 }
 
 #[cfg_attr(false, mutants::skip)]
@@ -105,13 +137,13 @@ fn dup_current_thread() -> ThreadHandle {
 }
 
 #[cfg_attr(false, mutants::skip)]
-fn cancel_blocked_open(
+fn cancel_blocked_io(
     thread_h: &ThreadHandle,
-    r_rx: &std::sync::mpsc::Receiver<std::io::Result<std::fs::File>>,
+    r_rx: &mpsc::Receiver<Result<Vec<u8>, String>>,
     handle: std::thread::JoinHandle<()>,
-) -> std::io::Result<std::fs::File> {
+    rel: &str,
+) -> Result<Vec<u8>, String> {
     use std::ffi::c_void;
-    use std::time::Instant;
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CancelSynchronousIo(thread: *mut c_void) -> i32;
@@ -142,12 +174,12 @@ fn cancel_blocked_open(
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    Err(timed_out_open())
+    Err(timed_out(rel))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::open_file_timeout;
+    use super::{MAX_WORKERS, WorkerSlot, run_with_timeout};
     use std::path::Path;
     use std::time::{Duration, Instant};
 
@@ -259,25 +291,39 @@ mod tests {
         Some(OplockGuard { handle, ov })
     }
 
-    // A handle holding an unbroken Level 1 oplock blocks `File::open` on
-    // Windows; `open_file_timeout` cancels the blocked open and returns
-    // `TimedOut` instead of hanging indefinitely.
+    // A handle holding an unbroken Level 1 oplock blocks Windows file access;
+    // `run_with_timeout` wraps path checks + open and cancels on deadline.
     #[test]
     fn an_unbroken_level1_oplock_times_out_instead_of_hanging() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let target = dir.path().join("a.txt");
+        let root = dir.path().canonicalize().expect("canon");
+        let target = root.join("a.txt");
         std::fs::write(&target, "inside").expect("write");
         let Some(guard) = hold_level1_oplock(&target) else {
             return;
         };
         let started = Instant::now();
-        let res = open_file_timeout(&target, Duration::from_millis(150));
+        let root_owned = root.clone();
+        let res = run_with_timeout(Duration::from_millis(150), "a.txt", move || {
+            super::super::file_inner(&root_owned, "a.txt")
+        });
         let elapsed = started.elapsed();
         drop(guard);
-        assert_eq!(
-            res.expect_err("must time out").kind(),
-            std::io::ErrorKind::TimedOut
-        );
+        let err = res.expect_err("must time out");
+        assert!(err.contains("timed out"), "{err}");
         assert!(elapsed < Duration::from_secs(3), "took {elapsed:?}");
+    }
+
+    #[test]
+    fn worker_slots_bound_concurrent_stalled_reads() {
+        let slots: Vec<WorkerSlot> = (0..MAX_WORKERS)
+            .map(|_| WorkerSlot::try_acquire().expect("slot"))
+            .collect();
+        let err = run_with_timeout(Duration::from_millis(50), "a.txt", || Ok(Vec::new()))
+            .expect_err("cap reached");
+        assert!(err.contains("too many stalled file reads"), "{err}");
+        drop(slots);
+        let ok = run_with_timeout(Duration::from_millis(50), "a.txt", || Ok(b"ok".to_vec()));
+        assert_eq!(ok, Ok(b"ok".to_vec()));
     }
 }

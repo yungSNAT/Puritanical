@@ -299,6 +299,19 @@ fn file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     if Path::new(rel).components().any(escapes) {
         return Err(format!("{rel}: outside the working root"));
     }
+    #[cfg(windows)]
+    {
+        let root_owned = root.to_path_buf();
+        let rel_owned = rel.to_owned();
+        win_open::run_with_timeout(win_open::READ_TIMEOUT, rel, move || {
+            file_inner(&root_owned, &rel_owned)
+        })
+    }
+    #[cfg(not(windows))]
+    file_inner(root, rel)
+}
+
+fn file_inner(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     // Each component is looked at without following it, and a link or
     // junction is refused wherever it points: following one that names a
     // UNC path would contact that host.
@@ -329,24 +342,16 @@ fn confined(root: &Path, path: &Path, rel: &str) -> Result<PathBuf, String> {
 /// the path between the check and the open, and the open follows it.
 fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> {
     let fail = |e: std::io::Error| format!("{rel}: {e}");
-    let f = open_file(path).map_err(fail)?;
+    let f = std::fs::File::open(path).map_err(fail)?;
     if !opened_inside(root, path, &f).map_err(fail)? {
         return Err(format!("{rel}: outside the working root"));
     }
     read_capped(f, rel)
 }
 
-#[cfg(not(windows))]
-fn open_file(path: &Path) -> std::io::Result<std::fs::File> {
-    std::fs::File::open(path)
-}
-
 #[cfg(windows)]
 #[path = "mcp_win.rs"]
 mod win_open;
-
-#[cfg(windows)]
-use win_open::open_file;
 
 /// All of `r` if it is at most `MAX_FILE` bytes. One byte more is read to see
 /// it is longer, and no further.
