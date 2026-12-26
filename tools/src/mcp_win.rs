@@ -13,24 +13,19 @@ const MAX_WORKERS: usize = 4;
 
 static ACTIVE_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
-/// Holds one slot in `ACTIVE_WORKERS` until the worker thread exits.
-struct WorkerSlot;
+/// Holds one slot in a worker counter until the worker thread exits.
+struct WorkerSlot(&'static AtomicUsize);
 
 impl WorkerSlot {
     #[cfg_attr(false, mutants::skip)]
-    fn try_acquire() -> Option<Self> {
-        let mut cur = ACTIVE_WORKERS.load(Ordering::Acquire);
+    fn try_acquire(counter: &'static AtomicUsize) -> Option<Self> {
+        let mut cur = counter.load(Ordering::Acquire);
         loop {
             if cur >= MAX_WORKERS {
                 return None;
             }
-            match ACTIVE_WORKERS.compare_exchange_weak(
-                cur,
-                cur + 1,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return Some(Self),
+            match counter.compare_exchange_weak(cur, cur + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Some(Self(counter)),
                 Err(actual) => cur = actual,
             }
         }
@@ -40,7 +35,7 @@ impl WorkerSlot {
 impl Drop for WorkerSlot {
     #[cfg_attr(false, mutants::skip)]
     fn drop(&mut self) {
-        ACTIVE_WORKERS.fetch_sub(1, Ordering::AcqRel);
+        self.0.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -69,7 +64,20 @@ pub(super) fn run_with_timeout<F>(timeout: Duration, rel: &str, op: F) -> Result
 where
     F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
 {
-    let Some(slot) = WorkerSlot::try_acquire() else {
+    run_with_timeout_in(&ACTIVE_WORKERS, timeout, rel, op)
+}
+
+#[cfg_attr(false, mutants::skip)]
+fn run_with_timeout_in<F>(
+    counter: &'static AtomicUsize,
+    timeout: Duration,
+    rel: &str,
+    op: F,
+) -> Result<Vec<u8>, String>
+where
+    F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+{
+    let Some(slot) = WorkerSlot::try_acquire(counter) else {
         return Err(format!("{rel}: too many stalled file reads in progress"));
     };
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -316,14 +324,22 @@ mod tests {
 
     #[test]
     fn worker_slots_bound_concurrent_stalled_reads() {
+        static TEST_WORKERS: std::sync::atomic::AtomicUsize =
+            std::sync::atomic::AtomicUsize::new(0);
         let slots: Vec<WorkerSlot> = (0..MAX_WORKERS)
-            .map(|_| WorkerSlot::try_acquire().expect("slot"))
+            .map(|_| WorkerSlot::try_acquire(&TEST_WORKERS).expect("slot"))
             .collect();
-        let err = run_with_timeout(Duration::from_millis(50), "a.txt", || Ok(Vec::new()))
+        let err =
+            super::run_with_timeout_in(&TEST_WORKERS, Duration::from_millis(50), "a.txt", || {
+                Ok(Vec::new())
+            })
             .expect_err("cap reached");
         assert!(err.contains("too many stalled file reads"), "{err}");
         drop(slots);
-        let ok = run_with_timeout(Duration::from_millis(50), "a.txt", || Ok(b"ok".to_vec()));
+        let ok =
+            super::run_with_timeout_in(&TEST_WORKERS, Duration::from_millis(50), "a.txt", || {
+                Ok(b"ok".to_vec())
+            });
         assert_eq!(ok, Ok(b"ok".to_vec()));
     }
 }
