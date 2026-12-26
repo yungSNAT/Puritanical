@@ -173,7 +173,7 @@ pub(super) fn make_link(
         }
     };
     let (tmp, ()) = temp::fresh(path, create)?;
-    let moved = replace_with_link(&tmp, path);
+    let moved = rename_over_link(&tmp, path);
     if moved.is_err()
         && let Ok(m) = fs::symlink_metadata(&tmp)
     {
@@ -185,7 +185,7 @@ pub(super) fn make_link(
 
 #[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
-fn replace_with_link(tmp: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn rename_over_link(tmp: &Path, path: &Path) -> Result<(), String> {
     step()?;
     match fs::rename(tmp, path) {
         Ok(()) => Ok(()),
@@ -250,6 +250,26 @@ pub(super) fn under_link(
         return Ok(false);
     }
     Err(format!("{rel}: passes through a symbolic link"))
+}
+
+#[cfg(all(test, unix))]
+pub(crate) fn test_symlink(
+    target: impl AsRef<Path>,
+    link: impl AsRef<Path>,
+    _is_dir: bool,
+) -> bool {
+    std::os::unix::fs::symlink(target, link).expect("symlink");
+    true
+}
+
+#[cfg(all(test, windows))]
+pub(crate) fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
+    let made = if is_dir {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    made.is_ok()
 }
 
 #[cfg(all(test, windows))]

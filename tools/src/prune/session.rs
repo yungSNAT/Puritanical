@@ -3,6 +3,7 @@
 //! One `--apply` run: the baseline check, the bisecting search over the
 //! cuts, and putting files back when the run stops.
 
+mod links;
 mod search;
 
 use super::check::{self, Counts};
@@ -224,17 +225,6 @@ impl Session<'_> {
 /// Bytes and whether they are a symbolic link's target, or nothing.
 type Before = Option<(Vec<u8>, bool)>;
 
-#[cfg(unix)]
-fn git_uses_symlinks(_root: &Path, _env: &HashMap<String, String>) -> bool {
-    true
-}
-
-#[cfg(windows)]
-#[cfg_attr(false, mutants::skip)]
-fn git_uses_symlinks(root: &Path, env: &HashMap<String, String>) -> bool {
-    git(root, env, &["config", "--bool", "core.symlinks"]).is_ok_and(|v| v.trim() == "true")
-}
-
 /// The state of `path` before the run, as bytes and whether they are a
 /// symbolic link's target: prune's copy when `ours`, else Git's checkout from
 /// `tree` (the index can hold the check's own staging), or none if that tree
@@ -262,18 +252,9 @@ fn orig_before(
         }
         // A link's blob is its target; on Windows Git checks out 120000 as a
         // plain file unless `core.symlinks` is true.
-        #[cfg(any(unix, windows))]
-        Some("120000") => {
-            let spec = format!("{tree}:{path}");
-            let as_link = git_uses_symlinks(root, env);
-            git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, as_link))))
-        }
+        Some("120000") => links::orig_link(root, env, tree, path),
         Some("160000") => Ok(Err(format!(
             "{path}: a submodule in Git, which prune does not journal"
-        ))),
-        #[cfg(not(any(unix, windows)))]
-        Some("120000") => Ok(Err(format!(
-            "{path}: a symbolic link in Git, which prune does not journal"
         ))),
         // Absent, or a folder the check replaced with a file.
         _ => Ok(Ok(None)),
@@ -297,14 +278,9 @@ fn unjournalled(
     }
     let parts: Vec<&str> = path.split(std::path::is_separator).collect();
     let i = link?;
-    if i + 1 == parts.len() {
-        // The link at `path` itself, which prune journals on Unix and Windows.
-        #[cfg(not(any(unix, windows)))]
-        return Some(format!(
-            "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
-        ));
-        #[cfg(any(unix, windows))]
-        return None;
+    #[cfg(not(any(unix, windows)))]
+    if let Some(msg) = links::unjournalled_leaf(path, i, parts.len()) {
+        return Some(msg);
     }
     let above = parts[..=i].join("/");
     let listed = changed.iter().any(|(p, _)| *p == above);

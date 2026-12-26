@@ -10,6 +10,8 @@ mod temp;
 
 use super::{io, safe_path, walk};
 use index::listed;
+#[cfg(test)]
+pub(crate) use link::test_symlink;
 use link::{Node, beneath_no_link, look, make_link, under_link};
 pub use link::{Saved, read_link_bytes};
 use serde_json::json;
@@ -201,17 +203,8 @@ fn swap(tmp: &Path, path: &Path, meta: Option<&fs::Metadata>) -> Result<(), Stri
     // to unlinking an existing symlink only if rename fails.
     #[cfg(windows)]
     {
-        step()?;
-        match fs::rename(tmp, path) {
-            Ok(()) => Ok(()),
-            Err(err) => {
-                if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
-                    remove_entry(path, m)?;
-                    return fs::rename(tmp, path).map_err(io(path));
-                }
-                Err(io(path)(err))
-            }
-        }
+        let _ = meta;
+        link::rename_over_link(tmp, path)
     }
     #[cfg(not(windows))]
     rename(tmp, path)

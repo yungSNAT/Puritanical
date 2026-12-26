@@ -137,21 +137,7 @@ fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
     );
 }
 
-#[cfg(unix)]
-fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, _is_dir: bool) -> bool {
-    std::os::unix::fs::symlink(target, link).expect("symlink");
-    true
-}
-
-#[cfg(windows)]
-fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
-    let made = if is_dir {
-        std::os::windows::fs::symlink_dir(target, link)
-    } else {
-        std::os::windows::fs::symlink_file(target, link)
-    };
-    made.is_ok()
-}
+use super::journal::test_symlink;
 
 /// Records the tracked `sub/a.txt`, which the check left beneath `sub`, a link
 /// outside Git's view (so it is not amongst the changed paths), to a folder

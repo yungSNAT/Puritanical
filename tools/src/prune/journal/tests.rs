@@ -112,22 +112,6 @@ fn a_crash_at_any_journal_write_step_leaves_a_journal_that_undoes() {
     assert!(steps > 30, "only {steps} steps");
 }
 
-#[cfg(unix)]
-fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, _is_dir: bool) -> bool {
-    std::os::unix::fs::symlink(target, link).expect("symlink");
-    true
-}
-
-#[cfg(windows)]
-fn test_symlink(target: impl AsRef<Path>, link: impl AsRef<Path>, is_dir: bool) -> bool {
-    let made = if is_dir {
-        std::os::windows::fs::symlink_dir(target, link)
-    } else {
-        std::os::windows::fs::symlink_file(target, link)
-    };
-    made.is_ok()
-}
-
 /// What the check left in `root`: a file replaced by a link, links retargeted,
 /// removed and made, a link replaced by a file, and a folder replaced by a
 /// link; and the journal that records them. Returns `false` on Windows without
