@@ -18,6 +18,7 @@ pub use classify::{
 };
 pub use shell::env_assign_end;
 
+pub(crate) use crate::compress::is_ascii_digit;
 use crate::compress::strip_ansi;
 use crate::utf16::{find_ascii, join_u16, split_lf};
 use classify::classified_command;
@@ -31,10 +32,6 @@ use ls_wc_grep::{
 };
 use progress::should_drop_line;
 use tests_filter::{compact_cargo, drop_tap_passes, go_verbose};
-
-pub(crate) fn is_ascii_digit(u: u16) -> bool {
-    matches!(u, 0x0030..=0x0039)
-}
 
 pub(crate) fn is_ascii_alpha(u: u16) -> bool {
     matches!(u, 0x0041..=0x005A | 0x0061..=0x007A)

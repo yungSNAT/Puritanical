@@ -30,7 +30,9 @@
 
 mod helpers;
 
-use crate::hooks::compress::{DEFAULT_MAX_CHARS, is_complete, powershell_command, same_context};
+use crate::hooks::compress::{
+    DEDUP_MIN, DEFAULT_MAX_CHARS, MIN_WIN, SCRUB_MIN, is_complete, powershell_command, same_context,
+};
 use crate::{Ctx, Out, js};
 use helpers::{allowed, contains, content_chars, extract, group, parse_int, pct, text_len, units};
 use puritanical_core::compress::{compress, duplicate_marker, scrub};
@@ -38,11 +40,6 @@ use puritanical_core::filters::filter_command;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-
-/// The hook's thresholds (`hooks/puritanical-compress-output.js`).
-const SCRUB_MIN: usize = 1024;
-const MIN_WIN: usize = 64;
-const DEDUP_MIN: usize = 2048;
 
 /// Each tool's previous output, and whether this result can repeat it.
 type Last<'a> = (&'a mut HashMap<String, String>, bool);
