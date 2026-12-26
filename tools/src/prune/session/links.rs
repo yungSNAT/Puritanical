@@ -6,6 +6,9 @@
 use super::super::git;
 #[cfg(any(unix, windows))]
 use super::super::git_bytes;
+#[cfg(windows)]
+use super::super::ignored::Entry as IgnoredEntry;
+use super::super::ignored::Snapshot as IgnoredSnapshot;
 use super::super::journal::Journal;
 use super::Before;
 #[cfg(windows)]
@@ -13,20 +16,56 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Opens a journal and on Windows records tracked symlink kinds before checks run.
+/// Opens a journal and records pre-run Unix file modes and Windows symlink kinds.
 pub(super) fn open_journal(
     root: &Path,
     env: &HashMap<String, String>,
     tree: &str,
+    ignored: &IgnoredSnapshot,
 ) -> Result<Journal, String> {
     #[cfg(windows)]
-    let kinds = tracked_link_kinds(root, env, tree)?;
+    let kinds = {
+        let mut kinds = tracked_link_kinds(root, env, tree)?;
+        add_ignored_link_kinds(root, &ignored.entries, &mut kinds);
+        kinds
+    };
     let _ = (env, tree);
-    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut journal = Journal::create(root)?;
+    journal.set_tracked_modes(ignored.modes.clone());
     #[cfg(windows)]
     journal.set_tracked_link_kinds(kinds);
     Ok(journal)
+}
+
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+fn record_link_kind(root: &Path, path: &str, kinds: &mut BTreeMap<String, bool>) {
+    use std::os::windows::fs::FileTypeExt;
+    let leaf = path.split(std::path::is_separator).count() - 1;
+    if let Ok((full, Some(i))) = super::super::walk(root, path)
+        && i == leaf
+        && let Ok(m) = std::fs::symlink_metadata(&full)
+    {
+        if m.file_type().is_symlink_dir() {
+            kinds.insert(path.to_owned(), true);
+        } else if m.file_type().is_symlink_file() {
+            kinds.insert(path.to_owned(), false);
+        }
+    }
+}
+
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+fn add_ignored_link_kinds(
+    root: &Path,
+    ignored: &super::super::ignored::EntryMap,
+    kinds: &mut BTreeMap<String, bool>,
+) {
+    for (path, entry) in ignored {
+        if matches!(entry, IgnoredEntry::Saved(_, true)) {
+            record_link_kind(root, path, kinds);
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -55,26 +94,14 @@ pub(super) fn tracked_link_kinds(
     env: &HashMap<String, String>,
     tree: &str,
 ) -> Result<BTreeMap<String, bool>, String> {
-    use std::os::windows::fs::FileTypeExt;
     let out = git_bytes(root, env, &["ls-tree", "-r", "-z", tree])?;
     let mut kinds = BTreeMap::new();
     for entry in out.split(|&b| b == 0).filter(|e| e.starts_with(b"120000 ")) {
         let Some(tab) = entry.iter().position(|&b| b == b'\t') else {
             continue;
         };
-        let Ok(path) = std::str::from_utf8(&entry[tab + 1..]) else {
-            continue;
-        };
-        let leaf = path.split(std::path::is_separator).count() - 1;
-        if let Ok((full, Some(i))) = super::super::walk(root, path)
-            && i == leaf
-            && let Ok(m) = std::fs::symlink_metadata(&full)
-        {
-            if m.file_type().is_symlink_dir() {
-                kinds.insert(path.to_owned(), true);
-            } else if m.file_type().is_symlink_file() {
-                kinds.insert(path.to_owned(), false);
-            }
+        if let Ok(path) = std::str::from_utf8(&entry[tab + 1..]) {
+            record_link_kind(root, path, &mut kinds);
         }
     }
     Ok(kinds)

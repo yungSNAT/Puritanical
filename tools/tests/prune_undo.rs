@@ -3,6 +3,8 @@
 //! `prune` when its check changes files: the run stops, prune puts back
 //! its own edits, and `undo` restores the rest; and the journal after a crash.
 
+#[path = "prune_undo/ignored.rs"]
+mod ignored;
 #[cfg(any(unix, windows))]
 #[path = "prune_undo/links.rs"]
 mod links;

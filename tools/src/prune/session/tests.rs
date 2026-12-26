@@ -99,6 +99,7 @@ fn session<'a>(
         has_non_utf8: false,
         tree: String::new(),
         all_features: true,
+        ignored: IgnoredSnapshot::default(),
     }
 }
 
@@ -432,6 +433,44 @@ fn a_tracked_link_replaced_by_a_folder_is_named_and_then_undone() {
     );
     assert_eq!(
         std::fs::read_to_string(root.join("keep.rs")).expect("keep"),
+        "before\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_special_file_is_named_and_kept_out_of_byte_reads() {
+    use std::os::unix::net::UnixListener;
+
+    let (d, env, mut journal) = stopped_fixture();
+    let root = d.path();
+    std::fs::write(root.join("keep.rs"), "before\n").expect("keep");
+    git(root, &env, &["add", "-A"]).expect("add");
+    let tree = git(root, &env, &["write-tree"]).expect("tree");
+    std::fs::remove_file(root.join("keep.rs")).expect("rm");
+    let _replaced = UnixListener::bind(root.join("keep.rs")).expect("sock");
+    let _created = UnixListener::bind(root.join("new.sock")).expect("new sock");
+    let changed = ["keep.rs", "new.sock"].map(|p| (p.to_string(), false));
+    let none = BTreeMap::new();
+    let err = record_stopped(
+        (root, &env, tree.trim()),
+        &mut journal,
+        (&none, &none),
+        false,
+        &changed,
+    )
+    .expect_err("named");
+    assert!(
+        err.contains("keep.rs: a special file where a file or link was")
+            && err.contains("new.sock: a special file where a file or link was"),
+        "{err}"
+    );
+    assert!(journal::undo(root).is_err());
+    std::fs::remove_file(root.join("keep.rs")).expect("rm sock");
+    std::fs::remove_file(root.join("new.sock")).expect("rm new sock");
+    assert_eq!(journal::undo(root), Ok(1));
+    assert_eq!(
+        std::fs::read_to_string(root.join("keep.rs")).expect("restored"),
         "before\n"
     );
 }
