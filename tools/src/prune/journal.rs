@@ -10,7 +10,11 @@ mod temp;
 
 use super::{io, safe_path, walk};
 use index::listed;
-use link::{Node, beneath_no_link, look, make_link, under_link};
+#[cfg(test)]
+pub(crate) use link::test_symlink;
+use link::{
+    Node, beneath_no_link, look, remove_absent, remove_entry, restore_link, under_link, verify_plan,
+};
 pub use link::{Saved, read_link_bytes};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -34,6 +38,12 @@ pub struct Journal {
     orig_links: Vec<usize>,
     /// Entries whose `wrote` copy is a symbolic link's target.
     now_links: Vec<usize>,
+    /// Pre-run Windows symlink kinds (`true` = directory, `false` = file) by path.
+    #[cfg(windows)]
+    tracked_link_kinds: BTreeMap<String, bool>,
+    /// Recorded original Windows symlink kinds by journal entry index.
+    #[cfg(windows)]
+    orig_link_kinds: BTreeMap<usize, bool>,
 }
 
 #[cfg(test)]
@@ -113,16 +123,6 @@ fn plain_file(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Unlinks a file or symbolic link entry without following it.
-fn remove_entry(path: &Path, m: &fs::Metadata) -> Result<(), String> {
-    #[cfg(windows)]
-    if m.file_type().is_symlink() && fs::remove_dir(path).is_ok() {
-        return Ok(());
-    }
-    let _ = m;
-    fs::remove_file(path).map_err(io(path))
-}
-
 /// Ensures `dir` is a plain folder; if a check replaced it with a symlink or
 /// file, unlinks that entry without following it and creates a plain folder.
 fn ensure_plain_dir(dir: &Path) -> Result<(), String> {
@@ -184,6 +184,9 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     drop(f);
     let moved = filled.and_then(|()| swap(&tmp, path, meta.as_ref()));
     if moved.is_err() {
+        #[cfg(windows)]
+        link::cleanup_tmp(&tmp, path, meta.is_some());
+        #[cfg(not(windows))]
         let _ = fs::remove_file(&tmp);
     }
     moved?;
@@ -197,10 +200,14 @@ fn swap(tmp: &Path, path: &Path, meta: Option<&fs::Metadata>) -> Result<(), Stri
         fs::set_permissions(tmp, m.permissions()).map_err(io(tmp))?;
     }
     // Elsewhere a rename replaces a link in one step, without following it.
+    // On Windows try direct rename first (atomic on Win10+ NTFS); fall back
+    // to unlinking an existing symlink only if rename fails.
     #[cfg(windows)]
-    if let Some(m) = meta.filter(|m| m.file_type().is_symlink()) {
-        remove_entry(path, m)?;
+    {
+        let _ = meta;
+        link::rename_over_link(tmp, path)
     }
+    #[cfg(not(windows))]
     rename(tmp, path)
 }
 
@@ -242,22 +249,45 @@ impl Journal {
             deleted: Vec::new(),
             orig_links: Vec::new(),
             now_links: Vec::new(),
+            #[cfg(windows)]
+            tracked_link_kinds: BTreeMap::new(),
+            #[cfg(windows)]
+            orig_link_kinds: BTreeMap::new(),
         };
         j.save(false)?;
         Ok(j)
     }
 
+    #[cfg(windows)]
+    #[cfg_attr(false, mutants::skip)]
+    pub(crate) fn set_tracked_link_kinds(&mut self, kinds: BTreeMap<String, bool>) {
+        self.tracked_link_kinds = kinds;
+    }
+
+    #[cfg(all(test, windows))]
+    #[cfg_attr(false, mutants::skip)]
+    pub(crate) fn record_orig_link_kind(&mut self, rel: &str, is_dir: bool) -> Result<(), String> {
+        if let Some(n) = self.files.iter().position(|f| f == rel) {
+            self.orig_link_kinds.insert(n, is_dir);
+            return self.save(false);
+        }
+        Ok(())
+    }
+
     /// The exact JSON expected on disk for `journal.json`.
     fn index_json(&self, complete: bool) -> String {
-        json!({
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut obj = json!({
             "complete": complete,
             "files": self.files,
             "created": self.created,
             "deleted": self.deleted,
             "orig_links": self.orig_links,
             "now_links": self.now_links,
-        })
-        .to_string()
+        });
+        #[cfg(windows)]
+        link::write_orig_link_kinds(&mut obj, &self.orig_link_kinds);
+        obj.to_string()
     }
 
     /// Whether the journal's folders, `.gitignore` and `journal.json` are still
@@ -366,6 +396,10 @@ impl Journal {
         }
         if orig.is_some_and(|(_, link)| link) {
             self.orig_links.push(n);
+            #[cfg(windows)]
+            if let Some(&is_dir) = self.tracked_link_kinds.get(rel) {
+                self.orig_link_kinds.insert(n, is_dir);
+            }
         }
         if now.is_some_and(|(_, link)| link) {
             self.now_links.push(n);
@@ -458,6 +492,10 @@ struct Entries {
     deleted: Vec<usize>,
     orig_links: Vec<usize>,
     now_links: Vec<usize>,
+    #[cfg(windows)]
+    orig_dir_links: Vec<usize>,
+    #[cfg(windows)]
+    orig_file_links: Vec<usize>,
     complete: bool,
 }
 
@@ -523,12 +561,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
             edited.push(rel.as_str());
         }
     }
-    if !edited.is_empty() {
-        return Err(format!(
-            "undo refused, nothing changed: edited since prune wrote them: {}",
-            edited.join(", ")
-        ));
-    }
+    verify_plan(root, &e, &plan, &edited)?;
     // Remove check-created files first, so a file that replaced a tracked
     // directory is gone before its children are restored.
     plan.sort_by_key(|(_, _, orig)| *orig != Node::Absent);
@@ -542,7 +575,7 @@ pub fn undo(root: &Path) -> Result<usize, String> {
         ))?;
         // A link put back by an earlier step is not written through either.
         beneath_no_link(root, &e.files[*n])?;
-        put_back(path, orig)?;
+        put_back(root, &e, *n, path, orig)?;
     }
     remove(&dir)?;
     Ok(plan.len())
@@ -550,28 +583,21 @@ pub fn undo(root: &Path) -> Result<usize, String> {
 
 /// Gives `path` its state `orig`: a file's bytes, a symbolic link's target,
 /// or nothing. A link in the way is replaced, never followed.
-fn put_back(path: &Path, orig: &Node) -> Result<(), String> {
+fn put_back(root: &Path, e: &Entries, n: usize, path: &Path, orig: &Node) -> Result<(), String> {
+    #[cfg(windows)]
+    if link::finish_staged(path, orig)? {
+        return Ok(());
+    }
     let parent = path.parent().unwrap_or(Path::new("."));
     match orig {
         Node::File(o) if !matches!(look(path), Node::File(b) if b == *o) => {
             fs::create_dir_all(parent).map_err(io(path))?;
             replace(path, o)?;
         }
-        Node::Link(t) if !matches!(look(path), Node::Link(b) if b == *t) => {
-            fs::create_dir_all(parent).map_err(io(path))?;
-            make_link(path, t)?;
-        }
-        Node::File(_) | Node::Link(_) | Node::Other => {}
+        Node::Link(t) => restore_link(root, e, n, path, t)?,
+        Node::File(_) | Node::Other => {}
         // Flushed before the journal goes, so a crash never brings the file back without it.
-        Node::Absent => {
-            if let Ok(m) = fs::symlink_metadata(path) {
-                remove_entry(path, &m)?;
-            }
-            // The folder is gone when the check's folder was removed by hand.
-            if parent.exists() {
-                sync_dir(parent)?;
-            }
-        }
+        Node::Absent => remove_absent(path, parent)?,
     }
     Ok(())
 }
@@ -584,10 +610,14 @@ fn ours(dir: &Path, e: &Entries, n: usize, orig: &Node, path: &Path) -> bool {
         read_plain(&dir.join("wrote").join(name))
             .map(|b| if link { Node::Link(b) } else { Node::File(b) })
     };
+    #[cfg(windows)]
+    let gone = link::deleted_or_staged(e, n, path, orig);
+    #[cfg(not(windows))]
+    let gone = e.deleted.contains(&n);
     now == *orig
         || wrote(n.to_string(), e.now_links.contains(&n)).as_ref() == Some(&now)
         || wrote(format!("{n}.new"), false).as_ref() == Some(&now)
-        || (now == Node::Absent && e.deleted.contains(&n))
+        || (now == Node::Absent && gone)
 }
 
 /// Accepts the last run's cuts by removing its journal.

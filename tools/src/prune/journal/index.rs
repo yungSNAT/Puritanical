@@ -50,6 +50,10 @@ pub(super) fn listed(dir: &Path) -> Result<Entries, String> {
         deleted: nums("deleted"),
         orig_links: nums("orig_links"),
         now_links: nums("now_links"),
+        #[cfg(windows)]
+        orig_dir_links: nums("orig_dir_links"),
+        #[cfg(windows)]
+        orig_file_links: nums("orig_file_links"),
         complete: v["complete"] == true,
     })
 }
