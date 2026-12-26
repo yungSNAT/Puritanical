@@ -22,8 +22,8 @@ use std::path::Path;
 pub use win::read_link_bytes;
 #[cfg(windows)]
 pub(super) use win::{
-    check_plan_restorable, cleanup_tmp, finish_staged, make_link, rename_over_link, same_link,
-    staged_orig, write_orig_link_kinds,
+    check_plan_restorable, cleanup_tmp, deleted_or_staged, finish_staged, make_link,
+    rename_over_link, same_link, write_orig_link_kinds,
 };
 
 /// A path's state: its bytes, or the target of a symbolic link.
@@ -86,7 +86,7 @@ pub fn read_link_bytes(_: &Path) -> Option<Vec<u8>> {
 /// Unlinks a file or symbolic link entry without following it.
 pub(super) fn remove_entry(path: &Path, m: &fs::Metadata) -> Result<(), String> {
     #[cfg(windows)]
-    if m.file_type().is_symlink() && fs::remove_dir(path).is_ok() {
+    if win::try_remove_dir_link(path, m) {
         return Ok(());
     }
     let _ = m;

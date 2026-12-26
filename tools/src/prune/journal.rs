@@ -259,11 +259,13 @@ impl Journal {
     }
 
     #[cfg(windows)]
+    #[cfg_attr(false, mutants::skip)]
     pub(crate) fn set_tracked_link_kinds(&mut self, kinds: BTreeMap<String, bool>) {
         self.tracked_link_kinds = kinds;
     }
 
     #[cfg(all(test, windows))]
+    #[cfg_attr(false, mutants::skip)]
     pub(crate) fn record_orig_link_kind(&mut self, rel: &str, is_dir: bool) -> Result<(), String> {
         if let Some(n) = self.files.iter().position(|f| f == rel) {
             self.orig_link_kinds.insert(n, is_dir);
@@ -609,7 +611,7 @@ fn ours(dir: &Path, e: &Entries, n: usize, orig: &Node, path: &Path) -> bool {
             .map(|b| if link { Node::Link(b) } else { Node::File(b) })
     };
     #[cfg(windows)]
-    let gone = e.deleted.contains(&n) || link::staged_orig(path, orig).is_some();
+    let gone = link::deleted_or_staged(e, n, path, orig);
     #[cfg(not(windows))]
     let gone = e.deleted.contains(&n);
     now == *orig

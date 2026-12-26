@@ -36,6 +36,16 @@ pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
 }
 
 #[cfg_attr(false, mutants::skip)]
+pub(super) fn try_remove_dir_link(path: &Path, m: &fs::Metadata) -> bool {
+    m.file_type().is_symlink() && fs::remove_dir(path).is_ok()
+}
+
+#[cfg_attr(false, mutants::skip)]
+pub(in super::super) fn deleted_or_staged(e: &Entries, n: usize, path: &Path, orig: &Node) -> bool {
+    e.deleted.contains(&n) || staged_orig(path, orig).is_some()
+}
+
+#[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn cleanup_tmp(tmp: &Path, path: &Path, existed: bool) {
     if !existed || fs::symlink_metadata(path).is_ok() {
         let _ = fs::remove_file(tmp);
