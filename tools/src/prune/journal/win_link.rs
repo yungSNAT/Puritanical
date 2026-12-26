@@ -2,25 +2,57 @@
 
 //! Windows-specific symbolic-link kind tracking, inference and swap helpers.
 
+#[cfg(windows)]
 use super::super::io;
+#[cfg(windows)]
 use super::{Entries, Node, look, remove_entry, step, sync_dir, temp};
+#[cfg(windows)]
 use serde_json::{Value, json};
+#[cfg(windows)]
 use std::collections::BTreeMap;
+#[cfg(windows)]
 use std::fs;
+#[cfg(windows)]
 use std::io::ErrorKind;
+#[cfg(windows)]
 use std::os::windows::fs::FileTypeExt;
 use std::path::Path;
 
 /// Whether `target` is absolute, rooted, UNC or drive-relative on Windows.
-#[cfg_attr(false, mutants::skip)]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn is_non_local(target: &str) -> bool {
-    let p = Path::new(target);
-    p.is_absolute()
-        || p.has_root()
-        || target.starts_with(['/', '\\'])
-        || matches!(p.components().next(), Some(std::path::Component::Prefix(_)))
+    let b = target.as_bytes();
+    target.starts_with(['/', '\\']) || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
 }
 
+/// Resolves a relative Windows link `target` beneath `rel_parent`, returning
+/// `None` if `target` is non-local or climbs above repository root.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn local_target_parts<'a>(
+    rel_parent: &'a Path,
+    target: &'a str,
+) -> Option<Vec<&'a str>> {
+    if is_non_local(target) {
+        return None;
+    }
+    let mut parts: Vec<&str> = rel_parent
+        .components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .collect();
+    for seg in target
+        .split(['/', '\\'])
+        .filter(|s| !s.is_empty() && *s != ".")
+    {
+        if seg == ".." {
+            parts.pop()?;
+        } else {
+            parts.push(seg);
+        }
+    }
+    Some(parts)
+}
+
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 #[must_use]
 pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
@@ -35,16 +67,19 @@ pub fn read_link_bytes(path: &Path) -> Option<Vec<u8>> {
     }
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(super) fn try_remove_dir_link(path: &Path, m: &fs::Metadata) -> bool {
     m.file_type().is_symlink() && fs::remove_dir(path).is_ok()
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn deleted_or_staged(e: &Entries, n: usize, path: &Path, orig: &Node) -> bool {
     e.deleted.contains(&n) || staged_orig(path, orig).is_some()
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn cleanup_tmp(tmp: &Path, path: &Path, existed: bool) {
     if !existed || fs::symlink_metadata(path).is_ok() {
@@ -52,6 +87,7 @@ pub(in super::super) fn cleanup_tmp(tmp: &Path, path: &Path, existed: bool) {
     }
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn known_dir(e: &Entries, n: usize) -> Option<bool> {
     if e.orig_dir_links.contains(&n) {
@@ -63,6 +99,7 @@ pub(in super::super) fn known_dir(e: &Entries, n: usize) -> Option<bool> {
     }
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn same_link(path: &Path, e: &Entries, n: usize, target: &[u8]) -> bool {
     matches!(look(path), Node::Link(b) if b == target)
@@ -70,6 +107,7 @@ pub(in super::super) fn same_link(path: &Path, e: &Entries, n: usize, target: &[
             .is_ok_and(|m| known_dir(e, n).is_none_or(|dir| m.file_type().is_symlink_dir() == dir))
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn write_orig_link_kinds(obj: &mut Value, kinds: &BTreeMap<usize, bool>) {
     let dirs: Vec<usize> = kinds.iter().filter(|(_, d)| **d).map(|(&k, _)| k).collect();
@@ -86,6 +124,7 @@ pub(in super::super) fn write_orig_link_kinds(obj: &mut Value, kinds: &BTreeMap<
     }
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn ambiguous_link_err(path: &Path, target: &str) -> String {
     format!(
@@ -94,6 +133,7 @@ fn ambiguous_link_err(path: &Path, target: &str) -> String {
     )
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn classify_leaf(m: &fs::Metadata, path: &Path, target: &str) -> Result<bool, String> {
     if m.file_type().is_symlink_dir() || m.is_dir() {
@@ -105,6 +145,7 @@ fn classify_leaf(m: &fs::Metadata, path: &Path, target: &str) -> Result<bool, St
     }
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn missing_target_dir(
     e: &Entries,
@@ -122,6 +163,7 @@ fn missing_target_dir(
     Ok(false)
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn walk_local_target(
     root: &Path,
@@ -151,6 +193,7 @@ fn walk_local_target(
 /// Infers whether a local Windows symlink `target` names a directory when the
 /// journal has no recorded kind, refusing non-local, root-escaping or
 /// through-link targets whose kind cannot be established safely.
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn infer_link_dir(
     root: &Path,
@@ -159,28 +202,12 @@ fn infer_link_dir(
     target: &str,
     path: &Path,
 ) -> Result<bool, String> {
-    if is_non_local(target) {
-        return Err(ambiguous_link_err(path, target));
-    }
     let Ok(rel_parent) = parent.strip_prefix(root) else {
         return Err(ambiguous_link_err(path, target));
     };
-    let mut parts: Vec<&str> = rel_parent
-        .components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect();
-    for seg in target
-        .split(['/', '\\'])
-        .filter(|s| !s.is_empty() && *s != ".")
-    {
-        if seg == ".." {
-            if parts.pop().is_none() {
-                return Err(ambiguous_link_err(path, target));
-            }
-        } else {
-            parts.push(seg);
-        }
-    }
+    let Some(parts) = local_target_parts(rel_parent, target) else {
+        return Err(ambiguous_link_err(path, target));
+    };
     if target.ends_with(['/', '\\']) || parts.is_empty() {
         return Ok(true);
     }
@@ -197,6 +224,7 @@ fn infer_link_dir(
     walk_local_target(root, e, &parts, path, target)
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 fn resolve_link_dir(
     root: &Path,
@@ -216,6 +244,7 @@ fn resolve_link_dir(
 
 /// Validates before mutating disk that every Windows link restore has a known
 /// or unambiguously local file/directory kind.
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn check_plan_restorable(
     root: &Path,
@@ -233,6 +262,7 @@ pub(in super::super) fn check_plan_restorable(
     Ok(())
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn make_link(
     root: &Path,
@@ -272,6 +302,7 @@ pub(in super::super) fn make_link(
     sync_dir(parent)
 }
 
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn rename_over_link(tmp: &Path, path: &Path) -> Result<(), String> {
     step()?;
@@ -292,6 +323,7 @@ pub(in super::super) fn rename_over_link(tmp: &Path, path: &Path) -> Result<(), 
 
 /// Finds a temporary sibling holding `orig` left by an interrupted Windows
 /// fallback rename after `path` was removed.
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn staged_orig(path: &Path, orig: &Node) -> Option<std::path::PathBuf> {
     if *orig == Node::Absent {
@@ -305,6 +337,7 @@ pub(in super::super) fn staged_orig(path: &Path, orig: &Node) -> Option<std::pat
 }
 
 /// Completes a Windows swap interrupted between symlink removal and rename.
+#[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
 pub(in super::super) fn finish_staged(path: &Path, orig: &Node) -> Result<bool, String> {
     if look(path) != Node::Absent {
@@ -321,15 +354,33 @@ pub(in super::super) fn finish_staged(path: &Path, orig: &Node) -> Result<bool, 
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Entries, Node, finish_staged, infer_link_dir, make_link, read_link_bytes, staged_orig,
-    };
-    use crate::prune::journal::{Journal, undo};
-    use std::fs;
-    use std::os::windows::fs::FileTypeExt;
+    use super::{is_non_local, local_target_parts};
+    use std::path::Path;
 
     #[test]
+    fn windows_non_local_and_local_parts_guards() {
+        for bad in ["/", "\\", "/sub", "\\sub", "C:", "C:sub", "\\\\srv\\share"] {
+            assert!(is_non_local(bad), "{bad}");
+            assert_eq!(local_target_parts(Path::new("a"), bad), None, "{bad}");
+        }
+        for ok in ["C", "1:sub", "ab", "sub", "sub/file"] {
+            assert!(!is_non_local(ok), "{ok}");
+        }
+        assert_eq!(
+            local_target_parts(Path::new("a"), "./../b//c\\d"),
+            Some(vec!["b", "c", "d"])
+        );
+        assert_eq!(local_target_parts(Path::new(""), ".."), None);
+        assert_eq!(local_target_parts(Path::new(""), "../sub"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn windows_local_dir_guards_and_trailing_slash_round_trip() {
+        use super::{Entries, infer_link_dir, make_link, read_link_bytes};
+        use std::fs;
+        use std::os::windows::fs::FileTypeExt;
+
         let d = tempfile::tempdir().expect("temp dir");
         let root = d.path();
         fs::create_dir(root.join("sub")).expect("sub");
@@ -339,17 +390,7 @@ mod tests {
             ..Entries::default()
         };
         let link = root.join("lnk");
-        for bad in [
-            "/",
-            "\\",
-            "/sub",
-            "\\sub",
-            "C:sub",
-            "\\\\srv\\share",
-            "..",
-            "../",
-            "../sub",
-        ] {
+        for bad in ["/", "\\", "/sub", "C:sub", "\\\\srv\\share", "..", "../sub"] {
             assert!(infer_link_dir(root, &e, root, bad, &link).is_err(), "{bad}");
         }
         assert_eq!(infer_link_dir(root, &e, root, "sub", &link), Ok(true));
@@ -377,8 +418,12 @@ mod tests {
         assert!(infer_link_dir(root, &e, root, "lnk/ok.txt", &root.join("c")).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_staged_swap_recovery() {
+        use super::{Node, finish_staged, read_link_bytes, staged_orig};
+        use std::fs;
+
         let d = tempfile::tempdir().expect("temp dir");
         let root = d.path();
         fs::create_dir(root.join("sub")).expect("sub");
@@ -395,8 +440,12 @@ mod tests {
         assert_eq!(read_link_bytes(&link).as_deref(), Some(&b"sub/"[..]));
     }
 
+    #[cfg(windows)]
     #[test]
     fn windows_undo_refuses_ambiguous_link_without_touching_sibling_files() {
+        use crate::prune::journal::{Journal, undo};
+        use std::fs;
+
         let d = tempfile::tempdir().expect("temp dir");
         let root = d.path();
         let outside = tempfile::tempdir().expect("outside");

@@ -3,7 +3,6 @@
 //! The journal's view of a path: its bytes or a symbolic link's target, read
 //! and put back without ever following a link.
 
-#[cfg(windows)]
 #[path = "win_link.rs"]
 mod win;
 
