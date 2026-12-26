@@ -11,14 +11,19 @@ use std::collections::HashMap;
 use std::path::Path;
 
 #[cfg(unix)]
-fn git_uses_symlinks(_root: &Path, _env: &HashMap<String, String>) -> bool {
-    true
+fn git_uses_symlinks(_root: &Path, _env: &HashMap<String, String>) -> Result<bool, String> {
+    Ok(true)
 }
 
 #[cfg(windows)]
 #[cfg_attr(false, mutants::skip)]
-fn git_uses_symlinks(root: &Path, env: &HashMap<String, String>) -> bool {
-    git(root, env, &["config", "--bool", "core.symlinks"]).is_ok_and(|v| v.trim() == "true")
+fn git_uses_symlinks(root: &Path, env: &HashMap<String, String>) -> Result<bool, String> {
+    git(
+        root,
+        env,
+        &["config", "--default", "true", "--bool", "core.symlinks"],
+    )
+    .map(|v| v.trim() == "true")
 }
 
 #[cfg(any(unix, windows))]
@@ -29,7 +34,7 @@ pub(super) fn orig_link(
     path: &str,
 ) -> Result<Result<Before, String>, String> {
     let spec = format!("{tree}:{path}");
-    let as_link = git_uses_symlinks(root, env);
+    let as_link = git_uses_symlinks(root, env)?;
     git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, as_link))))
 }
 

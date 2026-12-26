@@ -173,6 +173,19 @@ fn sync_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn cleanup_tmp(tmp: &Path, _path: &Path, _existed: bool) {
+    let _ = fs::remove_file(tmp);
+}
+
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+fn cleanup_tmp(tmp: &Path, path: &Path, existed: bool) {
+    if !existed || fs::symlink_metadata(path).is_ok() {
+        let _ = fs::remove_file(tmp);
+    }
+}
+
 /// Writes through an exclusive sibling and preserves regular file permissions.
 /// On failure before rename, tries to remove only the sibling it created.
 /// Windows removes a destination symlink before rename. A directory sync
@@ -186,7 +199,7 @@ fn replace(path: &Path, bytes: &[u8]) -> Result<(), String> {
     drop(f);
     let moved = filled.and_then(|()| swap(&tmp, path, meta.as_ref()));
     if moved.is_err() {
-        let _ = fs::remove_file(&tmp);
+        cleanup_tmp(&tmp, path, meta.is_some());
     }
     moved?;
     sync_dir(path.parent().unwrap_or(Path::new(".")))
@@ -554,9 +567,25 @@ pub fn undo(root: &Path) -> Result<usize, String> {
     Ok(plan.len())
 }
 
+/// Removes `path` when its original state was absent and syncs `parent` if present.
+fn remove_absent(path: &Path, parent: &Path) -> Result<(), String> {
+    if let Ok(m) = fs::symlink_metadata(path) {
+        remove_entry(path, &m)?;
+    }
+    // The folder is gone when the check's folder was removed by hand.
+    if parent.exists() {
+        sync_dir(parent)?;
+    }
+    Ok(())
+}
+
 /// Gives `path` its state `orig`: a file's bytes, a symbolic link's target,
 /// or nothing. A link in the way is replaced, never followed.
 fn put_back(root: &Path, planned: &[String], path: &Path, orig: &Node) -> Result<(), String> {
+    #[cfg(windows)]
+    if link::finish_staged(path, orig)? {
+        return Ok(());
+    }
     let parent = path.parent().unwrap_or(Path::new("."));
     match orig {
         Node::File(o) if !matches!(look(path), Node::File(b) if b == *o) => {
@@ -569,17 +598,20 @@ fn put_back(root: &Path, planned: &[String], path: &Path, orig: &Node) -> Result
         }
         Node::File(_) | Node::Link(_) | Node::Other => {}
         // Flushed before the journal goes, so a crash never brings the file back without it.
-        Node::Absent => {
-            if let Ok(m) = fs::symlink_metadata(path) {
-                remove_entry(path, &m)?;
-            }
-            // The folder is gone when the check's folder was removed by hand.
-            if parent.exists() {
-                sync_dir(parent)?;
-            }
-        }
+        Node::Absent => remove_absent(path, parent)?,
     }
     Ok(())
+}
+
+#[cfg(not(windows))]
+fn deleted_or_staged(e: &Entries, n: usize, _path: &Path, _orig: &Node) -> bool {
+    e.deleted.contains(&n)
+}
+
+#[cfg(windows)]
+#[cfg_attr(false, mutants::skip)]
+fn deleted_or_staged(e: &Entries, n: usize, path: &Path, orig: &Node) -> bool {
+    e.deleted.contains(&n) || link::staged_orig(path, orig).is_some()
 }
 
 /// Whether `path` holds its original state, what prune wrote to it, or what
@@ -593,7 +625,7 @@ fn ours(dir: &Path, e: &Entries, n: usize, orig: &Node, path: &Path) -> bool {
     now == *orig
         || wrote(n.to_string(), e.now_links.contains(&n)).as_ref() == Some(&now)
         || wrote(format!("{n}.new"), false).as_ref() == Some(&now)
-        || (now == Node::Absent && e.deleted.contains(&n))
+        || (now == Node::Absent && deleted_or_staged(e, n, path, orig))
 }
 
 /// Accepts the last run's cuts by removing its journal.
