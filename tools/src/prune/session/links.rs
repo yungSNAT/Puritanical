@@ -2,7 +2,10 @@
 
 //! Platform-specific symbolic-link helpers for stopped `prune` sessions.
 
-use super::super::{git, git_bytes};
+#[cfg(windows)]
+use super::super::git;
+#[cfg(any(unix, windows))]
+use super::super::git_bytes;
 use super::Before;
 use std::collections::HashMap;
 use std::path::Path;
