@@ -8,6 +8,9 @@ use super::super::{git, git_bytes, walk};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+/// A path changed by a check and whether it was one of prune's cut files.
+pub(super) type ChangedItem = (String, bool);
+
 /// Bytes and whether they are a symbolic link's target, or nothing.
 type Before = Option<(Vec<u8>, bool)>;
 
@@ -80,7 +83,7 @@ fn unjournalled(
     full: &Path,
     path: &str,
     link: Option<usize>,
-    changed: &[(String, bool)],
+    changed: &[ChangedItem],
 ) -> Option<String> {
     if link.is_none() && full.is_dir() {
         return Some(format!(
@@ -125,7 +128,7 @@ pub(super) fn record_stopped_with(
     ctx: &StopCtx<'_>,
     journal: &mut Journal,
     lost: bool,
-    changed: &[(String, bool)],
+    changed: &[ChangedItem],
 ) -> Result<(), String> {
     if lost && let Err(e) = journal.repair(ctx.orig, ctx.disk) {
         let all: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
