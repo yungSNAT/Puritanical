@@ -153,10 +153,6 @@ const TRANSLATE_EASE: Opt = Opt {
     kind: Some("translate"),
 };
 
-fn nums(pts: &[(f64, f64)]) -> Vec<(f64, String)> {
-    pts.iter().map(|&(t, v)| (t, n(v))).collect()
-}
-
 fn strs(pts: &[(f64, &str)]) -> Vec<(f64, String)> {
     pts.iter().map(|&(t, v)| (t, v.to_string())).collect()
 }
@@ -198,7 +194,8 @@ fn anim(attr: &str, mut p: Vec<(f64, String)>, dur: f64, o: Opt) -> String {
 }
 
 fn anim_n(attr: &str, pts: &[(f64, f64)], dur: f64, o: Opt) -> String {
-    anim(attr, nums(pts), dur, o)
+    let points = pts.iter().map(|&(t, v)| (t, n(v))).collect();
+    anim(attr, points, dur, o)
 }
 
 /// Visible from t0 to t1 of each loop.

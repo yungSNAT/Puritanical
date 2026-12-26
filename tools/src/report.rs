@@ -5,16 +5,13 @@
 //! never estimated tokens.
 
 use crate::Out;
+use crate::hooks::compress::{
+    DEFAULT_HEAD_LINES as HEAD_LINES, DEFAULT_MAX_CHARS as MAX_CHARS,
+    DEFAULT_TAIL_LINES as TAIL_LINES, MIN_WIN, SCRUB_MIN,
+};
 use crate::readme_art::esc;
 use puritanical_core::compress::{compress, scrub};
 use std::fmt::Write as _;
-
-/// The `PostToolUse` hook's defaults (`hooks/puritanical-compress-output.js`).
-const SCRUB_MIN: usize = 1024;
-const MIN_WIN: usize = 64;
-const MAX_CHARS: usize = 8000;
-const HEAD_LINES: usize = 60;
-const TAIL_LINES: usize = 40;
 
 const USAGE: &str = "usage: puritanical-tools report [--audit-before <file>] [--audit-after <file>] [--stats <file>] [--svg <file>] [<tool output file>...]";
 

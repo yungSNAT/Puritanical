@@ -208,7 +208,7 @@ const CODE_HEADINGS = [
   'Context Diet: Read Less Into the Window',
 ];
 
-function readSectionsFromConfigFile() {
+function getSections() {
   try {
     const config = readUserConfig();
     const s = config && typeof config === 'object' ? config.sections : null;
@@ -219,10 +219,6 @@ function readSectionsFromConfigFile() {
   } catch {
     return { prose: true, code: true };
   }
-}
-
-function getSections() {
-  return readSectionsFromConfigFile();
 }
 
 // Drops whole `## Heading` sections (heading line through the line before the
