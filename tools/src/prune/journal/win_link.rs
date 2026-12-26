@@ -365,14 +365,23 @@ mod tests {
             Ok(true)
         );
         assert!(infer_link_dir(root, &e, root, "lnk/ok.txt", &root.join("c")).is_err());
+    }
 
-        // Recovering a swap interrupted after removing the destination link.
+    #[test]
+    fn windows_staged_swap_recovery() {
+        let d = tempfile::tempdir().expect("temp dir");
+        let root = d.path();
+        fs::create_dir(root.join("sub")).expect("sub");
+        let link = root.join("lnk");
+        if std::os::windows::fs::symlink_dir("sub\\", &link).is_err() {
+            return;
+        }
         let staged = root.join(".0.puritanical-prune.tmp");
         fs::rename(&link, &staged).expect("stage");
         let orig = Node::Link(b"sub/".to_vec());
-        assert_eq!(staged_orig(&link, &orig), Some(staged.clone()));
+        assert_eq!(staged_orig(&link, &orig), Some(staged));
         assert_eq!(finish_staged(&link, &orig), Ok(true));
-        assert!(!staged.exists());
+        assert!(!root.join(".0.puritanical-prune.tmp").exists());
         assert_eq!(read_link_bytes(&link).as_deref(), Some(&b"sub/"[..]));
     }
 

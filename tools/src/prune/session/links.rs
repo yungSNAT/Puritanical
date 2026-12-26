@@ -6,11 +6,28 @@
 use super::super::git;
 #[cfg(any(unix, windows))]
 use super::super::git_bytes;
+use super::super::journal::Journal;
 use super::Before;
 #[cfg(windows)]
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::Path;
+
+/// Opens a journal and on Windows records tracked symlink kinds before checks run.
+pub(super) fn open_journal(
+    root: &Path,
+    env: &HashMap<String, String>,
+    tree: &str,
+) -> Result<Journal, String> {
+    #[cfg(windows)]
+    let kinds = tracked_link_kinds(root, env, tree)?;
+    let _ = (env, tree);
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut journal = Journal::create(root)?;
+    #[cfg(windows)]
+    journal.set_tracked_link_kinds(kinds);
+    Ok(journal)
+}
 
 #[cfg(unix)]
 #[allow(clippy::unnecessary_wraps)]
