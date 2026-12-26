@@ -299,6 +299,19 @@ fn file(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     if Path::new(rel).components().any(escapes) {
         return Err(format!("{rel}: outside the working root"));
     }
+    #[cfg(windows)]
+    {
+        let root_owned = root.to_path_buf();
+        let rel_owned = rel.to_owned();
+        win_open::run_with_timeout(win_open::READ_TIMEOUT, rel, move || {
+            file_inner(&root_owned, &rel_owned)
+        })
+    }
+    #[cfg(not(windows))]
+    file_inner(root, rel)
+}
+
+fn file_inner(root: &Path, rel: &str) -> Result<Vec<u8>, String> {
     // Each component is looked at without following it, and a link or
     // junction is refused wherever it points: following one that names a
     // UNC path would contact that host.
@@ -335,6 +348,10 @@ fn read_checked(root: &Path, path: &Path, rel: &str) -> Result<Vec<u8>, String> 
     }
     read_capped(f, rel)
 }
+
+#[cfg(windows)]
+#[path = "mcp_win.rs"]
+mod win_open;
 
 /// All of `r` if it is at most `MAX_FILE` bytes. One byte more is read to see
 /// it is longer, and no further.
