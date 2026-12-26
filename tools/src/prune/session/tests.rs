@@ -99,7 +99,7 @@ fn session<'a>(
         has_non_utf8: false,
         tree: String::new(),
         all_features: true,
-        ignored: BTreeMap::new(),
+        ignored: IgnoredSnapshot::default(),
     }
 }
 

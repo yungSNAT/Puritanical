@@ -2,7 +2,7 @@
 
 //! Read the undo index without discarding copies if its path list is missing.
 
-use super::{Entries, io, plain_file};
+use super::{Entries, io, perm, plain_file};
 use serde_json::Value;
 use std::fs;
 use std::io::ErrorKind;
@@ -54,6 +54,7 @@ pub(super) fn listed(dir: &Path) -> Result<Entries, String> {
         orig_dir_links: nums("orig_dir_links"),
         #[cfg(windows)]
         orig_file_links: nums("orig_file_links"),
+        orig_modes: perm::read_orig_modes(&v),
         complete: v["complete"] == true,
     })
 }

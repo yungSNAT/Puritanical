@@ -2,7 +2,7 @@
 
 //! Recording files changed by a check when a `prune` run stops early.
 
-use super::super::ignored::Entry as IgnoredEntry;
+use super::super::ignored::{self, Entry as IgnoredEntry, Snapshot as IgnoredSnapshot};
 use super::super::journal::Journal;
 use super::super::{git, git_bytes, walk};
 use super::{Before, left_at, links};
@@ -22,6 +22,35 @@ pub(super) struct StopCtx<'a> {
     pub(super) ignored: &'a BTreeMap<String, IgnoredEntry>,
 }
 
+/// Appends any changed ignored paths into `changed`, returning a snapshot error
+/// instead of aborting before tracked changes and journal state are processed.
+pub(super) fn merge_ignored_changes(
+    root: &Path,
+    env: &HashMap<String, String>,
+    before: &IgnoredSnapshot,
+    changed: &mut Vec<ChangedItem>,
+    skip: impl Fn(&str) -> bool,
+) -> Option<String> {
+    match ignored::snapshot_with(root, env, &before.skipped_dirs) {
+        Ok(after) => {
+            for path in ignored::diff(before, &after, skip) {
+                if !changed.iter().any(|(c, _)| c == &path) {
+                    changed.push((path, false));
+                }
+            }
+            None
+        }
+        Err(e) => Some(e),
+    }
+}
+
+pub(super) fn with_ignored_err(msg: String, err: Option<String>) -> String {
+    match err {
+        None => msg,
+        Some(e) => format!("{msg}; checking ignored files failed: {e}"),
+    }
+}
+
 /// The state of `path` before the run, as bytes and whether they are a
 /// symbolic link's target: prune's copy when `ours`, else an ignored snapshot,
 /// else Git's checkout from `tree` (the index can hold the check's own
@@ -36,6 +65,11 @@ fn orig_before(
     }
     match ctx.ignored.get(path) {
         Some(IgnoredEntry::Saved(bytes, link)) => return Ok(Ok(Some((bytes.clone(), *link)))),
+        Some(IgnoredEntry::TooLarge(..)) => {
+            return Ok(Err(format!(
+                "{path}: ignored file exceeds snapshot size limit; not journalled"
+            )));
+        }
         #[cfg(not(unix))]
         Some(IgnoredEntry::OpaqueLink) => {
             return Ok(Err(format!(
@@ -64,6 +98,20 @@ fn orig_before(
         ))),
         // Absent, or a folder the check replaced with a file.
         _ => Ok(Ok(None)),
+    }
+}
+
+/// Refuses non-regular, non-directory special files (FIFOs, sockets, devices)
+/// without opening them so a planted FIFO cannot block stop-time journalling.
+fn special_entry(full: &Path, path: &str, link: Option<usize>) -> Option<String> {
+    if link.is_some() {
+        return None;
+    }
+    match std::fs::symlink_metadata(full) {
+        Ok(m) if !m.is_file() && !m.is_dir() => Some(format!(
+            "{path}: a special file where a file or link was: remove it, then run `prune undo`"
+        )),
+        _ => None,
     }
 }
 
@@ -126,10 +174,17 @@ pub(super) fn record_stopped_with(
         let before = orig.as_ref().map(|(b, link)| (b.as_slice(), *link));
         match walk(ctx.root, path) {
             Ok((full, link)) => {
-                let now = left_at(&full, path, link);
-                let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
-                note(&mut errs, path, journal.record(path, before, after));
-                errs.extend(unjournalled(&full, path, link, changed));
+                if let Some(msg) = special_entry(&full, path, link) {
+                    if before.is_some() {
+                        note(&mut errs, path, journal.record(path, before, None));
+                    }
+                    errs.push(msg);
+                } else {
+                    let now = left_at(&full, path, link);
+                    let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
+                    note(&mut errs, path, journal.record(path, before, after));
+                    errs.extend(unjournalled(&full, path, link, changed));
+                }
             }
             Err(e) => {
                 if before.is_some() {
