@@ -45,6 +45,27 @@ fn sections_fold_into_porcelain_rows_under_an_up_to_date_header() {
 }
 
 #[test]
+fn repeated_paths_keep_first_seen_order_and_staged_codes() {
+    let out = run(&[
+        "Changes to be committed:",
+        "\tnew file:   z.rs",
+        "\tmodified:   a.rs",
+        "",
+        "Changes not staged for commit:",
+        "\tdeleted:    a.rs",
+        "\tmodified:   z.rs",
+        "",
+        "Untracked files:",
+        "\tz.rs",
+        "\tz.rs",
+        "",
+        "Ignored files:",
+        "\tz.rs",
+    ]);
+    assert_eq!(out, ["AM z.rs", "MD a.rs", "?? z.rs", "!! z.rs"]);
+}
+
+#[test]
 fn unmerged_paths_use_two_letter_codes_under_an_ahead_header() {
     let out = run(&[
         "On branch feature/login",

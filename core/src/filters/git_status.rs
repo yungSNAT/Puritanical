@@ -2,6 +2,8 @@
 
 //! Git status porcelain folding and branch header compression.
 
+use std::collections::BTreeMap;
+
 use super::is_ascii_digit;
 use crate::utf16::{
     eq_ascii, is_js_whitespace, is_line_terminator, join_u16, push_ascii, split_lf,
@@ -46,15 +48,24 @@ fn map_status_code(verb: &[u16], unmerged: bool) -> Option<&'static [u8]> {
         .map(|&(_, code)| code)
 }
 
-fn upsert_ordered(map: &mut Vec<(Vec<u16>, Vec<u16>)>, key: Vec<u16>, val: Vec<u16>) {
-    if let Some((_, existing)) = map.iter_mut().find(|(k, _)| k == &key) {
-        *existing = val;
-    } else {
-        map.push((key, val));
+#[derive(Default)]
+struct StatusFiles {
+    positions: BTreeMap<Vec<u16>, usize>,
+    rows: Vec<Vec<u16>>,
+}
+
+impl StatusFiles {
+    // Later sections update the row where the path first appeared.
+    fn row(&mut self, key: Vec<u16>) -> &mut Vec<u16> {
+        let index = self.positions.entry(key).or_insert_with(|| {
+            self.rows.push(Vec::new());
+            self.rows.len() - 1
+        });
+        &mut self.rows[*index]
     }
 }
 
-fn record_status_tab_entry(sec: u8, e: &[u16], files: &mut Vec<(Vec<u16>, Vec<u16>)>) -> bool {
+fn record_status_tab_entry(sec: u8, e: &[u16], files: &mut StatusFiles) -> bool {
     if sec == b'?' || sec == b'!' {
         let prefix = if sec == b'?' { "??" } else { "!!" };
         let mut key = Vec::with_capacity(2 + e.len());
@@ -64,7 +75,7 @@ fn record_status_tab_entry(sec: u8, e: &[u16], files: &mut Vec<(Vec<u16>, Vec<u1
         push_ascii(&mut val, prefix);
         val.push(u16::from(b' '));
         val.extend_from_slice(e);
-        upsert_ordered(files, key, val);
+        *files.row(key) = val;
         return true;
     }
     let Some(colon) = e.iter().position(|&u| u == u16::from(b':')) else {
@@ -86,30 +97,20 @@ fn record_status_tab_entry(sec: u8, e: &[u16], files: &mut Vec<(Vec<u16>, Vec<u1
     let Some(code) = map_status_code(&e[..colon], sec == b'u') else {
         return false;
     };
-    let val = format_status_row(sec, code, file, files);
-    upsert_ordered(files, file.to_vec(), val);
+    let row = files.row(file.to_vec());
+    *row = format_status_row(sec, code, file, row);
     true
 }
 
-fn format_status_row(
-    sec: u8,
-    code: &[u8],
-    file: &[u16],
-    files: &[(Vec<u16>, Vec<u16>)],
-) -> Vec<u16> {
+fn format_status_row(sec: u8, code: &[u8], file: &[u16], prev: &[u16]) -> Vec<u16> {
     let mut val = Vec::with_capacity(3 + file.len());
     if sec == b'u' {
         val.extend(code.iter().map(|&b| u16::from(b)));
     } else {
-        let prev = files
-            .iter()
-            .find(|(k, _)| k.as_slice() == file)
-            .map(|(_, v)| v.as_slice());
         let x = if sec == b'x' {
             u16::from(code[0])
         } else {
-            prev.and_then(|p| p.first().copied())
-                .unwrap_or(u16::from(b' '))
+            prev.first().copied().unwrap_or(u16::from(b' '))
         };
         let y = if sec == b'y' {
             u16::from(code[0])
@@ -126,7 +127,7 @@ fn format_status_row(
 
 pub(crate) fn short_status(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
     let mut out: Vec<Vec<u16>> = Vec::with_capacity(lines.len());
-    let mut files: Vec<(Vec<u16>, Vec<u16>)> = Vec::new();
+    let mut files = StatusFiles::default();
     let mut sec: Option<u8> = None;
     let mut at: Option<usize> = None;
 
@@ -147,7 +148,7 @@ pub(crate) fn short_status(lines: Vec<Vec<u16>>) -> Vec<Vec<u16>> {
         }
     }
     if let Some(pos) = at {
-        out.splice(pos..pos, files.into_iter().map(|(_, v)| v));
+        out.splice(pos..pos, files.rows);
     }
     let refs: Vec<&[u16]> = out.iter().map(Vec::as_slice).collect();
     let mut text = join_u16(&refs, 0x000A);
