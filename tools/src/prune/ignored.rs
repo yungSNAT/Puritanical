@@ -44,18 +44,81 @@ fn custom_target_dir(root: &Path, env: &HashMap<String, String>) -> Option<PathB
     resolved.starts_with(root).then_some(resolved)
 }
 
+pub(super) type EntryMap = BTreeMap<String, Entry>;
+
+struct Walker<'a> {
+    root: &'a Path,
+    extra_skip: Option<&'a Path>,
+    out: EntryMap,
+}
+
+impl Walker<'_> {
+    fn collect(&mut self, rel: &str) -> Result<(), String> {
+        let full = self.root.join(rel);
+        let Ok(m) = fs::symlink_metadata(&full) else {
+            return Ok(());
+        };
+        if m.file_type().is_symlink() {
+            self.record_link(rel, &full);
+        } else if m.is_file() {
+            self.out.insert(
+                rel.to_owned(),
+                Entry::Saved(fs::read(&full).map_err(io(&full))?, false),
+            );
+        } else if m.is_dir() {
+            let leaf = rel.rsplit('/').next().unwrap_or(rel);
+            if is_build_dir_name(leaf)
+                || fs::symlink_metadata(full.join("CACHEDIR.TAG")).is_ok_and(|m| m.is_file())
+                || self.extra_skip.is_some_and(|s| full == s)
+            {
+                return Ok(());
+            }
+            self.collect_dir(rel, &full)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn record_link(&mut self, rel: &str, full: &Path) {
+        if let Some(target) = journal::read_link_bytes(full) {
+            self.out.insert(rel.to_owned(), Entry::Saved(target, true));
+        }
+    }
+
+    #[cfg(not(unix))]
+    #[cfg_attr(false, mutants::skip)]
+    fn record_link(&mut self, rel: &str, full: &Path) {
+        let entry = journal::read_link_bytes(full)
+            .map_or(Entry::OpaqueLink, |target| Entry::Saved(target, true));
+        self.out.insert(rel.to_owned(), entry);
+    }
+
+    fn collect_dir(&mut self, rel: &str, full: &Path) -> Result<(), String> {
+        for entry in fs::read_dir(full).map_err(io(full))? {
+            let entry = entry.map_err(io(full))?;
+            if let Ok(name) = entry.file_name().into_string()
+                && !is_dot_git(&name)
+            {
+                self.collect(&format!("{rel}/{name}"))?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Every Git-ignored plain file or symbolic link in `root` outside build folders.
-pub(super) fn snapshot(
-    root: &Path,
-    env: &HashMap<String, String>,
-) -> Result<BTreeMap<String, Entry>, String> {
+pub(super) fn snapshot(root: &Path, env: &HashMap<String, String>) -> Result<EntryMap, String> {
     let out = git_bytes(
         root,
         env,
         &["status", "--porcelain=v1", "-z", "--ignored=matching"],
     )?;
     let extra_skip = custom_target_dir(root, env);
-    let mut map = BTreeMap::new();
+    let mut walker = Walker {
+        root,
+        extra_skip: extra_skip.as_deref(),
+        out: BTreeMap::new(),
+    };
     for raw in out
         .split(|&b| b == 0)
         .filter(|e| e.starts_with(b"!! "))
@@ -73,80 +136,17 @@ pub(super) fn snapshot(
                 .is_some_and(|(par, _)| par.split('/').any(is_build_dir_name))
         };
         if !skip_dir {
-            collect(root, rel, extra_skip.as_deref(), &mut map)?;
+            walker.collect(rel)?;
         }
     }
-    Ok(map)
-}
-
-fn collect(
-    root: &Path,
-    rel: &str,
-    extra_skip: Option<&Path>,
-    out: &mut BTreeMap<String, Entry>,
-) -> Result<(), String> {
-    let full = root.join(rel);
-    let Ok(m) = fs::symlink_metadata(&full) else {
-        return Ok(());
-    };
-    if m.file_type().is_symlink() {
-        record_link(rel, &full, out);
-    } else if m.is_file() {
-        out.insert(
-            rel.to_owned(),
-            Entry::Saved(fs::read(&full).map_err(io(&full))?, false),
-        );
-    } else if m.is_dir() {
-        let leaf = rel.rsplit('/').next().unwrap_or(rel);
-        if is_build_dir_name(leaf)
-            || fs::symlink_metadata(full.join("CACHEDIR.TAG")).is_ok_and(|m| m.is_file())
-            || extra_skip.is_some_and(|s| full == s)
-        {
-            return Ok(());
-        }
-        collect_dir(root, rel, &full, extra_skip, out)?;
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn record_link(rel: &str, full: &Path, out: &mut BTreeMap<String, Entry>) {
-    if let Some(target) = journal::read_link_bytes(full) {
-        out.insert(rel.to_owned(), Entry::Saved(target, true));
-    }
-}
-
-#[cfg(not(unix))]
-#[cfg_attr(false, mutants::skip)]
-fn record_link(rel: &str, full: &Path, out: &mut BTreeMap<String, Entry>) {
-    let entry = journal::read_link_bytes(full)
-        .map_or(Entry::OpaqueLink, |target| Entry::Saved(target, true));
-    out.insert(rel.to_owned(), entry);
-}
-
-fn collect_dir(
-    root: &Path,
-    rel: &str,
-    full: &Path,
-    extra_skip: Option<&Path>,
-    out: &mut BTreeMap<String, Entry>,
-) -> Result<(), String> {
-    for entry in fs::read_dir(full).map_err(io(full))? {
-        let entry = entry.map_err(io(full))?;
-        if let Ok(name) = entry.file_name().into_string()
-            && !is_dot_git(&name)
-        {
-            collect(root, &format!("{rel}/{name}"), extra_skip, out)?;
-        }
-    }
-    Ok(())
+    Ok(walker.out)
 }
 
 /// Ignored non-build paths whose contents changed, appeared or vanished
 /// between `before` and `after`, excluding paths matched by `skip`.
 pub(super) fn diff(
-    before: &BTreeMap<String, Entry>,
-    after: &BTreeMap<String, Entry>,
+    before: &EntryMap,
+    after: &EntryMap,
     skip: impl Fn(&str) -> bool,
 ) -> Vec<String> {
     let mut changed = Vec::new();
@@ -199,9 +199,7 @@ mod tests {
     fn write_files(root: &Path, items: &[(&str, &str)]) {
         for (rel, body) in items {
             let p = root.join(rel);
-            if let Some(par) = p.parent() {
-                fs::create_dir_all(par).expect("mkdir");
-            }
+            fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
             fs::write(p, body).expect("write");
         }
     }
@@ -216,6 +214,7 @@ mod tests {
         )
         .expect("tag link");
         fs::write(root.join("local/fake-cache/secret"), "s").expect("secret");
+        let _sock = std::os::unix::net::UnixListener::bind(root.join("local/sock")).expect("sock");
     }
 
     fn make_ignored_fixture() -> (tempfile::TempDir, PathBuf) {
@@ -291,6 +290,12 @@ mod tests {
             snap.get("link.ign"),
             Some(&Entry::Saved(b"outside".to_vec(), true))
         );
+    }
+
+    #[test]
+    fn walker_handles_abs_target_dir_and_missing_or_plain_link_paths() {
+        let (_d, root) = make_ignored_fixture();
+        let mut env: HashMap<String, String> = std::env::vars().collect();
         env.insert(
             "CARGO_TARGET_DIR".into(),
             root.join("custom-out").display().to_string(),
@@ -300,6 +305,15 @@ mod tests {
                 .expect("abs")
                 .contains_key("custom-out/a")
         );
+        let mut w = Walker {
+            root: &root,
+            extra_skip: None,
+            out: BTreeMap::new(),
+        };
+        w.collect("does-not-exist").expect("missing");
+        #[cfg(unix)]
+        w.record_link("tracked.txt", &root.join("tracked.txt"));
+        assert!(w.out.is_empty());
     }
 
     #[test]

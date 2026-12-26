@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Recording files changed by a check when a `prune` run stops early.
+
+use super::super::ignored::Entry as IgnoredEntry;
+use super::super::journal::{self, Journal};
+use super::super::{git, git_bytes, walk};
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+/// Bytes and whether they are a symbolic link's target, or nothing.
+type Before = Option<(Vec<u8>, bool)>;
+
+/// Repository context and snapshots needed to record a stopped check's changes.
+pub(super) struct StopCtx<'a> {
+    pub(super) root: &'a Path,
+    pub(super) env: &'a HashMap<String, String>,
+    pub(super) tree: &'a str,
+    pub(super) orig: &'a BTreeMap<String, String>,
+    pub(super) disk: &'a BTreeMap<String, String>,
+    pub(super) ignored: &'a BTreeMap<String, IgnoredEntry>,
+}
+
+/// The state of `path` before the run, as bytes and whether they are a
+/// symbolic link's target: prune's copy when `ours`, else an ignored snapshot,
+/// else Git's checkout from `tree` (the index can hold the check's own
+/// staging), or none if that tree lacks it.
+fn orig_before(
+    ctx: &StopCtx<'_>,
+    path: &str,
+    ours: bool,
+) -> Result<Result<Before, String>, String> {
+    if ours {
+        return Ok(Ok(Some((ctx.orig[path].clone().into_bytes(), false))));
+    }
+    match ctx.ignored.get(path) {
+        Some(IgnoredEntry::Saved(bytes, link)) => return Ok(Ok(Some((bytes.clone(), *link)))),
+        #[cfg(not(unix))]
+        Some(IgnoredEntry::OpaqueLink) => {
+            return Ok(Err(format!(
+                "{path}: a symbolic link, which prune cannot journal on this system"
+            )));
+        }
+        None => {}
+    }
+    let args = ["--literal-pathspecs", "ls-tree", "-z", ctx.tree, "--", path];
+    let entries = git(ctx.root, ctx.env, &args)?;
+    let mode = entries
+        .split('\0')
+        .find(|e| e.split_once('\t').is_some_and(|(_, p)| p == path))
+        .and_then(|e| e.split(' ').next());
+    match mode {
+        Some("100644" | "100755") => {
+            let spec = format!("{}:{path}", ctx.tree);
+            git_bytes(ctx.root, ctx.env, &["cat-file", "--filters", &spec])
+                .map(|b| Ok(Some((b, false))))
+        }
+        // A link's blob is its target.
+        Some("120000") if cfg!(unix) => {
+            let spec = format!("{}:{path}", ctx.tree);
+            git_bytes(ctx.root, ctx.env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
+        }
+        Some("160000") => Ok(Err(format!(
+            "{path}: a submodule in Git, which prune does not journal"
+        ))),
+        #[cfg(not(unix))]
+        Some("120000") => Ok(Err(format!(
+            "{path}: a symbolic link in Git, which prune does not journal"
+        ))),
+        // Absent, or a folder the check replaced with a file.
+        _ => Ok(Ok(None)),
+    }
+}
+
+/// The warning for a link prune did not journal: above `path`, where `git
+/// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
+/// it, or where the check left a folder at `path`: `link` is the index of
+/// `path`'s first link part.
+fn unjournalled(
+    full: &Path,
+    path: &str,
+    link: Option<usize>,
+    changed: &[(String, bool)],
+) -> Option<String> {
+    if link.is_none() && full.is_dir() {
+        return Some(format!(
+            "{path}: a folder where a file or link was: remove it, then run `prune undo`"
+        ));
+    }
+    let parts: Vec<&str> = path.split(std::path::is_separator).collect();
+    let i = link?;
+    if i + 1 == parts.len() {
+        // The link at `path` itself, which prune journals on Unix only.
+        #[cfg(not(unix))]
+        return Some(format!(
+            "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
+        ));
+        #[cfg(unix)]
+        return None;
+    }
+    let above = parts[..=i].join("/");
+    let listed = changed.iter().any(|(p, _)| *p == above);
+    (!listed).then(|| format!("{path}: passes through a symbolic link"))
+}
+
+/// What the check left at `path`: a file's bytes, or a link's target. A link
+/// the check made or left is recorded as a link, and nothing is read beneath one.
+fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
+    let leaf = path.split(std::path::is_separator).count() - 1;
+    match link {
+        None => std::fs::read(full).ok().map(|b| (b, false)),
+        Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
+        Some(_) => None,
+    }
+}
+
+/// Notes that recording `path` failed, so the stop message names it.
+fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
+    errs.extend(recorded.err().map(|e| format!("{path}: {e}")));
+}
+
+/// Records in `journal`, for each file the check changed, its bytes before
+/// the run and what the check left, repairing a damaged journal first.
+pub(super) fn record_stopped_with(
+    ctx: &StopCtx<'_>,
+    journal: &mut Journal,
+    lost: bool,
+    changed: &[(String, bool)],
+) -> Result<(), String> {
+    if lost && let Err(e) = journal.repair(ctx.orig, ctx.disk) {
+        let all: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
+        return Err(format!("{e}; not recorded: {}", all.join(", ")));
+    }
+    let mut errs = Vec::new();
+    for (path, ours) in changed {
+        let orig = match orig_before(ctx, path, *ours) {
+            Ok(Ok(orig)) => orig,
+            Ok(Err(e)) => {
+                errs.push(e);
+                continue;
+            }
+            Err(e) => {
+                errs.push(format!("{path}: {e}"));
+                continue;
+            }
+        };
+        let before = orig.as_ref().map(|(b, link)| (b.as_slice(), *link));
+        match walk(ctx.root, path) {
+            Ok((full, link)) => {
+                let now = left_at(&full, path, link);
+                let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
+                note(&mut errs, path, journal.record(path, before, after));
+                errs.extend(unjournalled(&full, path, link, changed));
+            }
+            Err(e) => {
+                if before.is_some() {
+                    note(&mut errs, path, journal.record(path, before, None));
+                }
+                errs.push(e);
+            }
+        }
+    }
+    errs.is_empty().then_some(()).ok_or_else(|| errs.join("; "))
+}
+
+pub(super) fn with_record_err(msg: String, rec: Result<(), String>) -> String {
+    match rec {
+        Ok(()) => msg,
+        Err(e) => format!("{msg}; recording them failed: {e}"),
+    }
+}

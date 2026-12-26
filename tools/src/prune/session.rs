@@ -4,17 +4,19 @@
 //! cuts, and putting files back when the run stops.
 
 mod search;
+mod stop;
 
 use super::check::{self, Counts};
 use super::edit::{self, Range};
 use super::ignored::{self, Entry as IgnoredEntry};
 use super::journal::{self, Journal};
-use super::{ChangedPaths, Cut, Opts, changed_names, git, git_bytes, io, safe_path, status, walk};
+use super::{ChangedPaths, Cut, Opts, changed_names, git, io, safe_path, status};
 use crate::Out;
 use search::{Decisions, search};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::time::Duration;
+use stop::{StopCtx, record_stopped_with, with_record_err};
 
 /// The check, the baseline it must hold to, and the files being cut.
 struct Session<'a> {
@@ -187,13 +189,15 @@ impl Session<'_> {
     fn stop(&mut self, lost: bool, changed: &[(String, bool)]) -> Result<(), String> {
         // Listed first, so a failure below never lets the journal go.
         self.stopped.extend(changed.iter().map(|(p, _)| p.clone()));
-        record_stopped_with(
-            (self.root, self.env, &self.tree),
-            &mut self.journal,
-            (&self.orig, &self.disk, &self.ignored),
-            lost,
-            changed,
-        )
+        let ctx = StopCtx {
+            root: self.root,
+            env: self.env,
+            tree: &self.tree,
+            orig: &self.orig,
+            disk: &self.disk,
+            ignored: &self.ignored,
+        };
+        record_stopped_with(&ctx, &mut self.journal, lost, changed)
     }
 
     /// After a failed run: puts back every file that still holds what prune
@@ -235,188 +239,24 @@ fn push_unique(changed: &mut Vec<(String, bool)>, paths: Vec<String>) {
     }
 }
 
-/// Bytes and whether they are a symbolic link's target, or nothing.
-type Before = Option<(Vec<u8>, bool)>;
-
-/// The state of `path` before the run, as bytes and whether they are a
-/// symbolic link's target: prune's copy when `ours`, else an ignored snapshot,
-/// else Git's checkout from `tree` (the index can hold the check's own
-/// staging), or none if that tree lacks it.
-fn orig_before(
-    (root, env, tree): (&Path, &HashMap<String, String>, &str),
-    orig: &BTreeMap<String, String>,
-    ignored: &BTreeMap<String, IgnoredEntry>,
-    path: &str,
-    ours: bool,
-) -> Result<Result<Before, String>, String> {
-    if ours {
-        return Ok(Ok(Some((orig[path].clone().into_bytes(), false))));
-    }
-    match ignored.get(path) {
-        Some(IgnoredEntry::Saved(bytes, link)) => return Ok(Ok(Some((bytes.clone(), *link)))),
-        #[cfg(not(unix))]
-        Some(IgnoredEntry::OpaqueLink) => {
-            return Ok(Err(format!(
-                "{path}: a symbolic link, which prune cannot journal on this system"
-            )));
-        }
-        None => {}
-    }
-    let args = ["--literal-pathspecs", "ls-tree", "-z", tree, "--", path];
-    let entries = git(root, env, &args)?;
-    let mode = entries
-        .split('\0')
-        .find(|e| e.split_once('\t').is_some_and(|(_, p)| p == path))
-        .and_then(|e| e.split(' ').next());
-    match mode {
-        Some("100644" | "100755") => {
-            let spec = format!("{tree}:{path}");
-            git_bytes(root, env, &["cat-file", "--filters", &spec]).map(|b| Ok(Some((b, false))))
-        }
-        // A link's blob is its target.
-        Some("120000") if cfg!(unix) => {
-            let spec = format!("{tree}:{path}");
-            git_bytes(root, env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
-        }
-        Some("160000") => Ok(Err(format!(
-            "{path}: a submodule in Git, which prune does not journal"
-        ))),
-        #[cfg(not(unix))]
-        Some("120000") => Ok(Err(format!(
-            "{path}: a symbolic link in Git, which prune does not journal"
-        ))),
-        // Absent, or a folder the check replaced with a file.
-        _ => Ok(Ok(None)),
-    }
-}
-
-/// The warning for a link prune did not journal: above `path`, where `git
-/// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
-/// it, or where the check left a folder at `path`: `link` is the index of
-/// `path`'s first link part.
-fn unjournalled(
-    full: &Path,
-    path: &str,
-    link: Option<usize>,
-    changed: &[(String, bool)],
-) -> Option<String> {
-    if link.is_none() && full.is_dir() {
-        return Some(format!(
-            "{path}: a folder where a file or link was: remove it, then run `prune undo`"
-        ));
-    }
-    let parts: Vec<&str> = path.split(std::path::is_separator).collect();
-    let i = link?;
-    if i + 1 == parts.len() {
-        // The link at `path` itself, which prune journals on Unix only.
-        #[cfg(not(unix))]
-        return Some(format!(
-            "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
-        ));
-        #[cfg(unix)]
-        return None;
-    }
-    let above = parts[..=i].join("/");
-    let listed = changed.iter().any(|(p, _)| *p == above);
-    (!listed).then(|| format!("{path}: passes through a symbolic link"))
-}
-
-/// What the check left at `path`: a file's bytes, or a link's target. A link
-/// the check made or left is recorded as a link, and nothing is read beneath one.
-fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
-    let leaf = path.split(std::path::is_separator).count() - 1;
-    match link {
-        None => std::fs::read(full).ok().map(|b| (b, false)),
-        Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
-        Some(_) => None,
-    }
-}
-
-/// Notes that recording `path` failed, so the stop message names it.
-fn note(errs: &mut Vec<String>, path: &str, recorded: Result<(), String>) {
-    errs.extend(recorded.err().map(|e| format!("{path}: {e}")));
-}
-
-/// Records in `journal`, for each file the check changed, its bytes before
-/// the run and what the check left, repairing a damaged journal first. A
-/// write that fails does not stop the rest: every path is tried and each one
-/// that could not be recorded is named in the error, never reported as done.
-/// When a path passes through a symlink, its original (if tracked) is kept in
-/// the journal and the file is recorded as absent, and the link, being
-/// journalled itself, is removed by `undo` before the file goes back. A link is
-/// recorded as its target; a path Git holds as a submodule is named in the
-/// error, not recorded.
 #[cfg(test)]
 fn record_stopped(
-    repo: (&Path, &HashMap<String, String>, &str),
+    (root, env, tree): (&Path, &HashMap<String, String>, &str),
     journal: &mut Journal,
-    maps: (&BTreeMap<String, String>, &BTreeMap<String, String>),
+    (orig, disk): (&BTreeMap<String, String>, &BTreeMap<String, String>),
     lost: bool,
     changed: &[(String, bool)],
 ) -> Result<(), String> {
-    record_stopped_with(
-        repo,
-        journal,
-        (maps.0, maps.1, &BTreeMap::new()),
-        lost,
-        changed,
-    )
-}
-
-type StopMaps<'a> = (
-    &'a BTreeMap<String, String>,
-    &'a BTreeMap<String, String>,
-    &'a BTreeMap<String, IgnoredEntry>,
-);
-
-fn record_stopped_with(
-    repo: (&Path, &HashMap<String, String>, &str),
-    journal: &mut Journal,
-    maps: StopMaps<'_>,
-    lost: bool,
-    changed: &[(String, bool)],
-) -> Result<(), String> {
-    if lost && let Err(e) = journal.repair(maps.0, maps.1) {
-        let all: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
-        return Err(format!("{e}; not recorded: {}", all.join(", ")));
-    }
-    let mut errs = Vec::new();
-    for (path, ours) in changed {
-        let orig = match orig_before(repo, maps.0, maps.2, path, *ours) {
-            Ok(Ok(orig)) => orig,
-            Ok(Err(e)) => {
-                errs.push(e);
-                continue;
-            }
-            Err(e) => {
-                errs.push(format!("{path}: {e}"));
-                continue;
-            }
-        };
-        let before = orig.as_ref().map(|(b, link)| (b.as_slice(), *link));
-        match walk(repo.0, path) {
-            Ok((full, link)) => {
-                let now = left_at(&full, path, link);
-                let after = now.as_ref().map(|(b, link)| (b.as_slice(), *link));
-                note(&mut errs, path, journal.record(path, before, after));
-                errs.extend(unjournalled(&full, path, link, changed));
-            }
-            Err(e) => {
-                if before.is_some() {
-                    note(&mut errs, path, journal.record(path, before, None));
-                }
-                errs.push(e);
-            }
-        }
-    }
-    errs.is_empty().then_some(()).ok_or_else(|| errs.join("; "))
-}
-
-fn with_record_err(msg: String, rec: Result<(), String>) -> String {
-    match rec {
-        Ok(()) => msg,
-        Err(e) => format!("{msg}; recording them failed: {e}"),
-    }
+    let empty = BTreeMap::new();
+    let ctx = StopCtx {
+        root,
+        env,
+        tree,
+        orig,
+        disk,
+        ignored: &empty,
+    };
+    record_stopped_with(&ctx, journal, lost, changed)
 }
 
 /// Records any files the baseline check changed into `journal`, returning
@@ -450,7 +290,15 @@ fn baseline_dirty(
         return Ok(Some((msg, false)));
     }
     let empty = BTreeMap::new();
-    let rec = record_stopped_with(repo, journal, (&empty, &empty, ignored), lost, &changed);
+    let ctx = StopCtx {
+        root: repo.0,
+        env: repo.1,
+        tree: repo.2,
+        orig: &empty,
+        disk: &empty,
+        ignored,
+    };
+    let rec = record_stopped_with(&ctx, journal, lost, &changed);
     let msg = super::undo_msg(&msg, !non_utf8.is_empty(), "the files the check changed");
     Ok(Some((with_record_err(msg, rec), true)))
 }
@@ -562,15 +410,13 @@ fn start_session<'a>(
     let tree = git(root, env, &["rev-parse", "HEAD^{tree}"])?
         .trim()
         .to_string();
+    let ignored = ignored::snapshot(root, env)?;
     let mut journal = Journal::create(root)?;
-    let ready = ignored::snapshot(root, env)
-        .map_err(|e| (e, false))
-        .and_then(|ignored| {
-            let base = baseline((root, env, &tree), o, cuts, &ignored, &mut journal)?;
-            let orig = originals(root, cuts, &found.texts).map_err(|e| (e, false))?;
-            Ok((base, orig, ignored))
-        });
-    let (base, orig, ignored) = match ready {
+    let ready = baseline((root, env, &tree), o, cuts, &ignored, &mut journal).and_then(|base| {
+        let orig = originals(root, cuts, &found.texts).map_err(|e| (e, false))?;
+        Ok((base, orig))
+    });
+    let (base, orig) = match ready {
         Ok(r) => r,
         Err((e, true)) => return Err(e),
         Err((e, false)) => return Err(clear_and_err(root, e)),
