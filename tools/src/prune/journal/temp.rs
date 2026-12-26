@@ -13,7 +13,12 @@ use std::path::{Path, PathBuf};
 const SUFFIX: &str = ".puritanical-prune.tmp";
 
 /// How many names are tried before giving up.
-const TRIES: usize = 100;
+pub(super) const TRIES: usize = 100;
+
+/// Candidate `k` beside `path`.
+pub(super) fn candidate(path: &Path, k: usize) -> PathBuf {
+    path.with_file_name(format!(".{k}{SUFFIX}"))
+}
 
 /// Makes a new sibling of `path` with `make`, which must fail with
 /// `AlreadyExists` when the name is taken; returns its path and what `make` gave.
@@ -22,7 +27,7 @@ pub(super) fn fresh<T>(
     make: impl Fn(&Path) -> std::io::Result<T>,
 ) -> Result<(PathBuf, T), String> {
     for k in 0..TRIES {
-        let tmp = path.with_file_name(format!(".{k}{SUFFIX}"));
+        let tmp = candidate(path, k);
         // Undo can restore a missing file whose own name looks temporary.
         if tmp.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
             continue;

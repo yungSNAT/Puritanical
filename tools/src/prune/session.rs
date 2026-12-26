@@ -3,6 +3,7 @@
 //! One `--apply` run: the baseline check, the bisecting search over the
 //! cuts, and putting files back when the run stops.
 
+mod links;
 mod search;
 mod stop;
 
@@ -231,11 +232,25 @@ impl Session<'_> {
     }
 }
 
+/// Bytes and whether they are a symbolic link's target, or nothing.
+type Before = Option<(Vec<u8>, bool)>;
+
 fn push_unique(changed: &mut Vec<ChangedItem>, paths: Vec<String>) {
     for path in paths {
         if !changed.iter().any(|(c, _)| c == &path) {
             changed.push((path, false));
         }
+    }
+}
+
+/// What the check left at `path`: a file's bytes, or a link's target. A link
+/// the check made or left is recorded as a link, and nothing is read beneath one.
+fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
+    let leaf = path.split(std::path::is_separator).count() - 1;
+    match link {
+        None => std::fs::read(full).ok().map(|b| (b, false)),
+        Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
+        Some(_) => None,
     }
 }
 
@@ -425,7 +440,7 @@ fn start_session<'a>(
         .trim()
         .to_string();
     let ignored = ignored::snapshot(root, env)?;
-    let mut journal = Journal::create(root)?;
+    let mut journal = links::open_journal(root, env, &tree, &ignored)?;
     let ctx = BaseCtx {
         root,
         env,

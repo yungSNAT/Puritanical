@@ -138,63 +138,75 @@ fn a_journal_write_error_names_that_path_and_the_rest_are_still_recorded() {
     );
 }
 
+use super::journal::test_symlink;
+
 /// Records the tracked `sub/a.txt`, which the check left beneath `sub`, a link
 /// outside Git's view (so it is not amongst the changed paths), to a folder
 /// holding another `a.txt`.
-#[cfg(unix)]
-fn under_a_link() -> (tempfile::TempDir, Result<(), String>) {
+#[cfg(any(unix, windows))]
+fn under_a_link() -> Option<(tempfile::TempDir, Result<(), String>)> {
     let (d, env, mut journal) = stopped_fixture();
     let outside = d.path().join("outside");
     std::fs::create_dir(&outside).expect("outside");
     std::fs::write(outside.join("a.txt"), "outside\n").expect("write");
-    std::os::unix::fs::symlink(&outside, d.path().join("sub")).expect("link");
+    if !test_symlink(&outside, d.path().join("sub"), true) {
+        return None;
+    }
     let orig = BTreeMap::from([("sub/a.txt".to_string(), "a\n".to_string())]);
     let changed = [("sub/a.txt".to_string(), true)];
     let maps = (&orig, &BTreeMap::new());
     let at = (d.path(), &env, EMPTY_TREE);
     let recorded = record_stopped(at, &mut journal, maps, false, &changed);
-    (d, recorded)
+    Some((d, recorded))
 }
 
 /// Safety property: a link above a changed file that Git does not list is
 /// named at the stop, as `undo` will refuse it.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_link_git_does_not_list_above_a_changed_file_is_named_at_the_stop() {
-    let (_d, recorded) = under_a_link();
+    let Some((_d, recorded)) = under_a_link() else {
+        return;
+    };
     assert_eq!(
         recorded,
         Err("sub/a.txt: passes through a symbolic link".to_string())
     );
 }
 
-/// Safety property: off Unix a link the check made cannot be journalled, so
-/// the stop names it instead of recording it as made and removed.
+/// Safety property: on Windows a link the check made is journalled as a link
+/// (never followed) and `undo` removes it cleanly.
 #[cfg(windows)]
 #[test]
-fn a_link_the_check_made_off_unix_is_named_at_the_stop() {
+fn a_link_the_check_made_on_windows_is_journalled_and_undone() {
     let (d, env, mut journal) = stopped_fixture();
     std::fs::write(d.path().join("t.txt"), "t").expect("write");
-    if std::os::windows::fs::symlink_file("t.txt", d.path().join("l.txt")).is_err() {
+    if !test_symlink("t.txt", d.path().join("l.txt"), false) {
         return; // This account cannot make links.
     }
     let empty = BTreeMap::new();
     let changed = [("l.txt".to_string(), false)];
     let at = (d.path(), &env, EMPTY_TREE);
-    let err =
-        record_stopped(at, &mut journal, (&empty, &empty), false, &changed).expect_err("named");
-    assert!(
-        err.starts_with("l.txt: a symbolic link, which prune cannot journal on this system"),
-        "{err}"
+    assert_eq!(
+        record_stopped(at, &mut journal, (&empty, &empty), false, &changed),
+        Ok(())
+    );
+    assert_eq!(journal::undo(d.path()), Ok(1));
+    assert!(std::fs::symlink_metadata(d.path().join("l.txt")).is_err());
+    assert_eq!(
+        std::fs::read_to_string(d.path().join("t.txt")).unwrap(),
+        "t"
     );
 }
 
 /// Safety property: nothing beneath a link is read through it: the file is
 /// recorded as removed, not as the other folder's bytes.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_path_beneath_a_link_is_never_read_through_it_when_recorded() {
-    let (d, _) = under_a_link();
+    let Some((d, _)) = under_a_link() else {
+        return;
+    };
     assert!(!d.path().join(journal::DIR).join("wrote/0").exists());
 }
 
@@ -388,12 +400,16 @@ fn a_cut_set_that_would_not_parse_writes_nothing_and_runs_no_check() {
 
 /// Safety property: a tracked link the check replaced with a folder is named at
 /// the stop, and once the folder is removed `undo` puts the tree back.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn a_tracked_link_replaced_by_a_folder_is_named_and_then_undone() {
     let (d, env, mut journal) = stopped_fixture();
     let root = d.path();
-    std::os::unix::fs::symlink("target", root.join("m")).expect("link");
+    git(root, &env, &["config", "core.autocrlf", "false"]).expect("autocrlf");
+    git(root, &env, &["config", "core.symlinks", "true"]).expect("symlinks");
+    if !test_symlink("target", root.join("m"), false) {
+        return;
+    }
     std::fs::write(root.join("keep.rs"), "before\n").expect("keep");
     git(root, &env, &["add", "-A"]).expect("add");
     let tree = git(root, &env, &["write-tree"]).expect("tree");

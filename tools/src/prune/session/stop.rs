@@ -3,16 +3,14 @@
 //! Recording files changed by a check when a `prune` run stops early.
 
 use super::super::ignored::Entry as IgnoredEntry;
-use super::super::journal::{self, Journal};
+use super::super::journal::Journal;
 use super::super::{git, git_bytes, walk};
+use super::{Before, left_at, links};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 /// A path changed by a check and whether it was one of prune's cut files.
 pub(super) type ChangedItem = (String, bool);
-
-/// Bytes and whether they are a symbolic link's target, or nothing.
-type Before = Option<(Vec<u8>, bool)>;
 
 /// Repository context and snapshots needed to record a stopped check's changes.
 pub(super) struct StopCtx<'a> {
@@ -58,17 +56,11 @@ fn orig_before(
             git_bytes(ctx.root, ctx.env, &["cat-file", "--filters", &spec])
                 .map(|b| Ok(Some((b, false))))
         }
-        // A link's blob is its target.
-        Some("120000") if cfg!(unix) => {
-            let spec = format!("{}:{path}", ctx.tree);
-            git_bytes(ctx.root, ctx.env, &["cat-file", "blob", &spec]).map(|b| Ok(Some((b, true))))
-        }
+        // A link's blob is its target; on Windows Git checks out 120000 as a
+        // plain file unless `core.symlinks` is true.
+        Some("120000") => links::orig_link(ctx.root, ctx.env, ctx.tree, path),
         Some("160000") => Ok(Err(format!(
             "{path}: a submodule in Git, which prune does not journal"
-        ))),
-        #[cfg(not(unix))]
-        Some("120000") => Ok(Err(format!(
-            "{path}: a symbolic link in Git, which prune does not journal"
         ))),
         // Absent, or a folder the check replaced with a file.
         _ => Ok(Ok(None)),
@@ -76,9 +68,9 @@ fn orig_before(
 }
 
 /// The warning for a link prune did not journal: above `path`, where `git
-/// status` did not list it, or off Unix at `path` itself, so `undo` will refuse
-/// it, or where the check left a folder at `path`: `link` is the index of
-/// `path`'s first link part.
+/// status` did not list it, or on unsupported systems at `path` itself, so
+/// `undo` will refuse it, or where the check left a folder at `path`: `link`
+/// is the index of `path`'s first link part.
 fn unjournalled(
     full: &Path,
     path: &str,
@@ -92,29 +84,13 @@ fn unjournalled(
     }
     let parts: Vec<&str> = path.split(std::path::is_separator).collect();
     let i = link?;
-    if i + 1 == parts.len() {
-        // The link at `path` itself, which prune journals on Unix only.
-        #[cfg(not(unix))]
-        return Some(format!(
-            "{path}: a symbolic link, which prune cannot journal on this system: remove it, then run `prune undo`"
-        ));
-        #[cfg(unix)]
-        return None;
+    #[cfg(not(any(unix, windows)))]
+    if let Some(msg) = links::unjournalled_leaf(path, i, parts.len()) {
+        return Some(msg);
     }
     let above = parts[..=i].join("/");
     let listed = changed.iter().any(|(p, _)| *p == above);
     (!listed).then(|| format!("{path}: passes through a symbolic link"))
-}
-
-/// What the check left at `path`: a file's bytes, or a link's target. A link
-/// the check made or left is recorded as a link, and nothing is read beneath one.
-fn left_at(full: &Path, path: &str, link: Option<usize>) -> Option<(Vec<u8>, bool)> {
-    let leaf = path.split(std::path::is_separator).count() - 1;
-    match link {
-        None => std::fs::read(full).ok().map(|b| (b, false)),
-        Some(i) if i == leaf => journal::read_link_bytes(full).map(|b| (b, true)),
-        Some(_) => None,
-    }
 }
 
 /// Notes that recording `path` failed, so the stop message names it.
